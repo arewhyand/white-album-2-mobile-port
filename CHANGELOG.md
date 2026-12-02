@@ -1,0 +1,20 @@
+# Changelog
+
+## 0.4.0 build 60
+
+Initial public preview for iPhone and iPad.
+
+- Added build and first-time setup instructions for an offline installation using player-supplied resources.
+- Validated resource indexes and bounded compressed assets. Game Setup reports missing and incompatible files.
+- Made the first verified English patch available after import. Verified Todokanai and MAO share main-game English saves. Special Contents keeps patch-specific saves.
+- Refined the Special Contents catalog and centered the drama art and controls. Added labels for imported PDFs and unavailable in-app web editions. Native PDF reading still needs device acceptance.
+- Made save import retryable after an interrupted write while retaining the prior valid copy.
+- Preserved the established reading layouts, centered the save navigation, aligned the Options and Mobile footers, and stabilized the Options-to-Mobile transition.
+- Kept the preview iOS bundle identity and advanced the build number. Signed physical-device acceptance remains pending.
+- Compiled the ARM64 device application with Xcode and validated the unsigned iPhone and iPad IPA.
+
+## Post-release roadmap
+
+- Extend route, gallery, movie-caption and Special Contents coverage.
+- Expand physical-device coverage for VoiceOver, interruptions, controllers and sustained reading.
+- Review save transfer across additional game revisions when compatible fixtures are available.
