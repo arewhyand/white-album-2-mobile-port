@@ -15,7 +15,8 @@ public partial class Wa2PhoneStage : Node
     private bool _experimental, _softBackdrop;
     private Texture2D _winterTexture;
     private CanvasLayer _layer;
-    private ColorRect _logoSurround;
+    private Control _logoSurround;
+    private Texture2D _logoFrame;
     private Control _scene, _cast;
     private Node2D _bitmapLayer;
     private TextureRect _ambient, _blurInput, _horizontalInput;
@@ -51,7 +52,9 @@ public partial class Wa2PhoneStage : Node
         ProcessPriority = 1001;
         _layer = new CanvasLayer { Layer = -1 };
         AddChild(_layer);
-        _logoSurround = new ColorRect { Color = Colors.White, Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+        _logoSurround = new Control { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+        _logoSurround.Draw += DrawLogoSurround;
+        _logoSurround.Resized += _logoSurround.QueueRedraw;
         _layer.AddChild(_logoSurround);
         // Render only authored background planes. A viewport screenshot also
         // contains characters and dialogue, which must never be repeated here.
@@ -100,6 +103,25 @@ public partial class Wa2PhoneStage : Node
         foreach (var plane in new[] { _background, _mask })
             plane.Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://shader/phone_scene.gdshader") };
         _rain = new AnimatedSprite2D { ZIndex = 80 }; _scene.AddChild(_rain);
+    }
+
+    private void DrawLogoSurround()
+    {
+        Vector2 size = _logoSurround.Size;
+        if (_logoFrame == null)
+        {
+            _logoSurround.DrawRect(new Rect2(Vector2.Zero, size), Colors.Black);
+            return;
+        }
+
+        // The encoded outermost scanlines darken during the fade. Sample just
+        // inside the picture so that artifact does not fill the portrait margins.
+        Vector2 half = new(size.X, size.Y / 2);
+        Vector2 row = new(_logoFrame.GetWidth(), 1);
+        int inset = Math.Min(4, (_logoFrame.GetHeight() - 1) / 2);
+        _logoSurround.DrawTextureRectRegion(_logoFrame, new Rect2(Vector2.Zero, half), new Rect2(new Vector2(0, inset), row));
+        _logoSurround.DrawTextureRectRegion(_logoFrame, new Rect2(0, half.Y, half.X, size.Y - half.Y),
+            new Rect2(new Vector2(0, _logoFrame.GetHeight() - 1 - inset), row));
     }
 
     private static ColorRect MakePlane() => new() { Size = new Vector2(1280, 720),
@@ -288,6 +310,12 @@ public partial class Wa2PhoneStage : Node
         }
         _logoSurround.Size = _size;
         _logoSurround.Visible = _size.Y > _size.X && _game.State == Wa2EngineMain.GameState.LOGO;
+        var frame = _logoSurround.Visible && _game.VideoPlayer.Visible ? _game.VideoPlayer.FrameTexture : null;
+        if (_logoFrame != frame)
+        {
+            _logoFrame = frame;
+            _logoSurround.QueueRedraw();
+        }
         _ambient.Visible = !_logoSurround.Visible && _softBackdrop && _game.State is Wa2EngineMain.GameState.GAME or Wa2EngineMain.GameState.LOGO or Wa2EngineMain.GameState.OP;
         // CGs stay intact inside this compositor, including while they fade.
         // Full-scene bitmap masks still require the original VM composition.
