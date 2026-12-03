@@ -85,7 +85,7 @@ For the chapter progress display, the Build 61 APK uses the same numeric table a
 
 ### Shared mobile releases
 
-Make shared player changes on branches from `main` and integrate them there once. For a new release, update `mobile_release.json`, run `python tools/mobile_release.py sync`, and commit the manifest and preset changes together. Both platform hosts check out the same commit and use the same FFmpeg source archive and chapter index. Platform adapters, app identifiers, minimum operating-system versions, and signing remain in their existing platform workflows.
+Make shared player changes on branches from `main` and integrate them there once. For a new release, update `tools/mobile_release.json`, run `python tools/mobile_release.py sync`, and commit the manifest and preset changes together. Both platform hosts check out the same commit and use the same FFmpeg source archive and chapter index. Platform adapters, app identifiers, minimum operating-system versions, and signing remain in their existing platform workflows.
 
 After preparing the native Android libraries, run the common command with the previous public phone APK so the Android exporter checks its signing certificate and version continuity.
 

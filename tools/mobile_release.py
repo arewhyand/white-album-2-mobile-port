@@ -16,7 +16,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = Path('mobile_release.json')
+MANIFEST = Path('tools/mobile_release.json')
 PRESETS = Path('export_presets.cfg')
 CHAPTER_INDEX = Path('assets/metadata/chapter-addresses.json.gz')
 RECEIPT = 'release-inputs.json'
@@ -131,7 +131,7 @@ def artifact_name(platform, release):
 
 def check_player_package(filename, chapter_index=None):
     private_dirs = {'.claude', '.codex', '.cursor', 'docs', 'tests', 'tools'}
-    private_names = {'agents.md', 'claude.md', 'skill.md', 'copilot-instructions.md'}
+    private_names = {'agents.md', 'claude.md', 'skill.md', 'copilot-instructions.md', MANIFEST.name, RECEIPT}
     with zipfile.ZipFile(filename) as archive:
         for name in archive.namelist():
             path = PurePosixPath(name.lower())

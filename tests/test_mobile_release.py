@@ -18,13 +18,15 @@ class MobileReleaseTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        for name in ('mobile_release.json', 'export_presets.cfg'):
-            shutil.copyfile(ROOT / name, self.root / name)
+        for name in (mobile_release.MANIFEST, mobile_release.PRESETS):
+            destination = self.root / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, destination)
 
     def test_one_version_update_syncs_only_the_mobile_presets(self):
         presets = self.root / 'export_presets.cfg'
         before = mobile_release.read_presets(presets.read_text(encoding='utf-8'))
-        manifest = self.root / 'mobile_release.json'
+        manifest = self.root / mobile_release.MANIFEST
         release = mobile_release.read_manifest(self.root)
         release.update(version='0.5.0', build=62)
         manifest.write_text(json.dumps(release), encoding='utf-8')
@@ -49,7 +51,7 @@ class MobileReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'shared chapter index'):
             mobile_release.check_player_package(filename, b'different index')
         with zipfile.ZipFile(filename, 'a') as archive:
-            archive.writestr('Payload/WA2.app/.codex/AGENTS.md', b'instructions')
+            archive.writestr('Payload/WA2.app/mobile_release.json', b'development manifest')
         with self.assertRaisesRegex(ValueError, 'development material'):
             mobile_release.check_player_package(filename, index)
 

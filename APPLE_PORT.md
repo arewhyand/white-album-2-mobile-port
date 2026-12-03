@@ -36,7 +36,7 @@ python3 tools/package_ipa.py \
   build/ios-derived/Build/Products/Release-iphoneos/WA2.app build/WA2-Mobile.ipa
 ```
 
-The export step generates an Xcode project. The last command validates and packages the unsigned device app. It checks the mobile version and build in `mobile_release.json`, bundle ID `org.wa2player.english`, iPhone/iPad families, minimum OS 15.0, and Documents file sharing. `LOCAL00000` is an export placeholder. Keep the same bundle ID and compatible signing identity to install over an earlier build.
+The export step generates an Xcode project. The last command validates and packages the unsigned device app. It checks the mobile version and build in `tools/mobile_release.json`, bundle ID `org.wa2player.english`, iPhone/iPad families, minimum OS 15.0, and Documents file sharing. `LOCAL00000` is an export placeholder. Keep the same bundle ID and compatible signing identity to install over an earlier build.
 
 For a joint release, check out the same committed revision of shared `main` as the Android build. Prepare the Apple templates and playback libraries as above. Then use the common build entry point to run the existing Xcode export and record its inputs.
 
