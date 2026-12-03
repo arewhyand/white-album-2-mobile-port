@@ -75,3 +75,5 @@ Supplementary captions depend on your edition and media files. [Subtitle setup](
 Based on the [Apple port by galhack](https://github.com/galhack/WhiteAlbum2_iOS) and the [Godot port by dorakyuraduang](https://github.com/dorakyuraduang/wa2-godot). Translation and caption credits include the Todokanai, MAO TL, and nxs7 contributors. **WHITE ALBUM 2** is a Leaf / AQUAPLUS title. [License scope](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Asset policy](ASSET_POLICY.md)
 
 The iOS app uses FFmpeg 7.1.5 under the GNU LGPL version 2.1 or later. [FFmpeg source](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/ffmpeg-7.1.5.tar.xz) · [Relinking instructions](APPLE_PORT.md#ffmpeg-and-relinking)
+
+OpenAI Codex was used in the development of this application.
