@@ -2,6 +2,8 @@
 
 An unofficial native iPhone and iPad port and faithful redesign of the Windows visual novel. The app runs offline and loads artwork, scripts, voices, music, and movies from a user-supplied Windows installation. The user interface has been completely faithfully redesigned to accommodate the new handheld format. Game data and translation patches are distributed separately.
 
+[See the port running on iPhone and iPad](https://imgur.com/a/2c0snzY)
+
 [Compatibility](#compatibility) · [Installation](#installation) · [Translations and Special Contents](#translations-and-special-contents) · [Build from source](#build-from-source)
 
 ## Features
