@@ -40,7 +40,7 @@ Download [WA2-Mobile.ipa for 0.4.0 Build 61](https://github.com/arewhyand/white-
 
 [Android release notes](https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.0-build.61-android) · [SHA-256 checksums](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61-android/SHA256SUMS.txt)
 
-Open the APK on your device and follow the Android installer. If you have Build 60, install Build 61 over it to keep your game files, saves, and settings. Uninstalling removes the app’s private data.
+Open the APK on your device and follow the Android installer. Uninstalling removes the app’s private data.
 
 ### Prepare and import the game data
 
