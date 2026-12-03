@@ -11,14 +11,12 @@
 
 ### Android
 
-- Published ARM64 and x86_64 APKs using the same certificate as the earlier Android previews, so Build 60 can update in place. [Android release and checksums](https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.0-build.61-android)
-- Added ARM64 and x86_64 Android export presets using the shared player and mobile layouts.
+- Published the Android phone and tablet APK using the same certificate as the earlier Android previews, so Build 60 can update in place. [Android release and checksums](https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.0-build.61-android)
 - Added Android Files integration for game folders, translation patches, and numbered save transfers.
 - Added Android orientation, system Back, battery mode and audio-focus handling, plus local PDF reading for Special Contents.
 - Added optional Android vibration for the shared story cues and integrated Android Back with the layout editor's discard prompt.
 - Kept legacy companion settings when seeding a new shared profile. A damaged main settings file leaves the companion's own settings available.
 - Included the same numeric chapter-progress index as the iOS Build 61 release for compatible game archives.
-- Added a Windows-friendly APK build and emulator smoke workflow.
 
 ## 0.4.0 build 60
 
