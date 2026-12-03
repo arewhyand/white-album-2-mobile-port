@@ -43,9 +43,11 @@ The IPA uses FFmpeg 7.1.5 under the GNU LGPL version 2.1 or later. [FFmpeg sourc
 
 ### Android
 
-The Android build is **0.4.0 Build 61**. Public APK distribution is pending release signing. Use the ARM64 APK on a compatible phone or tablet and the x86_64 build on an x86_64 Android Emulator. [GitHub Releases](https://github.com/arewhyand/white-album-2-mobile-port/releases) · [Android install and emulator guide](ANDROID_PORT.md)
+**Android 0.4.0 Build 61** is available as a public preview for compatible ARM64 phones and tablets running Android 7.0 or later with Vulkan. [Download the Android APK](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61-android/WA2-Mobile-0.4.0-build61-Android-arm64.apk)
 
-Open the APK on the device and complete the Android package installer. To update an existing copy, install the newer APK over it and keep the same application ID and signing certificate. Export important saves first. Uninstalling removes the app’s private archives and data.
+[Android release notes](https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.0-build.61-android) · [SHA-256 checksums](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61-android/SHA256SUMS.txt) · [Installation and emulator guide](ANDROID_PORT.md)
+
+Open the APK on the device and complete the Android package installer. Build 61 uses the same signing certificate as the earlier local Android builds. Install it over Build 60 to keep your imported game files, saves, and settings. Uninstalling removes the app’s private data.
 
 ### Prepare and import the game data
 
