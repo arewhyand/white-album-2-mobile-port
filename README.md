@@ -1,10 +1,10 @@
 # WHITE ALBUM 2 Mobile
 
-An unofficial mobile port of the Windows visual novel WHITE ALBUM 2, now available on Android as well as iPhone and iPad. Play offline using game files from your own installation.
+An unofficial mobile port of the Windows visual novel WHITE ALBUM 2 for Android and iOS devices. Play offline using game files from your own installation.
 
-[See the port running on iPhone and iPad](https://imgur.com/a/2c0snzY)
+[See the port running on iOS devices](https://imgur.com/a/2c0snzY)
 
-[Compatibility](#compatibility) · [iPhone and iPad](#iphone-and-ipad) · [Android](#android) · [Translations and Special Contents](#translations-and-special-contents) · [Troubleshooting](#troubleshooting-and-updates)
+[Compatibility](#compatibility) · [iOS devices](#ios-devices) · [Android](#android) · [Translations and Special Contents](#translations-and-special-contents) · [Troubleshooting](#troubleshooting-and-updates)
 
 ## Features
 
@@ -19,18 +19,18 @@ An unofficial mobile port of the Windows visual novel WHITE ALBUM 2, now availab
 
 | Item | Target |
 | --- | --- |
-| iPhone and iPad | ARM64 devices running iOS or iPadOS 15 or later |
+| iOS devices | ARM64 devices running iOS or iPadOS 15 or later |
 | Android | ARM64 phones and tablets running Android 7.0 or later with Vulkan |
 | Orientation | Portrait, landscape left, and landscape right |
 
 ## Installation
 
-### iPhone and iPad
+### iOS devices
 
 Download [WA2-Mobile.ipa for 0.4.0 Build 61](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/WA2-Mobile.ipa). This public preview is unsigned and requires signing during installation. [SHA-256 checksums](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/SHA256SUMS.txt)
 
 1. Install [Sideloadly](https://sideloadly.io/) on a Mac or Windows PC. On Windows, follow the prerequisites on the download page.
-2. Connect the iPhone or iPad by USB, unlock it, and accept the computer trust prompt if shown.
+2. Connect your iOS device by USB, unlock it, and accept the computer trust prompt if shown.
 3. In Sideloadly, select the device, drag in the IPA, enter the Apple Account used for signing, and click **Start**.
 4. Follow Apple’s [Developer Mode instructions](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) if prompted. See the [Sideloadly FAQ](https://sideloadly.io/faq.html) for developer trust and seven-day renewal with a free account.
 
@@ -46,7 +46,7 @@ Open the APK on your device and follow the Android installer. Uninstalling remov
 
 Create a folder named `Wa2Res`. Copy the top-level `.pak` files, including the movie archives, and the entire `IC` directory from the Windows installation. Preserve the original folder structure. If you own Special Contents, prepare a separate `Wa2SC` folder for its game files.
 
-On iPhone or iPad, transfer the folder to **WHITE ALBUM 2** using Finder or Apple Devices. You can transfer a ZIP and extract it in Files if your transfer tool accepts files only. The final layout is **On My iPhone** or **On My iPad** → **WHITE ALBUM 2** → `Wa2Res` or `Wa2SC`. [Finder File Sharing](https://support.apple.com/en-us/119585) · [Apple Devices for Windows](https://support.apple.com/en-us/120402)
+On your iOS device, transfer the folder to **WHITE ALBUM 2** using Finder or Apple Devices. You can transfer a ZIP and extract it in Files if your transfer tool accepts files only. The final layout is **On My iPhone** or **On My iPad** → **WHITE ALBUM 2** → `Wa2Res` or `Wa2SC`. [Finder File Sharing](https://support.apple.com/en-us/119585) · [Apple Devices for Windows](https://support.apple.com/en-us/120402)
 
 On Android, copy the prepared folder to a location available in Android Files. Open **Game Setup**, select an edition, and choose **Import game folder**. Keep enough space for an app-private copy of the archives in addition to the source folder.
 
