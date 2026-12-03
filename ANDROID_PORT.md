@@ -79,6 +79,8 @@ Install `system-images;android-24;google_apis;x86_64` and create a separate Pixe
 4. On an isolated AVD, install the previous APK, seed or create test saves, and update with `adb install -r`. Compare resource, translation, save and preference files before and after the update. Launch and verify that the new build can still use them.
 5. Run `tools/check_local.py` and exercise the changed screens. Review the public diff and workflow triggers before pushing. Record the APK SHA-256 and use the Android release tag for the exact published source revision.
 
+For the chapter progress display, the Build 61 APK uses the same numeric table as the iOS release. To reproduce an embedded table in a source build, follow the [shared chapter progress recipe](APPLE_PORT.md#optional-chapter-progress) and place the gzip file at `assets/metadata/chapter-addresses.json.gz` before export. That file is Git-ignored. The APK can also read a compatible `chapter-progress.json` from the imported main-game folder.
+
 ## Local development dashboard
 
 From PowerShell, run `./tools/start_android_dashboard.ps1` to start the dashboard, or add `-Restart` to restart it. The browser URL is [http://127.0.0.1:8768/](http://127.0.0.1:8768/). The server binds to loopback and makes no build or deployment calls.

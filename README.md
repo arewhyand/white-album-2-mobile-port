@@ -4,7 +4,7 @@ An unofficial mobile port of the Windows visual novel for iPhone, iPad, and Andr
 
 [See the port running on iPhone and iPad](https://imgur.com/a/2c0snzY)
 
-[Compatibility](#compatibility) · [Installation](#installation) · [Translations and Special Contents](#translations-and-special-contents) · [Build from source](#build-from-source)
+[Compatibility](#compatibility) · [iPhone and iPad](#iphone-and-ipad) · [Android](#android) · [Translations and Special Contents](#translations-and-special-contents) · [Build from source](#build-from-source)
 
 ## Features
 
@@ -15,7 +15,7 @@ An unofficial mobile port of the Windows visual novel for iPhone, iPad, and Andr
 - **Startup and resume.** On a cold launch, the imported Leaf opening leads to the game’s title screen. In portrait, the margins follow the movie’s fade from black to white and back. With automatic resume enabled and a valid checkpoint, the app goes directly to the saved reading position.
 - **Game Setup and patch management.** The launcher selects the edition and language, checks for missing or invalid archives, and imports supported English patches through Files. Verified English main-game patches can share saves and switch at the current passage.
 - **Special Contents.** A separate catalog handles the companion edition’s mini-after stories, extra episode, digital novels, and voice dramas. The drama player remembers the chapter and playback position.
-- **Progress and transfer.** Numbered save import and export, recovery after an interruption, and conversion for supported Windows saves. With the chapter progress index, save slots can show an estimated playthrough percentage or cumulative chapter coverage. [Windows save import](PC_SAVE_IMPORT.md) · [Chapter progress setup](APPLE_PORT.md#optional-chapter-progress)
+- **Progress and transfer.** Numbered save import and export, recovery after an interruption, and conversion for supported Windows saves. Build 61 includes a numeric chapter index for supported archives, so save slots can show an estimated playthrough percentage or cumulative chapter coverage. [Windows save import](PC_SAVE_IMPORT.md) · [Chapter progress setup](APPLE_PORT.md#optional-chapter-progress)
 
 ## Compatibility
 
@@ -43,7 +43,7 @@ The IPA uses FFmpeg 7.1.5 under the GNU LGPL version 2.1 or later. [FFmpeg sourc
 
 ### Android
 
-The Android build is **0.4.0 Build 61**. Install the ARM64 APK on a compatible phone or tablet. Use the x86_64 build for an x86_64 Android Emulator. [GitHub Releases](https://github.com/arewhyand/white-album-2-mobile-port/releases) · [Android install and emulator guide](ANDROID_PORT.md)
+The Android build is **0.4.0 Build 61**. Public APK distribution is pending release signing. Use the ARM64 APK on a compatible phone or tablet and the x86_64 build on an x86_64 Android Emulator. [GitHub Releases](https://github.com/arewhyand/white-album-2-mobile-port/releases) · [Android install and emulator guide](ANDROID_PORT.md)
 
 Open the APK on the device and complete the Android package installer. To update an existing copy, install the newer APK over it and keep the same application ID and signing certificate. Export important saves first. Uninstalling removes the app’s private archives and data.
 

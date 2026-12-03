@@ -12,6 +12,7 @@ launch|APK|Cold launch, movie and foreground recovery|2|4|apk-x86|Confirm render
 clean-install|Resources and storage|Clean Android installation|2|3|apk-x86|Install on isolated clean data and check setup and resource selection|0
 upgrade|Save integrity and transfer|Update the existing installation|3|5|apk-x86|Compare signatures, upgrade without uninstalling, and verify saved state and resources|0
 content|Special Contents|Shared core, translations and companion content|3|5|upgrade|Read main and Special Contents dialogue, switch both English providers, and play media|0
+progress-index|Mobile settings and reading|Chapter progress in the packaged app|2|3|apk-x86|Verify the shared numeric index is present and progress appears for a supported save|0
 ios-shared|iOS regression|Run shared regression checks|2|3|integration|Pass the managed, Python and production render checks using the merged source|0
 readme|Release preparation|Refresh shared installation and update guidance|2|2|inventory|Present platform requirements, verified features, saves and release links accurately|0
 release-docs|Release preparation|Release notes, changelog and update workflow|2|2|readme|Document the actual changes, repeatable build and remaining hardware limits|0

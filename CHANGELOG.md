@@ -15,6 +15,7 @@
 - Added Android orientation, system Back, battery mode and audio-focus handling, plus local PDF reading for Special Contents.
 - Added optional Android vibration for the shared story cues and integrated Android Back with the layout editor's discard prompt.
 - Kept legacy companion settings when seeding a new shared profile. A damaged main settings file leaves the companion's own settings available.
+- Included the same numeric chapter-progress index as the iOS Build 61 release for compatible game archives.
 - Added a Windows-friendly APK build and emulator smoke workflow.
 
 ## 0.4.0 build 60

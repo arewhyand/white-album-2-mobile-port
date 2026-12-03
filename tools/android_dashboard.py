@@ -67,6 +67,12 @@ LOGS = {
     'update-export-arm': ('Updated ARM64 APK export', 'build61-apk-arm.log'),
     'update-regression': ('Updated shared regression suite', 'build61-shared-regression.log'),
     'update-integrity-log': ('Version upgrade and data hashes', 'build61-upgrade.log'),
+    'update-haptics-log': ('Android haptic waveform and Off toggle', 'build61-haptics-after.log'),
+    'update-settings-log': ('Companion preference migration and recovery', 'build61-preferences-migration.log'),
+    'update-lifecycle-log': ('Foreground and process recovery', 'build61-lifecycle.log'),
+    'update-api24-log': ('Clean API 24 APK smoke', 'build61-api24-smoke.log'),
+    'update-source-audit': ('Audited source paths and workflow scope', 'build61-source-audit.log'),
+    'update-index-log': ('Packaged chapter-index verification', 'build61-chapter-index.log'),
     'update-claude': ('Independent Android update review', 'build61-claude-review.txt'),
 }
 OUTPUTS = {
@@ -146,6 +152,17 @@ OUTPUTS = {
     'update-apk-arm': ('Build 61 ARM64 local QA APK', 'WA2-Mobile-0.4.0-build61-Android-QA.apk'),
     'update-layout-portrait': ('Updated portrait layout editor', 'layout-editor-portrait.png'),
     'update-layout-landscape': ('Updated landscape layout editor', 'layout-editor-landscape.png'),
+    'update-title-editor': ('Title-screen layout preview', 'build61-title-layout-editor.png'),
+    'update-compact': ('Compact device reader', 'build61-compact.png'),
+    'update-large': ('Large device reader', 'build61-large.png'),
+    'update-api24': ('Clean API 24 Game Setup', 'API 24 Build 61/resume.png'),
+    'update-opening': ('Leaf opening in portrait', 'build61-leaf-9.0.png'),
+    'update-choice': ('Closing Chapter choice transition', 'build61-choice-transition.mp4'),
+    'update-mao': ('MAO passage after translation change', 'build61-mao-passage.png'),
+    'update-todokanai': ('Todokanai passage restored', 'build61-todokanai-return.png'),
+    'update-special': ('Special Contents mini-after in the reader', 'build61-special-reader.png'),
+    'update-drama': ('Voice Drama with stereo sound', 'build61-special-voice-drama-aac.mp4'),
+    'update-progress-slot': ('Chapter estimate in a save slot', 'build61-quicksave-progress.png'),
 }
 
 

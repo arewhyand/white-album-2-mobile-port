@@ -1,6 +1,20 @@
 # iOS and Android feature parity
 
-The baseline is the public iOS 0.4.0 Build 60 source. Use the archived Windows production renders when reviewing the iOS layouts. The Android checks below apply to the installed APK.
+The current shared baseline is the public iOS 0.4.0 Build 61 source. The earlier Build 60 Android builds were local previews. This report distinguishes Android emulator tests from shared tests run on Windows.
+
+## Build 61 verification
+
+| Check | Observed result |
+| --- | --- |
+| In-place Android update | Installed code 61 over code 60 with the same application ID and development certificate. Before the first launch, 37 checked file hashes and the names and sizes of 74 imported files matched. The previous reading point opened after the update. |
+| Layout editor | The installed APK opened the title sample and handled portrait and landscape editing. Android Back opened the unsaved-changes prompt, a second Back returned to the draft, and accepting discard restored the previous placement. Applied portrait placement persisted after restarting. The installed reader rendered on compact, standard and large profiles. The shared renderer also passed 960 layout cases. |
+| Story haptics | Android recorded a waveform triggered by an original story cue. Repeating the passage with Story haptics disabled produced no additional vibration record. Physical vibrator output remains pending. |
+| Opening, choices and recovery | The portrait margins followed the Leaf fade and the main title opened afterward. The recorded choice transition held the reader until the new passage. Returning from Android Home preserved the process and line. A new process recovered the same passage. |
+| Translations and companion edition | Switching from Todokanai to MAO and back restored the same passage with each patch's wording. The companion catalog, mini-after story, and edition-specific quick save ran. Voice Drama produced a decodable stereo audio track. |
+| Shared settings | The Windows production runtime retained main settings when present, preferred previous companion settings when a matching main profile was absent, and kept the companion usable when both main settings generations were damaged. The existing files remained intact in those fixtures. |
+| Minimum Android API | A clean API 24 install showed Game Setup and passed same-process foreground recovery. The initial attempt was interrupted by an Android system-service dialog shortly after AVD boot. The completed check used host OpenGL ES 3.1 after the emulator settled. |
+| Chapter progress | Both APKs embed the same 70,016-entry numeric table as the published iOS Build 61 IPA. On the updated Android install, the Load menu displayed estimated progress on supported numbered slots and alongside the Quick Save timestamp. Game archive and translation compatibility checks gate estimates. |
+| Packaging and scope | The ARM64 release-mode QA build passed signature, ABI, 16 KB alignment and debug payload checks with the development certificate. Physical ARM64 testing, an installed iOS save round trip, and public Android signing remain pending. |
 
 | Screen family | Existing iOS and shared behavior | Android acceptance |
 | --- | --- | --- |
@@ -17,9 +31,9 @@ The baseline is the public iOS 0.4.0 Build 60 source. Use the archived Windows p
 | Responsive review | Shared title, reader, menus and artwork staging | Capture compact phone, tall phone and tablet layouts across orientations and with representative cutout and navigation settings. |
 | Installed update | Persistent game resources, preferences and saves | Install the next APK over fixture data with the same signature. Check all three stores. |
 
-In public Build 60, history search is enabled only by the visual inspection probe. Save labels and bookmarks have shared serialization tests and lack a shipped editor. The Android port follows those baseline limits. The optional chapter progress index and separately supplied subtitles require local resources on both platforms. Full route playthroughs and physical-device acceptance are outside the local emulator matrix.
+In the shared mobile implementation, history search is enabled only by the visual inspection probe. Save labels and bookmarks have shared serialization tests and lack a shipped editor. Compatible Build 61 packages include the numeric progress table. Subtitle availability depends on the supplied game and translation files. Full route playthroughs and physical-device acceptance are outside the local emulator matrix.
 
-## Local verification record
+## Build 60 verification record
 
 | Check | Observed result |
 | --- | --- |
@@ -41,4 +55,4 @@ In public Build 60, history search is enabled only by the visual inspection prob
 | Save integrity | Shared tests passed envelope validation, script fingerprint checks, guarded slot replacement and recovery. The Android round trip used a generated fixture and isolated device storage. |
 | Hardware and signing | ARM64 hardware acceptance, an installed iOS rebuild and production signing remain pending. |
 
-The [loopback dashboard](http://127.0.0.1:8768/) records the current test status and links the test evidence. The screenshots and fixture data stay outside the repository.
+The Build 61 [local dashboard](http://127.0.0.1:8769/) records current test status and links the evidence. The screenshots and fixture data stay outside the repository.
