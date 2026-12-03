@@ -1,6 +1,6 @@
 # WHITE ALBUM 2 Mobile
 
-An unofficial mobile port of the Windows visual novel for iPhone, iPad, and Android. The app runs offline and reads the artwork, scripts, voices, music, and movies from your own installation of WHITE ALBUM 2. You can apply an English translation before import or add it through Game Setup.
+An unofficial mobile port of the Windows visual novel WHITE ALBUM 2, now available on Android as well as iPhone and iPad. Play offline using game files from your own installation.
 
 [See the port running on iPhone and iPad](https://imgur.com/a/2c0snzY)
 
@@ -8,14 +8,12 @@ An unofficial mobile port of the Windows visual novel for iPhone, iPad, and Andr
 
 ## Features
 
-- **Mobile reading.** Responsive dialogue windows and a full-page reader with adjustable text size, line spacing, and opacity. The full-page reader preserves authored page boundaries and reflows passages to fit the display.
-- **Touch and display controls.** Classic, Compact, and Immersive control docks, left-handed placement, optional swipe gestures, and automatic or locked orientation. Original framing is the default. Experimental portrait composition applies to eligible layered scenes while retaining the original framing for CGs and movies.
-- **Layout editor.** Open **Options → Mobile → Display → Customize Layout** from the title screen or while reading. Move the scene, dock and text independently, pinch to resize, or drag the edges of a full page. Portrait and landscape placements are saved separately. The title screen provides a sample scene for previews.
-- **Story haptics.** On supported devices, optional pulses accompany 20 scripted moments across the three main chapters. Switch them on or off under **Options → Mobile → Touch**.
-- **Startup and resume.** On a cold launch, the imported Leaf opening leads to the game’s title screen. In portrait, the margins follow the movie’s fade from black to white and back. With automatic resume enabled and a valid checkpoint, the app goes directly to the saved reading position.
-- **Game Setup and patch management.** The launcher selects the edition and language, checks for missing or invalid archives, and imports supported English patches through Files. Verified English main-game patches can share saves and switch at the current passage.
-- **Special Contents.** A separate catalog handles the companion edition’s mini-after stories, extra episode, digital novels, and voice dramas. The drama player remembers the chapter and playback position.
-- **Progress and transfer.** Numbered save import and export, recovery after an interruption, and conversion for supported Windows saves. Save slots can show estimated playthrough progress or chapter coverage with compatible game files. Choose **Progress Indicator** in **Options → Mobile → Reading**. [Windows save import](PC_SAVE_IMPORT.md)
+- **Mobile reading.** Read in portrait or landscape with adjustable dialogue and full-page text, customizable layouts, and touch controls.
+- **Resume on launch.** Pick up from your last reading position when automatic resume is enabled.
+- **Story haptics.** Optional vibration feedback on supported devices.
+- **Game setup and translations.** Check your game files and import supported English patches.
+- **Special Contents.** Launch the companion edition from Game Setup.
+- **Save transfers.** Import and export saves, and convert supported Windows saves. [Windows save import](PC_SAVE_IMPORT.md)
 
 ## Compatibility
 
@@ -24,17 +22,12 @@ An unofficial mobile port of the Windows visual novel for iPhone, iPad, and Andr
 | iPhone and iPad | ARM64 devices running iOS or iPadOS 15 or later |
 | Android | ARM64 phones and tablets running Android 7.0 or later with Vulkan |
 | Orientation | Portrait, landscape left, and landscape right |
-| Rendering | The original 16:9 scene canvas is 1280 × 720. The mobile interface adapts to the available viewport and safe-area insets. |
-
-VoiceOver and native PDF reading on iOS still need broader device testing. Physical Android testing is pending. The Android PDF reader uses fit-page controls and restores the last page. [Changelog](CHANGELOG.md)
 
 ## Installation
 
 ### iPhone and iPad
 
 Download [WA2-Mobile.ipa for 0.4.0 Build 61](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/WA2-Mobile.ipa). This public preview is unsigned and requires signing during installation. [SHA-256 checksums](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/SHA256SUMS.txt)
-
-The IPA uses FFmpeg 7.1.5 under the GNU LGPL version 2.1 or later. [FFmpeg source](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/ffmpeg-7.1.5.tar.xz) · [Relinking instructions](APPLE_PORT.md#ffmpeg-and-relinking)
 
 1. Install [Sideloadly](https://sideloadly.io/) on a Mac or Windows PC. On Windows, follow the prerequisites on the download page.
 2. Connect the iPhone or iPad by USB, unlock it, and accept the computer trust prompt if shown.
@@ -47,7 +40,7 @@ The IPA uses FFmpeg 7.1.5 under the GNU LGPL version 2.1 or later. [FFmpeg sourc
 
 [Android release notes](https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.0-build.61-android) · [SHA-256 checksums](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61-android/SHA256SUMS.txt)
 
-Open the APK on the device and complete the Android package installer. Build 61 uses the same signing certificate as the earlier local Android builds. Install it over Build 60 to keep your imported game files, saves, and settings. Uninstalling removes the app’s private data.
+Open the APK on your device and follow the Android installer. If you have Build 60, install Build 61 over it to keep your game files, saves, and settings. Uninstalling removes the app’s private data.
 
 ### Prepare and import the game data
 
@@ -64,11 +57,11 @@ In **Game Setup**, select **Main game** or **Special Contents**, select a langua
 | Edition | Language and patch behavior |
 | --- | --- |
 | Main game (`Wa2Res`) | Japanese and verified Todokanai or MAO TL 2.1.0 English revisions. The two verified English patches share saves. Japanese uses a separate profile. |
-| Special Contents (`Wa2SC`) | Uses its own archives. Each English provider has separate story saves and drama playback positions. Save and return to the catalog before switching. |
+| Special Contents (`Wa2SC`) | Uses the companion edition’s game files and supports compatible English patches. |
 
-Open **Translations** in Game Setup or **Options → Mobile → System**. Import the edition’s `en.pak` or a supported patch ZIP through Files. For the verified English main-game patches, **Apply & reload** restores the current passage under the selected translation. A passage may reopen on its first page if its page breaks differ. [Supported patch revisions and save compatibility](docs/TRANSLATION_PROFILES.txt)
+Open **Translations** in Game Setup or **Options → Mobile → System**. Import the edition’s `en.pak` or a supported patch ZIP through Files. For the verified English main-game patches, **Apply & reload** restores the current passage under the selected translation. [Supported patch revisions and save compatibility](docs/TRANSLATION_PROFILES.txt)
 
-Japanese and verified MAO Special Contents editions render digital novels in the story engine. The older Todokanai companion edition includes two local PDFs and seven web entries. Supplementary movie and drama captions depend on the supplied edition and media. [Subtitle setup](SUBTITLE_NOTICE.md)
+Supplementary captions depend on your edition and media files. [Subtitle setup](SUBTITLE_NOTICE.md)
 
 ## Troubleshooting and updates
 
@@ -80,3 +73,5 @@ Japanese and verified MAO Special Contents editions render digital novels in the
 ## Credits and licenses
 
 Based on the [Apple port by galhack](https://github.com/galhack/WhiteAlbum2_iOS) and the [Godot port by dorakyuraduang](https://github.com/dorakyuraduang/wa2-godot). Translation and caption credits include the Todokanai, MAO TL, and nxs7 contributors. **WHITE ALBUM 2** is a Leaf / AQUAPLUS title. [License scope](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Asset policy](ASSET_POLICY.md)
+
+The iOS app uses FFmpeg 7.1.5 under the GNU LGPL version 2.1 or later. [FFmpeg source](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/ffmpeg-7.1.5.tar.xz) · [Relinking instructions](APPLE_PORT.md#ffmpeg-and-relinking)
