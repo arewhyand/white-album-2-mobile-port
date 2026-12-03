@@ -52,6 +52,8 @@ Pass `--release` with an existing signing identity and the ARM64 release playbac
 python tools/build_android.py --release --godot $godot --dotnet $dotnetDirectory --java $jdk --sdk $sdk --templates $templates --state $godotState --output build/WA2-Mobile-Android-Release.apk
 ```
 
+For a non-debuggable emulator APK, build the x86_64 playback extension with `--target release` and pass both `--emulator` and `--release` to `tools/build_android.py`. Pass `--release` to `tools/android_smoke.py` when verifying that package.
+
 Development and release-mode QA APKs can use the existing development certificate for local update testing. Use the approved release identity for public distribution. APKs with different certificates cannot update each other in place.
 
 FFmpeg is dynamically linked. Supply the corresponding FFmpeg source and the exact build recipe with distributed artifacts, along with the notices in `THIRD_PARTY_NOTICES.md`. Verify APK alignment and native ELF load segments for 16 KB devices. See [Android native page-size requirements](https://developer.android.com/guide/practices/page-sizes).

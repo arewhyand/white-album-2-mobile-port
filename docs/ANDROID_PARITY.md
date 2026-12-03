@@ -6,7 +6,7 @@ The current shared baseline is the public iOS 0.4.0 Build 61 source. The earlier
 
 | Check | Observed result |
 | --- | --- |
-| In-place Android update | Installed code 61 over code 60 with the same application ID and development certificate. Before the first launch, 37 checked file hashes and the names and sizes of 74 imported files matched. The previous reading point opened after the update. |
+| In-place Android update | Installed code 61 over code 60 with the same application ID and development certificate. With the emulator debug APK, 37 checked file hashes and the names and sizes of 74 imported files matched before first launch. The release-mode x86_64 APK also updated directly from code 60, reopened the same reading point and returned from Android Home in the same process. |
 | Layout editor | The installed APK opened the title sample and handled portrait and landscape editing. Android Back opened the unsaved-changes prompt, a second Back returned to the draft, and accepting discard restored the previous placement. Applied portrait placement persisted after restarting. The installed reader rendered on compact, standard and large profiles. The shared renderer also passed 960 layout cases. |
 | Story haptics | Android recorded a waveform triggered by an original story cue. Repeating the passage with Story haptics disabled produced no additional vibration record. Physical vibrator output remains pending. |
 | Opening, choices and recovery | The portrait margins followed the Leaf fade and the main title opened afterward. The recorded choice transition held the reader until the new passage. Returning from Android Home preserved the process and line. A new process recovered the same passage. |
@@ -14,7 +14,7 @@ The current shared baseline is the public iOS 0.4.0 Build 61 source. The earlier
 | Shared settings | The Windows production runtime retained main settings when present, preferred previous companion settings when a matching main profile was absent, and kept the companion usable when both main settings generations were damaged. The existing files remained intact in those fixtures. |
 | Minimum Android API | A clean API 24 install showed Game Setup and passed same-process foreground recovery. The initial attempt was interrupted by an Android system-service dialog shortly after AVD boot. The completed check used host OpenGL ES 3.1 after the emulator settled. |
 | Chapter progress | Both APKs embed the same 70,016-entry numeric table as the published iOS Build 61 IPA. On the updated Android install, the Load menu displayed estimated progress on supported numbered slots and alongside the Quick Save timestamp. Game archive and translation compatibility checks gate estimates. |
-| Packaging and scope | The ARM64 release-mode QA build passed signature, ABI, 16 KB alignment and debug payload checks with the development certificate. Physical ARM64 testing, an installed iOS save round trip, and public Android signing remain pending. |
+| Packaging and scope | The ARM64 and x86_64 release-mode QA builds passed signature, ABI and 16 KB alignment checks with the development certificate. Both exclude the development inspection probes and local build paths. The x86_64 APK played the Leaf opening through the rebuilt shared libraries. Physical ARM64 testing, an installed iOS save round trip, and public Android signing remain pending. |
 
 | Screen family | Existing iOS and shared behavior | Android acceptance |
 | --- | --- | --- |

@@ -2,7 +2,7 @@
 
 import os
 
-from SCons.Script import ARGUMENTS, Default, Dir, Exit, Glob, SConscript
+from SCons.Script import ARGUMENTS, Default, Dir, Environment, Exit, Glob, SConscript
 
 
 PLUGIN_BINARY_VERSION = "v0_6"
@@ -29,7 +29,14 @@ if not os.path.isfile(os.path.join(ffmpeg_include, "libavformat", "avformat.h"))
     Exit(1)
 
 ARGUMENTS.setdefault("build_profile", os.path.join(plugin_root, "build_profile.json"))
-env = SConscript(os.path.join(godot_cpp_dir, "SConstruct"))
+godot_cpp_build = os.path.join(godot_cpp_dir, "SConstruct")
+if ARGUMENTS.get("platform") == "android":
+    android_env = Environment(tools=["default"], PLATFORM="", ANDROID_HOME="")
+    for path, label in ((godot_cpp_dir, "godot-cpp"), (repository_root, "wa2")):
+        android_env.Append(CCFLAGS=[f"-ffile-prefix-map={path}={label}"])
+    env = SConscript(godot_cpp_build, exports={"env": android_env})
+else:
+    env = SConscript(godot_cpp_build)
 env.Append(CPPPATH=[os.path.join(plugin_root, "src"), ffmpeg_include])
 
 if env["platform"] not in ("ios", "tvos"):

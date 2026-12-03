@@ -21,6 +21,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--launch-timeout', type=int, default=180)
     parser.add_argument('--already-installed', action='store_true')
+    parser.add_argument('--release', action='store_true', help='Check a release APK through its engine log and visible frames')
     parser.add_argument('--renderer', choices=('gl_compatibility', 'mobile'), help='Override the APK renderer for an emulator comparison')
     args = parser.parse_args()
     if not re.fullmatch(r'emulator-\d+', args.serial):
@@ -45,7 +46,9 @@ def main():
             return None
         pid = pid.split()[0]
         lifecycle = adb('logcat', '-d', f'--pid={pid}', '-s', 'Godot', 'godot')
-        if 'OnGodotMainLoopStarted' not in lifecycle or 'WA2_ANDROID_FRAME_READY' not in lifecycle:
+        if 'OnGodotMainLoopStarted' not in lifecycle:
+            return None
+        if not args.release and 'WA2_ANDROID_FRAME_READY' not in lifecycle:
             return None
         return pid
 

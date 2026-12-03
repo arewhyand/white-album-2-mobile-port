@@ -22,6 +22,7 @@ case "$(uname -s)" in
     *) echo 'Use the Windows or Linux NDK toolchain.' >&2; exit 2 ;;
 esac
 bin=$ndk/toolchains/llvm/prebuilt/$host/bin
+export PATH="$bin:$PATH"
 out=$root/$abi
 build=$root/build-$abi
 mkdir -p "$build"
@@ -29,10 +30,12 @@ cd "$build"
 
 # Android only packages lib*.so. FFmpeg's Android target links and installs
 # every component with an unversioned SONAME, including its dependencies.
-"$source_dir/configure" --prefix="$out" --target-os=android --arch="$arch" \
-    --enable-cross-compile --cc="$bin/clang$suffix --target=${triple}24" \
-    --ar="$bin/llvm-ar$suffix" --nm="$bin/llvm-nm$suffix" \
-    --ranlib="$bin/llvm-ranlib$suffix" --strip="$bin/llvm-strip$suffix" \
+# Keep diagnostic filenames and FFmpeg's embedded configuration portable.
+CFLAGS="${CFLAGS:+$CFLAGS }-ffile-prefix-map=$source_dir=ffmpeg" \
+    "$source_dir/configure" --prefix=/wa2-ffmpeg --target-os=android --arch="$arch" \
+    --enable-cross-compile --cc="clang$suffix --target=${triple}24" \
+    --ar="llvm-ar$suffix" --nm="llvm-nm$suffix" \
+    --ranlib="llvm-ranlib$suffix" --strip="llvm-strip$suffix" \
     --extra-ldflags=-Wl,-z,max-page-size=16384 \
     --disable-everything --disable-autodetect --disable-programs --disable-doc \
     --disable-debug --disable-network --disable-avdevice --disable-avfilter \
@@ -42,4 +45,4 @@ cd "$build"
     --enable-decoder=wmv1,wmv2,wmv3,vc1,wmav1,wmav2,wmapro,wmalossless,wmavoice \
     "${asm[@]}"
 make -j"${WA2_NATIVE_JOBS:-8}"
-make install
+make install prefix="$out"
