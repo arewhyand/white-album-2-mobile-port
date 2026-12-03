@@ -14,7 +14,8 @@ public partial class Wa2Launcher
     private VBoxContainer _phoneColumn,_phoneInfo;
     private Label _folderCaption,_readiness,_instructions,_fileDiagnostics,_phoneName,_phoneBuild;
     private TextureRect _streetPreview,_logoPreview;
-    private Button _phonePlay,_phoneCheck,_chooseMain,_chooseSpecial;
+    private Button _phonePlay,_phoneCheck,_chooseMain,_chooseSpecial,_androidImport;
+    private bool _androidImportBusy;
     private Action<string> _setupCommand;
     private Vector2 _phoneSize;
     private Rect2 _phoneSafe;
@@ -112,6 +113,7 @@ public partial class Wa2Launcher
         SetupButton(services,"Game language","SetupLanguage",()=>_setupCommand?.Invoke("languages"));
         SetupButton(services,"Translations","SetupTranslations",()=>_setupCommand?.Invoke("translations"));
         SetupButton(services,"About & licenses","SetupLicenses",()=>_setupCommand?.Invoke("licenses"));
+        if(OS.GetName()=="Android")_androidImport=SetupButton(_phoneActions,"Import game folder","SetupImport",()=>_setupCommand?.Invoke("android_import_game"));
         _fileDiagnostics=SetupLabel(_phoneColumn,"",14,false);
         _fileDiagnostics.Name="SetupFileDetails";
         RefreshPhoneSetup();
@@ -193,6 +195,12 @@ public partial class Wa2Launcher
         if(_phoneScroll!=null)_phoneScroll.ScrollVertical=0;
     }
 
+    internal void SetAndroidImportBusy(bool busy)
+    {
+        _androidImportBusy=busy;
+        RefreshPhoneSetup();
+    }
+
     private void RefreshPhoneSetup(bool recheckArt=false)
     {
         if(_phoneSetup==null)return;
@@ -208,7 +216,9 @@ public partial class Wa2Launcher
         bool main=name.Equals("Wa2Res",StringComparison.OrdinalIgnoreCase);
         try
         {
-            if(!Directory.Exists(folder))detail=$"In Files, copy your prepared {name} folder into WHITE ALBUM 2 under On My iPhone. Then select Check files.";
+            if(!Directory.Exists(folder))detail=OS.GetName()=="Android"
+                ? $"Select Import game folder and choose your prepared {name} folder."
+                : $"In Files, copy your prepared {name} folder into WHITE ALBUM 2 under On My iPhone. Then select Check files.";
             else if(main && new Wa2GameData(folder,"ja").IsSpecialContents)
                 detail="The Introductory Chapter folder (IC) is missing. Copy the full installation, with IC inside Wa2Res.";
             else
@@ -243,7 +253,12 @@ public partial class Wa2Launcher
             string.Join("\n\n",new[]{_phoneLaunchError,detail}.Where(s=>s.Length>0));
         _fileDiagnostics.Text=string.Join("\n\n",new[]{missingDetails,_phoneStorageWarning}.Where(s=>s.Length>0));
         _fileDiagnostics.Visible=_fileDiagnostics.Text.Length>0;
-        _phonePlay.Disabled=!ready;
+        _phonePlay.Disabled=!ready || _androidImportBusy;
+        if (_androidImport != null)
+        {
+            _androidImport.Disabled=_chooseMain.Disabled=_chooseSpecial.Disabled=_androidImportBusy;
+            if (_androidImportBusy) _instructions.Text="Choose a folder in Android Files. Leave the app open while the archives are copied and checked.";
+        }
         _chooseMain.SetPressedNoSignal(main);
         _chooseSpecial.SetPressedNoSignal(!main);
         if(recheckArt || folder!=_previewFolder)LoadPhoneArtwork(folder);

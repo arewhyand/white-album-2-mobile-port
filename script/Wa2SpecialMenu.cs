@@ -362,7 +362,7 @@ public partial class Wa2SpecialMenu : Control
                 _game.UiMgr.OpenNotice("This story PDF is unreadable or too large. Copy it again from your Special Contents edition.");
                 return;
             }
-            if (OS.GetName() == "iOS") Wa2PhoneUi.PreviewLocalDocument(path, title);
+            if (Wa2PhoneUi.IsNativeMobile) Wa2PhoneUi.PreviewLocalDocument(path, title);
             else if (OS.ShellOpen(new Uri(path).AbsoluteUri) != Error.Ok)
                 _game.UiMgr.OpenNotice("This device could not open the PDF.");
         }

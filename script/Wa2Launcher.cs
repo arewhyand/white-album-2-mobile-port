@@ -13,7 +13,7 @@ public partial class Wa2Launcher : Control
     private Wa2AssetLoader _loader;
     private Wa2LaunchOptions _options;
     private bool _starting, _hasLanguageChoice, _loadedGameResources;
-    private static bool UsesDocumentsEditions => OS.GetName() is "iOS" or "tvOS";
+    private static bool UsesDocumentsEditions => OS.GetName() is "iOS" or "tvOS" or "Android";
     private readonly string[] _languages = { "ja", "zh-Hans", "en", "zh-Hant" };
     public string PhoneStatus => _status?.Text ?? "";
     public string PhoneResourceDirectory => _directory?.Text ?? "";
@@ -170,8 +170,13 @@ public partial class Wa2Launcher : Control
         _status.AddThemeFontSizeOverride("font_size", Wa2UiMetrics.SmallFontSize);
         box.AddChild(_status);
         AddChild(licensePanel);
-        string documents = OS.GetName() is "iOS" or "tvOS" ? ProjectSettings.GlobalizePath("user://") : OS.GetSystemDir(OS.SystemDir.Documents);
+        string documents = OS.GetName() is "iOS" or "tvOS" or "Android" ? ProjectSettings.GlobalizePath("user://") : OS.GetSystemDir(OS.SystemDir.Documents);
         string defaultDirectory = Path.Combine(documents, "Wa2Res");
+        if (OS.GetName()=="Android")
+        {
+            Wa2PhoneUi.RestoreAndroidEdition(defaultDirectory);
+            Wa2PhoneUi.RestoreAndroidEdition(Path.Combine(documents, "Wa2SC"));
+        }
         var config = new ConfigFile();
         bool hasLauncherConfig = config.Load(Wa2UiInspection.LauncherConfig) == Error.Ok;
         if (hasLauncherConfig)
@@ -203,14 +208,14 @@ public partial class Wa2Launcher : Control
         {
             // Older releases wrote both keys when Play was used. Revalidate
             // that saved installation, including its selected language, on launch.
-            bool openSavedGame = (OS.GetName() == "iOS" || Wa2UiInspection.Enabled) &&
+            bool openSavedGame = (Wa2PhoneUi.IsNativeMobile || Wa2UiInspection.Enabled) &&
                 _options is { AutoStart: false } && hasLauncherConfig &&
                 config.HasSectionKey("game", "directory") && config.HasSectionKey("game", "language");
             Hide();
             // The root is still adding this launcher while _Ready runs.
             // Wait until it is unlocked before attaching a sibling interface.
             Callable.From(() => {
-                bool waitForPhoneLayout=openSavedGame && OS.GetName()=="iOS";
+                bool waitForPhoneLayout=openSavedGame && Wa2PhoneUi.IsNativeMobile;
                 Wa2PhoneUi.Ensure(GetTree().Root,this,waitForPhoneLayout);
                 if(openSavedGame && !waitForPhoneLayout)PhoneOpenSavedGame();
             }).CallDeferred();

@@ -14,8 +14,8 @@ public static class Wa2UiMetrics
             return preview.Length > 0 ? preview : OS.GetName();
         }
     }
-    public static bool Embedded => Platform is "iOS" or "tvOS";
-    public static int FontSize => Platform switch { "iOS" => 30, "tvOS" => 28, _ => 20 };
+    public static bool Embedded => Platform is "iOS" or "tvOS" or "Android";
+    public static int FontSize => Platform switch { "iOS" or "Android" => 30, "tvOS" => 28, _ => 20 };
     public static int SmallFontSize => System.Math.Max(18, FontSize - 8);
     public static Vector2 ButtonSize => new(0, Embedded ? 72 : 44);
 

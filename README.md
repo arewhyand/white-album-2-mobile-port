@@ -72,6 +72,8 @@ Japanese and verified MAO Special Contents editions render digital novels in the
 
 The project uses Godot 4.5.1 .NET, the .NET 9.0.318 SDK, a UIKit bridge for iOS integration, and a WMV playback extension built with FFmpeg 7.1.5. The iOS build requires an Apple Silicon Mac with Xcode, the iOS SDK, and matching Godot .NET export templates. The build guide covers the pinned native dependencies, Xcode export, IPA packaging, and FFmpeg relinking. [Build and data guide](APPLE_PORT.md)
 
+The Android development build uses the same player, scenes and save formats. The Android guide covers local APK exports, the two supported Android ABIs, and emulator checks. [Android build and installation](ANDROID_PORT.md)
+
 Run the platform-independent checks from the repository root. The checks use Python 3.10 or later and do not require game data.
 
 ```sh

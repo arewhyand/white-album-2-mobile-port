@@ -210,7 +210,7 @@ public partial class Wa2RemoteNavigation : Control
         game.ClickAdv(true);
     }
 
-    private void Back()
+    internal static void Back()
     {
         var game = Wa2EngineMain.Engine;
         if (game == null || game.UiMgr.UiQueue.Count == 0) return;

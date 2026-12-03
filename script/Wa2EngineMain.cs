@@ -503,7 +503,7 @@ public partial class Wa2EngineMain : Control
 	public override void _Notification(int what)
 	{
 		if (what == NotificationOsMemoryWarning) Wa2Resource.ClearCaches();
-		if (what == NotificationApplicationFocusOut && OS.GetName() == "iOS" && IsNodeReady()) {
+		if (what == NotificationApplicationFocusOut && OS.GetName() is ("iOS" or "Android") && IsNodeReady()) {
 			StopSkip(); StopAutoMode();
 			TickRecovery(0, true);
 		}
@@ -529,7 +529,7 @@ public partial class Wa2EngineMain : Control
 				what == NotificationWMWindowFocusIn)
 				ResumeAfterFocus();
 		}
-		if (what == 1007)
+		if (what == NotificationWMGoBackRequest && OS.GetName() != "Android")
 		{
 			Back();
 		}
@@ -663,29 +663,6 @@ public partial class Wa2EngineMain : Control
 		{
 			SavPath = ProfileDirectory(Wa2GameData.Current.SaveProfile);
 			DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(SavPath));
-		}
-		else if (OS.GetName() == "Android")
-		{
-
-			for (int i = 0; i < 100; i++)
-			{
-				if (System.IO.Directory.Exists(string.Format("/storage/emulated/{0}/Wa2Res/", i)))
-				{
-					Wa2Resource.ResPath = string.Format("/storage/emulated/{0}/Wa2Res/", i);
-					DirAccess dir = DirAccess.Open(Wa2Resource.ResPath);
-					dir.MakeDir("sav");
-					SavPath = Wa2Resource.ResPath + "sav/";
-					break;
-				}
-			}
-			// if (Wa2Resource.ResPath == "")
-			// {
-			// Wa2Resource.ResPath = OS.GetSystemDir(OS.SystemDir.Documents)+"Wa2Res/";
-			// }
-			OS.RequestPermissions();
-			// while (!OS.GetGrantedPermissions().Contains("android.permission.MANAGE_EXTERNAL_STORAGE") && (!OS.GetGrantedPermissions().Contains("android.permission.READ_EXTERNAL_STORAGE"))) ;
-			// await ToSignal(GetTree(), SceneTree.SignalName.OnRequestPermissionsResult);
-			// }
 		}
 		else
 		{
@@ -1190,18 +1167,7 @@ public partial class Wa2EngineMain : Control
 		UpdateSakuraWeatherAnimation(delta);
 		if (State == GameState.NONE)
 		{
-			if (OS.GetName() == "Android")
-			{
-				if (OS.GetGrantedPermissions().Contains("android.permission.MANAGE_EXTERNAL_STORAGE") || (OS.GetGrantedPermissions().Contains("android.permission.READ_EXTERNAL_STORAGE") && OS.GetGrantedPermissions().Contains("android.permission.WRITE_EXTERNAL_STORAGE")))
-				{
-					InitGame();
-				}
-			}
-			else
-			{
-				InitGame();
-			}
-
+			InitGame();
 		}
 		else if (State == GameState.LOGO)
 		{

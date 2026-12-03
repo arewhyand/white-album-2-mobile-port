@@ -31,7 +31,8 @@ public partial class Wa2PhoneUi
     private void PlatformRequest(GDict request)
     {
         if(OS.GetName()=="iOS")wa2_phone_present(Json.Stringify(request));
-        else if(!Wa2UiInspection.Enabled)throw new PlatformNotSupportedException("This action requires iOS.");
+        else if(OS.GetName()=="Android") AndroidPlatformRequest(request);
+        else if(!Wa2UiInspection.Enabled)throw new PlatformNotSupportedException("This action requires a mobile build.");
     }
     private bool PresentSharedExtras(GDict model)
     {

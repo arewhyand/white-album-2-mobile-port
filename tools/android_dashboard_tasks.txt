@@ -1,0 +1,46 @@
+# ID | Category | Task | Implementation weight | Verification weight | Dependencies | Acceptance | Initial implementation
+sdk|Toolchain|Pinned Windows SDK, JDK and Godot setup|3|2||Compile the Android .NET project and Gradle bridge with the documented versions|1
+presets|Toolchain|Offline Android export presets|2|2|sdk|Verify package identity, API levels and permissions in the exported APK|1
+apk-x86|APK|Build an x86_64 debug APK|3|3|presets,codec-x86|Verify package, native libraries, assembly, offline permissions and 16 KB alignment|1
+apk-arm|APK|Build an ARM64 debug APK|2|3|presets,codec-arm|Verify packaging for physical-device architecture and 16 KB alignment|1
+launch|APK|Launch the installed APK|2|4|apk-x86,emu-35|Boot to Game Setup and pass foreground smoke on the emulator|0
+codec-x86|Native runtime|Build FFmpeg and WMV extension for x86_64|3|2|sdk|Build all five shared FFmpeg libraries and the Godot extension with correct architecture and segment alignment|1
+codec-arm|Native runtime|Build FFmpeg and WMV extensions for ARM64|3|2|sdk|Build debug and release libraries, then verify architecture, dependencies and alignment|1
+engine|Game engine|Mount game data and play Introductory Chapter|3|5|launch,storage-tree|Reach an actual passage, render artwork and advance without script errors|1
+chapters|Game engine|Closing Chapter, Coda and route gates|2|4|engine|Exercise closed and open chapter gates, a choice, and retained route flags|1
+storage-tree|Resources and storage|Android Files folder import|5|5|launch|Import valid main and Special Contents folders, preserve originals and remount after restart|1
+storage-recovery|Resources and storage|Validation, space checks and interrupted replacement|3|5|storage-tree|Reject missing or bad archives, cancel and retry, then confirm a previous installation remains playable|1
+movie|Audio and movies|Original WMV playback and repeated skip|4|5|engine,codec-x86|Verify movie decoding, audio sync, skip and decoder disposal in the installed APK|1
+sound|Audio and movies|Music, voices, effects and audio focus|3|4|engine|Hear each audio path and exercise focus loss and return|1
+captions|Audio and movies|Movie and companion subtitles|2|3|movie,translations|Verify optional captions and language timing using supplied files|1
+todokanai|Todokanai|Mount and read with Todokanai|2|4|engine|Import or mount the verified patch and reach English dialogue|1
+maotl|MAOTL|Mount and read with MAOTL|2|4|engine|Import the verified patch and reach English dialogue|1
+translations|Translation management|Patch import, validation and live switching|4|5|todokanai,maotl|Switch both ways at a safe passage and verify original banks and route flags|1
+save-slots|Save integrity and transfer|Numbered slots and quick save|2|4|engine|Write and reload a numbered slot and quick save using isolated fixture data|1
+save-transfer|Save integrity and transfer|Portable numbered saves through Android Files|4|5|save-slots|Exercise import and export and compare edition and script fingerprints with an iOS fixture if available|1
+save-update|Save integrity and transfer|Same-signature update preserves data|2|4|apk-x86,save-slots|Update an installed fixture and verify archives, preferences and slots remain|1
+shared-ui|Shared UI|Shared title, settings, saves and gallery views|3|4|engine|Inspect title, menus and galleries against the approved iOS screen families|1
+portrait|Responsive layouts|Compact, tall and tablet portrait|3|4|shared-ui|Review actual APK screens at all three profiles|1
+landscape|Responsive layouts|Both landscape directions and display cutouts|3|4|shared-ui|Review menus and reading with a cutout and representative aspect ratios|1
+touch|Touch and navigation|Gestures and Android system Back|3|4|engine|Test dock gestures and Back through overlays without advancing the passage|1
+keyboard|Touch and navigation|Native keyboard and three-button/gesture navigation|2|3|touch|Verify text fields, focus, navigation bars and Back on the APK|1
+reading|Mobile settings and reading|Auto, skip, full-page reader, history and voice replay|2|4|engine|Exercise each mode and storage of reading preferences|1
+mobile-settings|Mobile settings and reading|Orientation, display, power and touch settings|3|4|shared-ui|Verify setting changes, rotation and process restart persistence|1
+special-story|Special Contents|Catalog, mini-after and extra episode|3|4|storage-tree|Mount companion data, navigate catalog, read a story and save|1
+special-pdf|Special Contents|Digital novels and native PDF |3|4|special-story|Open a scripted novel and a local PDF, then reopen the saved page|1
+special-drama|Special Contents|Voice drama playback and seek|3|4|special-story|Pause, seek, restore progress and verify companion captions|1
+lifecycle|Lifecycle and recovery|Background, foreground, locking and process recreation|3|5|engine,save-slots|Resume a reading point after process termination and test locks and orientation changes|1
+soak|Performance and stability|Repeated media and menu transitions|2|4|engine,movie|Check a representative reading and navigation soak for crashes or sustained growth|0
+emu-35|Emulator matrix|Boot the recent API 35 x86_64 AVD|2|3|sdk|ADB reports boot completed on the dedicated hardware-accelerated AVD|1
+emu-24|Emulator matrix|Install and launch on minimum API 24|2|4|launch|Pass launch and app basics on an actual API 24 emulator|0
+evidence|Emulator matrix|Production screenshots and recordings|2|3|portrait,landscape|Capture representative portrait and landscape screens and gameplay motion|0
+ios-baseline|iOS regression|Establish clean public-source baseline|2|2||Pass managed and desktop production-render checks before substantial shared changes|1
+ios-shared|iOS regression|Rerun current shared regression suite|2|3|ios-baseline|Pass the existing managed, Python and desktop renderer suite|1
+desktop-video|iOS regression|Rerun real-resource Windows opening video|1|2|ios-baseline|Decode thirty frames of the actual opening using the production player|1
+desktop-special|iOS regression|Rerun companion catalog with real resources|1|2|ios-baseline|Open a companion story via the production catalog|1
+build-workflow|Build infrastructure|Reproducible Android build and APK inspection|3|3|sdk|Run the documented FFmpeg, plugin and APK export steps for both ABIs|1
+release-workflow|Release preparation|Versioning, signing and dependency notices|2|3|apk-arm|Verify release packaging with the existing signing identity or an explicitly documented local release boundary|1
+release-docs|Release preparation|Install guide, matrix and final verification report|2|2|launch|Record supported paths, APKs, observed checks, known limitations and evidence|0
+physical-audio|Physical devices|Headphones, Bluetooth and physical audio interruptions|0|3|sound|Check a physical phone with both output routes|0
+physical-display|Physical devices|Physical Android cutout, rotation, performance and update|0|3|save-update|Exercise signed update and real sensors/display on ARM64 hardware|0
+physical-ios|Physical devices|Actual iOS installation and regression|0|3|ios-shared|Rebuild and install the iOS IPA when authorized and verify native Files and accessibility|0

@@ -13,7 +13,8 @@ using GArray = Godot.Collections.Array;
 public partial class Wa2PhoneUi : Node
 {
     // The debug-only mode exercises the actual launcher lifecycle without UIKit.
-    public static bool IsEnabled => OS.GetName() == "iOS" ||
+    internal static bool IsNativeMobile => OS.GetName() is "iOS" or "Android";
+    public static bool IsEnabled => IsNativeMobile ||
         (OS.IsDebugBuild() && OS.GetEnvironment("WA2_NATIVE_UI_TEST") == "1");
     [DllImport("__Internal")] private static extern void wa2_phone_start();
     [DllImport("__Internal")] private static extern void wa2_phone_update([MarshalAs(UnmanagedType.LPUTF8Str)] string state);
@@ -65,6 +66,7 @@ public partial class Wa2PhoneUi : Node
 
     public override void _Ready()
     {
+        if (OS.GetName() == "Android") { InitializeAndroid(); return; }
         if (OS.GetName() != "iOS") return;
         DisplayServer.ScreenSetOrientation(DisplayServer.ScreenOrientation.Sensor);
         wa2_phone_start();
@@ -79,6 +81,7 @@ public partial class Wa2PhoneUi : Node
 
     public override void _Process(double delta)
     {
+        if (OS.GetName() == "Android") { ProcessAndroid(delta); return; }
         if (OS.GetName() != "iOS") return;
         // Never access UIKit objects directly from the game thread.
         for (int n = 0; n < 16; n++)
@@ -270,10 +273,12 @@ public partial class Wa2PhoneUi : Node
         ApplyViewportSize(size);
         float Edge(string key) => metrics.TryGetValue(key,out var edge) ? (float)edge.AsDouble() : 0;
         float left=Edge("safeLeft"),right=Edge("safeRight"),topInset=Edge("safeTop"),bottom=Edge("safeBottom");
-        var safe=ResolvePhoneSafeArea(size,new Rect2(left,topInset,size.X-left-right,size.Y-topInset-bottom),
+        var reportedSafe = new Rect2(left,topInset,size.X-left-right,size.Y-topInset-bottom);
+        var safe=ResolvePhoneSafeArea(size,reportedSafe,
             metrics.TryGetValue("phone",out var phone) && phone.AsBool());
         if (game == null)
         {
+            _screen=size;_safeArea=safe;
             _setupActions??=ActSafely;
             string buildLabel = metrics.TryGetValue("buildLabel",out var build) ? build.AsString() : "";
             _launcher.ConfigurePhoneSetup(size,safe,!_voiceOver,_setupActions,buildLabel);
@@ -437,7 +442,8 @@ public partial class Wa2PhoneUi : Node
 
     public override void _Notification(int what)
     {
-        if(what==NotificationApplicationPaused || what==NotificationApplicationFocusOut)ResetMovieTaps();
+        if(what==NotificationApplicationPaused || what==NotificationApplicationFocusOut) { ResetMovieTaps(); _androidTapStart=null; }
+        if(what==NotificationWMGoBackRequest && OS.GetName()=="Android") AndroidBack();
     }
 
     internal void ConfigureSharedMovieSkip(Wa2EngineMain game,Vector2 viewport,bool accessible=false)
@@ -567,6 +573,7 @@ public partial class Wa2PhoneUi : Node
             game.UiMgr.OpenNotice(title+"\n\n"+message,warning=="translation"?()=>{game.Prefs.SetConfig("translation_notices",0);game.Prefs.Save();}:null);
             game.SoundMgr.PlaySysSe(Wa2Resource.GetSeStream(9015));return;
         }
+        if (OS.GetName() == "Android") { PresentAndroidSetup(title, rows, message); return; }
         if (OS.GetName() != "iOS") return;
         if (notice && !_noticeActive) { _noticeOwnsPause = _modal == null; _noticeActive = true; }
         Pause();
@@ -586,6 +593,15 @@ public partial class Wa2PhoneUi : Node
         var game = Wa2EngineMain.Engine;
         if(_hudEditor!=null){if(command is "back" or "close" or "dismiss")_hudEditor.Cancel();return;}
         if(ActOnSaveTransfer(command,game))return;
+        if (OS.GetName()=="Android")
+        {
+            if(command=="android_import_game") { ImportAndroidGame(); return; }
+            if(command is "native_import_translation" or "phone_files" or "native_mao_release")
+            {
+                PlatformRequest(new GDict { ["platformAction"] = command=="phone_files" ? "native_import_translation" : command });
+                return;
+            }
+        }
         if(command=="edition_pdf_unavailable") { game?.UiMgr.OpenNotice("This PDF could not be opened."); return; }
         if (command is "notice_close" or "notice_suppress:translation")
         {
@@ -645,8 +661,12 @@ public partial class Wa2PhoneUi : Node
         if (command == "licenses")
         {
             var document=new GDict { ["title"]="About & licenses",["rows"]=new GArray(),
-                ["body"]="WHITE ALBUM 2 for iPhone\nBuilt on galhack/WhiteAlbum2_iOS and Godot.\n\n"+FileAccess.GetFileAsString(Wa2LicensePanel.NoticePath)};
-            if(!PresentSharedExtras(document)){Pause();if(OS.GetName()=="iOS")wa2_phone_present(Json.Stringify(document));}
+                ["body"]=($"WHITE ALBUM 2 for {(OS.GetName()=="Android" ? "Android" : "iPhone")}\nBuilt on galhack/WhiteAlbum2_iOS and Godot.\n\n"+FileAccess.GetFileAsString(Wa2LicensePanel.NoticePath))};
+            if(!PresentSharedExtras(document))
+            {
+                if(OS.GetName()=="Android") PresentAndroidSetup("About & licenses",new GArray(),document["body"].AsString());
+                else { Pause();if(OS.GetName()=="iOS")wa2_phone_present(Json.Stringify(document)); }
+            }
             return;
         }
         if (command.StartsWith("orientation:"))
@@ -725,7 +745,8 @@ public partial class Wa2PhoneUi : Node
             int slot = int.Parse(command[5..]);
             if (!CanSave(game) || slot < 0 || slot >= 100) throw new InvalidOperationException("Wait for the current line to finish before saving.");
             game.GameSav.SaveData(slot);
-            Present("Saved", new GArray { Row("Back to game", "dismiss") }, "Your progress is saved on this iPhone.");
+            Present("Saved", new GArray { Row("Back to game", "dismiss") },
+                OS.GetName() == "Android" ? "Your progress is saved on this device." : "Your progress is saved on this iPhone.");
         }
         else if (command.StartsWith("load:"))
         {
@@ -907,6 +928,12 @@ public partial class Wa2PhoneUi : Node
 
     internal static void PreviewLocalDocument(string path,string title)
     {
+        if (OS.GetName()=="Android")
+        {
+            if (Engine.HasSingleton("Wa2Android")) Engine.GetSingleton("Wa2Android").Call("previewPdf", path, title);
+            else Wa2EngineMain.Engine?.UiMgr.OpenNotice("The Android PDF viewer is unavailable in this build.");
+            return;
+        }
         using var arrows=Wa2Resource.GetTgaImage("sys_01022.tga").GetImage();
         string Arrow(int x)
         {
@@ -1126,12 +1153,13 @@ public partial class Wa2PhoneUi : Node
         bool special=Wa2TranslationProfiles.IsSpecialFolder(directory);
         bool verifiedBase = profiles.Find(p => p.Id == "installed")?.Verified == true;
         bool customProfile = System.IO.File.Exists(System.IO.Path.Combine(directory, "languages", "en.cfg"));
+        string installed = OS.GetName() == "Android" ? "Installed on this device. " : "Installed on this iPhone. ";
         var rows = new GArray();
         foreach (var profile in profiles)
         {
             var row = Row(profile.Label, "translation:" + profile.Id,
                 (profile.Id == active ? "In use now. " : profile.Id == selected ?
-                    game==null ? "Selected for English. " : "Ready to apply. " : "Installed on this iPhone. ") +
+                    game==null ? "Selected for English. " : "Ready to apply. " : installed) +
                 (profile.Id == "installed" ? "Included with your game import. " : "Additional patch. ") +
                 (profile.Verified ? (special ? "Separate edition saves." : "Shared saves verified.") : "Revision not verified for switching."),
                 !customProfile && (profile.Id == "installed" || verifiedBase && profile.Verified));

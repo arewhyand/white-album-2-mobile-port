@@ -8,6 +8,12 @@
 - Removed a brief dialogue-window flash after choosing a response.
 - Removed the engine splash from iOS startup. In portrait, the margins fade from black to white and back with the imported Leaf opening. Restoring a reading checkpoint skips the opening.
 - Renamed the Modern dock to Compact.
+### Android
+
+- Added ARM64 and x86_64 Android export presets using the shared player and mobile layouts.
+- Added Android Files integration for game folders, translation patches, and numbered save transfers.
+- Added Android orientation, system Back, battery mode and audio-focus handling, plus local PDF reading for Special Contents.
+- Added a Windows-friendly APK build and emulator smoke workflow.
 
 ## 0.4.0 build 60
 

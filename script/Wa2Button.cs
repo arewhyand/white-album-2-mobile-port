@@ -12,7 +12,7 @@ public partial class Wa2Button : TextureButton
 	private bool _phonePressHeld;
 	// Apple port: touch targets are enlarged on iOS/iPadOS/visionOS without
 	// changing artwork. Registered buttons let a margin yield to neighbours.
-	private static bool TouchTargets => OS.GetName() == "iOS" ||
+	private static bool TouchTargets => Wa2PhoneUi.IsNativeMobile ||
 		(Wa2UiInspection.Enabled && Wa2UiInspection.Plan()["mobile"].AsBool());
 	private static readonly HashSet<Wa2Button> Registered = new();
 	public override void _EnterTree()
