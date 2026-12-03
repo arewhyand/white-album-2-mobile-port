@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Build iOS and Android from one release revision and stage the public packages."""
+import argparse
+import configparser
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = Path('mobile_release.json')
+PRESETS = Path('export_presets.cfg')
+CHAPTER_INDEX = Path('assets/metadata/chapter-addresses.json.gz')
+RECEIPT = 'release-inputs.json'
+
+
+def read_manifest(root=ROOT):
+    with (root / MANIFEST).open(encoding='utf-8') as stream:
+        data = json.load(stream)
+    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', data['version']):
+        raise ValueError('Use a three-part numeric mobile version.')
+    if type(data['build']) is not int or not 1 <= data['build'] <= 2_100_000_000:
+        raise ValueError('Use a positive Android-compatible mobile build number.')
+    for field in ('chapter_index_sha256', 'ffmpeg_sha256', 'ffmpeg_signature_sha256'):
+        if not re.fullmatch(r'[0-9a-f]{64}', data[field]):
+            raise ValueError(f'{field} must be a SHA-256 digest.')
+    if not re.fullmatch(r'ffmpeg-[0-9]+\.[0-9]+\.[0-9]+\.tar\.xz', data['ffmpeg_source']):
+        raise ValueError('Use the upstream FFmpeg release archive filename.')
+    return data
+
+
+def read_presets(text):
+    config = configparser.ConfigParser(interpolation=None)
+    config.optionxform = str
+    config.read_string(text)
+    return config
+
+
+def named_preset(config, name):
+    matches = [section for section in config if re.fullmatch(r'preset\.\d+', section)
+               and config[section].get('name') == json.dumps(name)]
+    if len(matches) != 1:
+        raise ValueError(f'Expected exactly one Godot preset named {name}.')
+    return matches[0] + '.options'
+
+
+def version_fields(config, release):
+    android = {'version/name': json.dumps(release['version']), 'version/code': str(release['build']),
+               'package/unique_name': json.dumps(release['package_id'])}
+    ios = {'application/short_version': json.dumps(release['version']),
+           'application/version': json.dumps(str(release['build'])),
+           'application/bundle_identifier': json.dumps(release['package_id'])}
+    return {named_preset(config, 'Android'): android,
+            named_preset(config, 'Android Emulator'): android,
+            named_preset(config, 'iOS'): ios}
+
+
+def check(root=ROOT):
+    release = read_manifest(root)
+    config = read_presets((root / PRESETS).read_text(encoding='utf-8'))
+    for section, fields in version_fields(config, release).items():
+        for key, expected in fields.items():
+            if config[section].get(key) != expected:
+                raise ValueError(f'{section} {key} differs from {MANIFEST}; run mobile_release.py sync.')
+    return release
+
+
+def sync(root=ROOT):
+    release = read_manifest(root)
+    filename = root / PRESETS
+    text = filename.read_text(encoding='utf-8')
+    config = read_presets(text)
+    fields = version_fields(config, release)
+    identities = ('application/bundle_identifier', 'package/unique_name')
+    for header, options in fields.items():
+        for key in options.keys() & set(identities):
+            if config[header].get(key) != options[key]:
+                raise ValueError(f'{header} {key} does not match the shared app identity.')
+    sections = re.split(r'(?m)(?=^\[preset\.\d+(?:\.options)?\]$)', text)
+    for index, section in enumerate(sections):
+        header = section.split('\n', 1)[0].strip('[]')
+        for key, value in fields.get(header, {}).items():
+            if key in identities:
+                continue
+            section, count = re.subn(rf'(?m)^{re.escape(key)}=.*$', lambda _: f'{key}={value}', section)
+            if count != 1:
+                raise ValueError(f'Expected one {key} in {header}.')
+        sections[index] = section
+    updated = ''.join(sections)
+    if updated != text:
+        filename.write_text(updated, encoding='utf-8', newline='\n')
+    check(root)
+
+
+def sha256(filename):
+    digest = hashlib.sha256()
+    with filename.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def require_digest(filename, expected):
+    if sha256(filename) != expected:
+        raise ValueError(f'{filename.name} differs from the shared mobile release input.')
+
+
+def source_revision(reference):
+    def git(*args):
+        return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
+
+    revision = git('rev-parse', '--verify', '--end-of-options', reference + '^{commit}')
+    if revision != git('rev-parse', 'HEAD') or git('status', '--porcelain'):
+        raise ValueError('Use a clean worktree checked out at the requested release revision.')
+    return revision
+
+
+def artifact_name(platform, release):
+    if platform == 'ios':
+        return 'WA2-Mobile.ipa'
+    return f'WA2-Mobile-{release["version"]}-build{release["build"]}-Android-arm64.apk'
+
+
+def check_player_package(filename, chapter_index=None):
+    private_dirs = {'.claude', '.codex', '.cursor', 'docs', 'tests', 'tools'}
+    private_names = {'agents.md', 'claude.md', 'skill.md', 'copilot-instructions.md'}
+    with zipfile.ZipFile(filename) as archive:
+        for name in archive.namelist():
+            path = PurePosixPath(name.lower())
+            if path.parts and (private_dirs.intersection(path.parts[:-1]) or path.name in private_names
+                               or path.suffix in {'.md', '.rst', '.docx', '.pdf'}):
+                raise ValueError(f'{filename.name} contains development material: {name}')
+        if chapter_index is not None:
+            suffix = '/wa2.dll' if filename.suffix == '.apk' else '/wa2.framework/wa2'
+            runtimes = [name for name in archive.namelist() if name.lower().endswith(suffix)]
+            if len(runtimes) != 1 or chapter_index not in archive.read(runtimes[0]):
+                raise ValueError(f'{filename.name} does not embed the shared chapter index.')
+
+
+def shared_inputs(args):
+    release = check()
+    revision = source_revision(args.revision)
+    require_digest(args.ffmpeg_source, release['ffmpeg_sha256'])
+    return release, {'revision': revision, **release}
+
+
+def build(args):
+    release, inputs = shared_inputs(args)
+    if args.platform == 'ios' and sys.platform != 'darwin':
+        raise ValueError('The iOS package requires the existing Apple Silicon/Xcode host.')
+    require_digest(args.chapter_index, release['chapter_index_sha256'])
+    output = args.output.resolve()
+    if output.exists() or output.is_relative_to(ROOT) and not output.is_relative_to(ROOT / 'build/mobile'):
+        raise ValueError('Choose a new output directory outside the checkout or under build/mobile.')
+    index = ROOT / CHAPTER_INDEX
+    if index.exists():
+        require_digest(index, release['chapter_index_sha256'])
+    else:
+        index.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=index.parent) as temporary:
+            staged_index = Path(temporary) / index.name
+            shutil.copyfile(args.chapter_index, staged_index)
+            require_digest(staged_index, release['chapter_index_sha256'])
+            staged_index.replace(index)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
+        folder = Path(temporary) / 'package'
+        folder.mkdir()
+        package = folder / artifact_name(args.platform, release)
+        export_package(args, package)
+        require_digest(index, release['chapter_index_sha256'])
+        check_player_package(package, index.read_bytes())
+        source_revision(inputs['revision'])
+        receipt = dict(inputs, platform=args.platform, artifact=package.name, sha256=sha256(package))
+        (folder / RECEIPT).write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
+        folder.rename(output)
+    print(output)
+
+
+def export_package(args, package):
+    if args.platform == 'android':
+        command = [sys.executable, 'tools/build_android.py', '--release', '--output', str(package)]
+        for option in ('godot', 'dotnet', 'java', 'sdk', 'templates', 'state', 'previous_apk'):
+            command.extend(['--' + option.replace('_', '-'), str(getattr(args, option).resolve())])
+        subprocess.run(command, cwd=ROOT, check=True)
+    else:
+        env = dict(os.environ, GODOT=str(args.godot.resolve()), FFMPEG_SOURCE=str(args.ffmpeg_source.resolve()),
+                   SKIP_MACOS='1', SKIP_TVOS='1')
+        subprocess.run(['bash', 'tools/build_release.sh'], cwd=ROOT, env=env, check=True)
+        shutil.copyfile(ROOT / 'build/release/WA2-iPhone-iPad.ipa', package)
+
+
+def input_package(folder, platform, inputs):
+    receipt = json.loads((folder / RECEIPT).read_text(encoding='utf-8'))
+    if receipt.get('platform') != platform or any(receipt.get(key) != value for key, value in inputs.items()):
+        raise ValueError(f'{platform} package was built with different mobile release inputs.')
+    name = artifact_name(platform, inputs)
+    if receipt.get('artifact') != name:
+        raise ValueError(f'Unexpected {platform} package filename.')
+    package = folder / name
+    require_digest(package, receipt['sha256'])
+    check_player_package(package)
+    return package, receipt['sha256']
+
+
+def assemble(args):
+    release, inputs = shared_inputs(args)
+    require_digest(args.ffmpeg_signature, release['ffmpeg_signature_sha256'])
+    artifacts = {artifact_name(platform, release): input_package(getattr(args, platform), platform, inputs)
+                 for platform in ('ios', 'android')}
+    artifacts[release['ffmpeg_source']] = (args.ffmpeg_source, release['ffmpeg_sha256'])
+    artifacts[release['ffmpeg_source'] + '.asc'] = (args.ffmpeg_signature, release['ffmpeg_signature_sha256'])
+    destination = args.output.resolve()
+    if destination.exists():
+        raise ValueError('Choose a new directory for the public release files.')
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
+        stage = Path(temporary) / 'assets'
+        stage.mkdir()
+        for name, (origin, expected) in artifacts.items():
+            shutil.copyfile(origin, stage / name)
+            require_digest(stage / name, expected)
+        lines = [f'{artifacts[name][1]}  {name}\n' for name in sorted(artifacts)]
+        (stage / 'SHA256SUMS.txt').write_text(''.join(lines), encoding='ascii', newline='\n')
+        stage.rename(destination)
+    print(destination)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('check', help='Verify that the Godot mobile export presets match the manifest')
+    commands.add_parser('sync', help='Update mobile export fields from the manifest')
+    for platform in ('ios', 'android', 'assemble'):
+        command = commands.add_parser(platform)
+        command.add_argument('--revision', required=True)
+        command.add_argument('--ffmpeg-source', required=True, type=Path)
+        command.add_argument('--output', required=True, type=Path)
+        if platform == 'assemble':
+            for option in ('ios', 'android', 'ffmpeg-signature'):
+                command.add_argument('--' + option, required=True, type=Path)
+        else:
+            command.add_argument('--chapter-index', required=True, type=Path)
+            command.add_argument('--godot', required=True, type=Path)
+            if platform == 'android':
+                for option in ('dotnet', 'java', 'sdk', 'templates', 'state', 'previous-apk'):
+                    command.add_argument('--' + option, required=True, type=Path)
+            command.set_defaults(platform=platform)
+    args = parser.parse_args()
+    try:
+        if args.command == 'check':
+            release = check()
+            print(f'Mobile {release["version"]} Build {release["build"]}: export presets match.')
+        elif args.command == 'sync':
+            sync()
+        elif args.command == 'assemble':
+            assemble(args)
+        else:
+            build(args)
+    except (OSError, KeyError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile) as exc:
+        parser.exit(1, f'{exc}\n')
+
+
+if __name__ == '__main__':
+    main()

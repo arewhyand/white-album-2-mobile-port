@@ -36,7 +36,16 @@ python3 tools/package_ipa.py \
   build/ios-derived/Build/Products/Release-iphoneos/WA2.app build/WA2-Mobile.ipa
 ```
 
-The export step generates an Xcode project. The last command validates and packages the unsigned device app. Confirm bundle ID `org.wa2player.english`, version `0.4.0`, build `60`, iPhone/iPad families, minimum OS 15.0, and Documents file sharing. Record the checksum and source revision with the build. `LOCAL00000` is an export placeholder. Use your own signing identity, and keep the same bundle ID and compatible signing identity to install over an earlier build.
+The export step generates an Xcode project. The last command validates and packages the unsigned device app. It checks the mobile version and build in `mobile_release.json`, bundle ID `org.wa2player.english`, iPhone/iPad families, minimum OS 15.0, and Documents file sharing. `LOCAL00000` is an export placeholder. Keep the same bundle ID and compatible signing identity to install over an earlier build.
+
+For a joint release, check out the same committed revision of shared `main` as the Android build. Prepare the Apple templates and playback libraries as above. Then use the common build entry point to run the existing Xcode export and record its inputs.
+
+```sh
+python3 tools/mobile_release.py ios --revision "$REVISION" --godot "$GODOT" \
+  --ffmpeg-source "$FFMPEG_SOURCE" --chapter-index "$CHAPTER_INDEX" --output build/mobile/ios
+```
+
+`CHAPTER_INDEX` points to the same gzip used by Android. Keep the result’s `release-inputs.json` with the IPA when transferring it to the release host. The receipt stays with the build inputs. [Assemble the mobile downloads](ANDROID_PORT.md#shared-mobile-releases)
 
 Build 60 was exported with Godot 4.5.1 and compiled for ARM64 devices using Xcode 16.4 and the iOS 18.5 SDK. The IPA was packaged unsigned. A signed update over an installed iPhone build still requires device verification.
 

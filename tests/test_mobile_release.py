@@ -1,0 +1,99 @@
+import json
+from pathlib import Path
+import shutil
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+import zipfile
+
+from tools import mobile_release
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class MobileReleaseTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        for name in ('mobile_release.json', 'export_presets.cfg'):
+            shutil.copyfile(ROOT / name, self.root / name)
+
+    def test_one_version_update_syncs_only_the_mobile_presets(self):
+        presets = self.root / 'export_presets.cfg'
+        before = mobile_release.read_presets(presets.read_text(encoding='utf-8'))
+        manifest = self.root / 'mobile_release.json'
+        release = mobile_release.read_manifest(self.root)
+        release.update(version='0.5.0', build=62)
+        manifest.write_text(json.dumps(release), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'differs from'):
+            mobile_release.check(self.root)
+        mobile_release.sync(self.root)
+        self.assertEqual(mobile_release.check(self.root), release)
+        after = mobile_release.read_presets(presets.read_text(encoding='utf-8'))
+        mac = mobile_release.named_preset(before, 'macOS')
+        self.assertEqual(dict(before[mac]), dict(after[mac]))
+        ios = mobile_release.named_preset(before, 'iOS')
+        for key in ('application/bundle_identifier', 'application/app_store_team_id', 'custom_template/release'):
+            self.assertEqual(before[ios][key], after[ios][key])
+
+    def test_package_check_requires_index_and_rejects_instructions(self):
+        filename = self.root / 'WA2-Mobile.ipa'
+        index = b'shared chapter index'
+        with zipfile.ZipFile(filename, 'w') as archive:
+            archive.writestr('Payload/WA2.app/Frameworks/wa2.framework/wa2', b'executable' + index)
+            archive.writestr('Payload/WA2.app/THIRD_PARTY_LICENSES.txt', b'license')
+        mobile_release.check_player_package(filename, index)
+        with self.assertRaisesRegex(ValueError, 'shared chapter index'):
+            mobile_release.check_player_package(filename, b'different index')
+        with zipfile.ZipFile(filename, 'a') as archive:
+            archive.writestr('Payload/WA2.app/.codex/AGENTS.md', b'instructions')
+        with self.assertRaisesRegex(ValueError, 'development material'):
+            mobile_release.check_player_package(filename, index)
+
+    def test_release_rejects_packages_from_different_source_revisions(self):
+        inputs = dict(mobile_release.read_manifest(self.root), revision='a' * 40)
+        filename = self.root / mobile_release.artifact_name('android', inputs)
+        with zipfile.ZipFile(filename, 'w') as archive:
+            archive.writestr('AndroidManifest.xml', b'manifest')
+        digest = mobile_release.sha256(filename)
+        receipt = dict(inputs, platform='android', artifact=filename.name, sha256=digest)
+        record = self.root / mobile_release.RECEIPT
+        record.write_text(json.dumps(receipt), encoding='utf-8')
+        self.assertEqual(mobile_release.input_package(self.root, 'android', inputs), (filename, digest))
+        receipt['revision'] = 'b' * 40
+        record.write_text(json.dumps(receipt), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'different mobile release inputs'):
+            mobile_release.input_package(self.root, 'android', inputs)
+
+    def test_assembly_stages_only_phone_packages_and_publishable_support_files(self):
+        source = self.root / 'ffmpeg.tar.xz'
+        signature = self.root / 'ffmpeg.tar.xz.asc'
+        source.write_bytes(b'FFmpeg source fixture')
+        signature.write_bytes(b'FFmpeg signature fixture')
+        inputs = dict(mobile_release.read_manifest(self.root), revision='a' * 40,
+                      ffmpeg_sha256=mobile_release.sha256(source),
+                      ffmpeg_signature_sha256=mobile_release.sha256(signature))
+        for platform in ('ios', 'android'):
+            folder = self.root / platform
+            folder.mkdir()
+            filename = folder / mobile_release.artifact_name(platform, inputs)
+            with zipfile.ZipFile(filename, 'w') as archive:
+                archive.writestr('fixture.bin', b'application package')
+            receipt = dict(inputs, platform=platform, artifact=filename.name, sha256=mobile_release.sha256(filename))
+            (folder / mobile_release.RECEIPT).write_text(json.dumps(receipt), encoding='utf-8')
+            (folder / 'emulator.apk').write_bytes(b'local QA')
+        output = self.root / 'public'
+        args = SimpleNamespace(ios=self.root / 'ios', android=self.root / 'android', output=output,
+                               ffmpeg_source=source, ffmpeg_signature=signature)
+        with patch.object(mobile_release, 'shared_inputs', return_value=(inputs, inputs)):
+            mobile_release.assemble(args)
+        expected = {'WA2-Mobile.ipa', mobile_release.artifact_name('android', inputs), 'SHA256SUMS.txt',
+                    inputs['ffmpeg_source'], inputs['ffmpeg_source'] + '.asc'}
+        self.assertEqual({path.name for path in output.iterdir()}, expected)
+
+
+if __name__ == '__main__':
+    unittest.main()

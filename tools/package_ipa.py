@@ -8,12 +8,17 @@ import subprocess
 import zipfile
 from pathlib import Path
 
+if __package__:
+    from .mobile_release import check as check_mobile_release, named_preset, read_presets
+else:
+    from mobile_release import check as check_mobile_release, named_preset, read_presets
+
 
 def expected_ios_identity():
     presets = Path(__file__).resolve().parents[1] / "export_presets.cfg"
-    contents = presets.read_text(encoding="utf-8")
-    after_options = contents.split('[preset.3.options]', 1)[1].split('[preset.', 1)[0]
-    settings = dict(line.split('=', 1) for line in after_options.splitlines() if line.startswith('application/'))
+    check_mobile_release(presets.parent)
+    config = read_presets(presets.read_text(encoding="utf-8"))
+    settings = config[named_preset(config, 'iOS')]
     keys = {
         "CFBundleIdentifier": "application/bundle_identifier",
         "CFBundleShortVersionString": "application/short_version",

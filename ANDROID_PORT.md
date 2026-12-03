@@ -83,6 +83,27 @@ Install `system-images;android-24;google_apis;x86_64` and create a separate Pixe
 
 For the chapter progress display, the Build 61 APK uses the same numeric table as the iOS release. To reproduce an embedded table in a source build, follow the [shared chapter progress recipe](APPLE_PORT.md#optional-chapter-progress) and place the gzip file at `assets/metadata/chapter-addresses.json.gz` before export. That file is Git-ignored. The APK can also read a compatible `chapter-progress.json` from the imported main-game folder.
 
+### Shared mobile releases
+
+Make shared player changes on branches from `main` and integrate them there once. For a new release, update `mobile_release.json`, run `python tools/mobile_release.py sync`, and commit the manifest and preset changes together. Both platform hosts check out the same commit and use the same FFmpeg source archive and chapter index. Platform adapters, app identifiers, minimum operating-system versions, and signing remain in their existing platform workflows.
+
+After preparing the native Android libraries, run the common command with the previous public phone APK so the Android exporter checks its signing certificate and version continuity.
+
+```powershell
+python tools/mobile_release.py android --revision $revision --godot $godot `
+  --dotnet $dotnetDirectory --java $jdk --sdk $sdk --templates $templates --state $godotState `
+  --previous-apk $previousApk --ffmpeg-source $ffmpegSource --chapter-index $chapterIndex `
+  --output build/mobile/android
+```
+
+Bring the two output folders together on either host. The assembly command verifies that both packages came from the same commit and inputs. It stages the iOS IPA, Android phone APK, FFmpeg source and signature, and checksums. Keep the build receipts and emulator builds with local verification data. [Apple build command](APPLE_PORT.md#reproduce-the-iphoneipad-package)
+
+```powershell
+python tools/mobile_release.py assemble --revision $revision --ios build/mobile/ios `
+  --android build/mobile/android --ffmpeg-source $ffmpegSource --ffmpeg-signature $ffmpegSignature `
+  --output build/mobile/public
+```
+
 ## Local development dashboard
 
 From PowerShell, run `./tools/start_android_dashboard.ps1` to start the dashboard, or add `-Restart` to restart it. The browser URL is [http://127.0.0.1:8768/](http://127.0.0.1:8768/). The server binds to loopback and makes no build or deployment calls.

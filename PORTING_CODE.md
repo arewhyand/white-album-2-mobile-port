@@ -15,6 +15,7 @@ licensed under the Apache License, Version 2.0 in
 /wa2.csproj
 /default_bus_layout.tres
 /export_presets.cfg
+/mobile_release.json
 /tools/**
 /native/ios/**
 /native/tvos/WA2LocalStorage.mm

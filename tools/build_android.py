@@ -11,6 +11,8 @@ import struct
 import subprocess
 import zipfile
 
+from mobile_release import check as check_mobile_release
+
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = '4.5.1.stable.mono'
 BRIDGE = ROOT / 'native/android'
@@ -146,6 +148,7 @@ def main():
     parser.add_argument('--previous-apk', type=Path, help='Verify version and signing continuity with an earlier APK')
     parser.add_argument('--prepare-only', action='store_true')
     args = parser.parse_args()
+    check_mobile_release()
     source = args.templates.resolve() / 'android_source.zip'
     sdk = args.sdk.resolve()
     java = args.java.resolve()

@@ -9,6 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${GODOT:?set GODOT}" "${FFMPEG_SOURCE:?set FFMPEG_SOURCE}"
+python3 tools/mobile_release.py check
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 OUT=build/release
 rm -rf "$OUT" && mkdir -p "$OUT"
