@@ -16,7 +16,8 @@ ASSETS = ROOT / 'tools/android_dashboard'
 WORK = ROOT.parent / 'Android QA'
 ACTIVE = WORK / 'status.json'
 RELEASE = {'apk-x86', 'apk-arm', 'launch', 'storage-tree', 'storage-recovery', 'engine', 'movie',
-           'save-transfer', 'save-update', 'ios-shared', 'build-workflow', 'release-workflow', 'release-docs'}
+           'save-transfer', 'save-update', 'ios-shared', 'build-workflow', 'release-workflow', 'release-docs',
+           'upgrade', 'clean-install', 'signing', 'source-audit', 'github-sync', 'release-publication'}
 STATUSES = ('Not started', 'Investigating', 'Implementing', 'Implemented', 'Testing',
             'Failed verification', 'Locally accepted', 'Blocked', 'Deferred', 'Requires physical-device verification')
 CRITICAL = {'launch', 'storage-recovery', 'save-slots', 'save-transfer', 'save-update', 'engine'}
@@ -61,6 +62,12 @@ LOGS = {
     'claude-graphics': ('Claude Code graphics review', 'claude-graphics-review.txt'),
     'claude-storage': ('Claude Code import integrity review', 'claude-storage-review.txt'),
     'claude-save': ('Claude Code save and lifecycle review', 'claude-save-lifecycle-review.txt'),
+    'update-managed': ('Updated Android managed compile', 'build61-managed.log'),
+    'update-export-x86': ('Updated x86_64 APK export', 'build61-apk-x86.log'),
+    'update-export-arm': ('Updated ARM64 APK export', 'build61-apk-arm.log'),
+    'update-regression': ('Updated shared regression suite', 'build61-shared-regression.log'),
+    'update-integrity-log': ('Version upgrade and data hashes', 'build61-upgrade.log'),
+    'update-claude': ('Independent Android update review', 'build61-claude-review.txt'),
 }
 OUTPUTS = {
     'apk-x86': ('x86_64 debug APK', 'WA2-Mobile-Emulator.apk'),
@@ -134,6 +141,11 @@ OUTPUTS = {
     'opening-motion': ('Original opening and skip recording with audio', 'API 35 smoke/original-opening-movie.mp4'),
     'opening-lyrics': ('Original opening with bilingual lyrics', 'API 35 smoke/movie-before-skip.png'),
     'opening-return': ('Title after skipping the original opening', 'API 35 smoke/movie-skip-title.png'),
+    'update-inventory': ('Shared and Android update inventory', 'Build61-change-inventory.md'),
+    'update-apk-x86': ('Build 61 x86_64 emulator APK', 'WA2-Mobile-0.4.0-build61-Emulator.apk'),
+    'update-apk-arm': ('Build 61 ARM64 local QA APK', 'WA2-Mobile-0.4.0-build61-Android-QA.apk'),
+    'update-layout-portrait': ('Updated portrait layout editor', 'layout-editor-portrait.png'),
+    'update-layout-landscape': ('Updated landscape layout editor', 'layout-editor-landscape.png'),
 }
 
 
@@ -166,7 +178,7 @@ def load():
     return json.loads(ACTIVE.read_text(encoding='utf-8'))
 
 
-def initialize(logs):
+def initialize(logs, checklist):
     if ACTIVE.is_file():
         data = load()
         if logs is not None:
@@ -174,7 +186,7 @@ def initialize(logs):
             save(data)
         return
     tasks = {}
-    for row in (ROOT / 'tools/android_dashboard_tasks.txt').read_text(encoding='utf-8').splitlines():
+    for row in checklist.read_text(encoding='utf-8').splitlines():
         if not row or row.startswith('#'):
             continue
         key, category, title, iw, vw, deps, acceptance, impl = (item.strip() for item in row.split('|'))
@@ -183,16 +195,16 @@ def initialize(logs):
                       'implemented': impl == '1', 'status': 'Requires physical-device verification' if iw == '0'
                       else 'Implemented' if impl == '1' else 'Not started', 'updated': now(), 'note': '', 'evidence': []}
     data = {'logs': str(logs.resolve()) if logs else None, 'tasks': tasks, 'events': [], 'history': [],
-            'activity': {'milestone': 'Android feasibility', 'task': 'APK export and emulator startup',
-                         'operation': 'Packaging and booting', 'detail': 'Godot is exporting the x86_64 APK; the dedicated API 35 AVD is in first boot.',
-                         'next': 'Install the verified APK and exercise Game Setup.', 'blocker': '', 'at': now(), 'since': now()},
+            'activity': {'milestone': 'Local verification', 'task': 'Android acceptance checklist',
+                         'operation': 'Awaiting evidence', 'detail': 'The checklist is ready for implementation and verification results.',
+                         'next': 'Record the source review and export status.', 'blocker': '', 'at': now(), 'since': now()},
             'emulators': [
                 {'profile': 'Pixel 6 / WA2_API35', 'api': 35, 'screen': '1080 × 2400, 420 dpi', 'orientation': 'Portrait and landscape planned',
                  'cutout': 'Pixel 6 default', 'navigation': 'Default gesture mode', 'abi': 'x86_64', 'task': 'emu-35'},
                 {'profile': 'Minimum API AVD', 'api': 24, 'screen': 'Pending configuration', 'orientation': 'Pending',
                  'cutout': 'Pending', 'navigation': 'Pending', 'abi': 'x86_64', 'task': 'emu-24'},
             ]}
-    event(data, 'Dashboard started', 'Checklist seeded from the public Build 60 baseline and the Android acceptance requirements.')
+    event(data, 'Dashboard started', f'Loaded acceptance requirements from {checklist.name}.')
     save(data)
 
 
@@ -219,13 +231,14 @@ def update(data, key, status, note='', evidence=()):
 def weights(data):
     local = [task for task in data['tasks'].values() if task['iw']]
     physical = [task for task in data['tasks'].values() if not task['iw']]
-    release = [data['tasks'][key] for key in RELEASE]
+    release = [task for key, task in data['tasks'].items() if key in RELEASE]
     iw = sum(task['iw'] for task in local)
     vw = sum(task['vw'] for task in local)
     implemented = sum(task['iw'] for task in local if task['implemented'])
     accepted = sum(task['vw'] for task in local if task['status'] == 'Locally accepted')
     def verification(items):
-        return 100 * sum(task['vw'] for task in items if task['status'] == 'Locally accepted') / sum(task['vw'] for task in items)
+        total = sum(task['vw'] for task in items)
+        return 100 * sum(task['vw'] for task in items if task['status'] == 'Locally accepted') / total if total else 0
     return {'overall': 100 * (accepted + implemented) / (iw + vw), 'implementation': 100 * implemented / iw,
             'verification': 100 * accepted / vw, 'release': verification(release), 'physical': verification(physical),
             'remaining': iw + vw - implemented - accepted}
@@ -261,18 +274,18 @@ def automatic(data):
     )
     changed = False
     for key, evidence, phrase, note in checks:
-        if (data['tasks'][key]['status'] != 'Locally accepted' and contains(evidence, phrase)
+        if (key in data['tasks'] and data['tasks'][key]['status'] != 'Locally accepted' and contains(evidence, phrase)
                 and (key != 'sdk' or contains('java', 'BUILD SUCCESSFUL'))):
             changed |= update(data, key, 'Locally accepted', note, (evidence,))
-    if not contains('video', 'WA2_VIDEO_SMOKE passed') and contains('video', 'did not advance by 30'):
+    if 'desktop-video' in data['tasks'] and not contains('video', 'WA2_VIDEO_SMOKE passed') and contains('video', 'did not advance by 30'):
         checked_baseline = contains('video-baseline', 'did not advance by 30')
         detail = ('The twenty-second Windows movie probe timed out on both the unmodified public commit and the Android branch.' if checked_baseline
                   else 'The separate real-resource Windows movie probe exceeded its twenty-second deadline.')
         changed |= update(data, 'desktop-video', 'Failed verification', detail, ('video', 'video-baseline') if checked_baseline else ('video',))
-    if contains('smoke', 'RuntimeError:') and not contains('smoke', 'Visible launch'):
+    if 'launch' in data['tasks'] and contains('smoke', 'RuntimeError:') and not contains('smoke', 'Visible launch'):
         changed |= update(data, 'launch', 'Failed verification', 'The installed APK did not pass the visible launch and resume check.', ('smoke',))
     for key, log in (('apk-x86', 'export-x86'), ('apk-arm', 'export-arm')):
-        if data['tasks'][key]['status'] != 'Locally accepted' and key in files and contains(log, OUTPUTS[key][1]):
+        if key in data['tasks'] and data['tasks'][key]['status'] != 'Locally accepted' and key in files and contains(log, OUTPUTS[key][1]):
             changed |= update(data, key, 'Locally accepted', 'APK passed packaging checks and has a local output file.', (key, log))
     return changed
 
@@ -312,7 +325,7 @@ def serve(port):
                     task['priority'] = 'Physical' if not task['iw'] else 'P0' if key in CRITICAL else 'P2' if key in MINOR else 'P1'
                 data['progress'] = weights(data)
                 data['delegates'] = list(data.get('delegates', {}).values())
-                data['release_tasks'] = sorted(RELEASE)
+                data['release_tasks'] = sorted(RELEASE.intersection(data['tasks']))
                 data.pop('logs', None)
                 body = json.dumps(data, ensure_ascii=False).encode('utf-8')
                 self.send_response(200)
@@ -347,7 +360,11 @@ def serve(port):
 
 
 def main():
+    global WORK, ACTIVE
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--workspace', type=Path, default=WORK, help='Directory for this checklist and its local evidence')
+    parser.add_argument('--checklist', type=Path, default=ROOT / 'tools/android_dashboard_tasks.txt',
+                        help='Seed checklist used when the workspace has no status file')
     parser.add_argument('--logs', type=Path, help='Optional local tool log directory, retained in status.json')
     commands = parser.add_subparsers(dest='command', required=True)
     server = commands.add_parser('serve')
@@ -377,8 +394,10 @@ def main():
     delegate.add_argument('--note', default='')
     delegate.add_argument('--evidence', nargs='*', default=[])
     args = parser.parse_args()
+    WORK = args.workspace.resolve()
+    ACTIVE = WORK / 'status.json'
     with locked():
-        initialize(args.logs)
+        initialize(args.logs, args.checklist.resolve())
     if args.command == 'serve':
         serve(args.port)
         return

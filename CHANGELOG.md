@@ -13,6 +13,8 @@
 - Added ARM64 and x86_64 Android export presets using the shared player and mobile layouts.
 - Added Android Files integration for game folders, translation patches, and numbered save transfers.
 - Added Android orientation, system Back, battery mode and audio-focus handling, plus local PDF reading for Special Contents.
+- Added optional Android vibration for the shared story cues and integrated Android Back with the layout editor's discard prompt.
+- Kept legacy companion settings when seeding a new shared profile. A damaged main settings file leaves the companion's own settings available.
 - Added a Windows-friendly APK build and emulator smoke workflow.
 
 ## 0.4.0 build 60

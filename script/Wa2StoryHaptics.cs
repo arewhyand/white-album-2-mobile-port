@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Godot;
@@ -56,12 +59,47 @@ internal static class Wa2StoryHaptics
             ("1010_050", 8113, 404) => [new(.56f, .63f, Time: .015f)], // 1. Sudden wake-up tap.
             _ => default
         };
-        if (pulses == null) return;
-        byte[] pattern=Encode(pulses);
+        if (pulses is not { Length: > 0 }) return;
+        if (OS.GetName() == "Android" && Engine.HasSingleton("Wa2Android"))
+            PlayAndroid(pulses, Engine.GetSingleton("Wa2Android"));
 #if DEBUG
-        if (Wa2UiInspection.Enabled) GD.Print($"Story haptic {script.ScriptName} {sound} {System.Text.Encoding.UTF8.GetString(pattern)}");
+        if (Wa2UiInspection.Enabled)
+            GD.Print($"Story haptic {script.ScriptName} {sound} {System.Text.Encoding.UTF8.GetString(Encode(pulses))}");
 #endif
-        if (OS.GetName() == "iOS") wa2_phone_haptic(pattern,pattern.Length);
+        if (OS.GetName() != "iOS") return;
+        byte[] pattern=Encode(pulses);
+        wa2_phone_haptic(pattern,pattern.Length);
+    }
+
+    private static float AndroidDuration(Pulse pulse) => pulse.Duration > 0 ? pulse.Duration : .025f;
+
+    private static void PlayAndroid(Pulse[] pulses, GodotObject android)
+    {
+        // Sample the authored envelope once. Android accepts it as a single waveform,
+        // so a second pulse can overlap the first without replacing it.
+        const int stepMillis = 5;
+        int endMillis = (int)Math.Ceiling(pulses.Max(pulse => pulse.Time + AndroidDuration(pulse)) * 1000);
+        var timings = new List<int>();
+        var amplitudes = new List<int>();
+        for (int elapsed = 0; elapsed < endMillis; elapsed += stepMillis)
+        {
+            float time = (elapsed + stepMillis * .5f) / 1000f;
+            float strength = 0;
+            foreach (var pulse in pulses)
+            {
+                float since = time - pulse.Time;
+                float remaining = AndroidDuration(pulse) - since;
+                if (since < 0 || remaining <= 0) continue;
+                float attack = pulse.Attack > 0 ? Math.Min(1, since / pulse.Attack) : 1;
+                float release = pulse.Release > 0 ? Math.Min(1, remaining / pulse.Release) : 1;
+                strength = Math.Max(strength, pulse.Strength * Math.Min(attack, release));
+            }
+            int amplitude = Mathf.RoundToInt(Mathf.Clamp(strength, 0, 1) * 255);
+            int duration = Math.Min(stepMillis, endMillis - elapsed);
+            if (amplitudes.Count > 0 && amplitudes[^1] == amplitude) timings[^1] += duration;
+            else { timings.Add(duration); amplitudes.Add(amplitude); }
+        }
+        android.Call("playStoryHaptic", timings.ToArray(), amplitudes.ToArray());
     }
     private static byte[] Encode(Pulse[] pulses)
     {

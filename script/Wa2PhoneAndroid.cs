@@ -12,7 +12,9 @@ public partial class Wa2PhoneUi
     private AcceptDialog _androidSetupDialog;
     private string _androidImportTarget;
     private string _androidBuildLabel = "";
+#if DEBUG
     private bool _androidFrameQueued;
+#endif
     private bool? _androidPreviousMute, _androidKeepScreenOn;
     private Vector2? _androidTapStart;
     private CanvasLayer _androidTapLayer;
@@ -130,12 +132,14 @@ public partial class Wa2PhoneUi
             ["buildLabel"] = _androidBuildLabel,
         };
         Layout(metrics, game);
-        if (OS.IsDebugBuild() && !_androidFrameQueued)
+#if DEBUG
+        if (!_androidFrameQueued)
         {
             _androidFrameQueued = true;
             RenderingServer.Singleton.Connect(RenderingServer.SignalName.FramePostDraw,
                 Callable.From(() => GD.Print("WA2_ANDROID_FRAME_READY")), (uint)GodotObject.ConnectFlags.OneShot);
         }
+#endif
         bool keepScreenOn = game != null && !LowPowerActive;
         if (_androidKeepScreenOn != keepScreenOn)
         {
@@ -180,6 +184,7 @@ public partial class Wa2PhoneUi
         if (IsInstanceValid(_androidSetupDialog) && _androidSetupDialog.Visible) { _androidSetupDialog.Hide(); return; }
         var game = Wa2EngineMain.Engine;
         if (game == null || game.IsMovieActive || game.UiMgr.Transition.Busy) return;
+        if (IsInstanceValid(_hudEditor)) { _hudEditor.Cancel(); return; }
         if (game.UiMgr.UiQueue.TryPeek(out var current) && current == game.AdvMain)
         {
             if (_hidden) _hidden = false;

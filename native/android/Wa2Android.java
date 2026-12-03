@@ -16,6 +16,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.os.StatFs;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import org.godotengine.godot.Godot;
@@ -86,6 +89,7 @@ public final class Wa2Android extends GodotPlugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private AudioManager audio;
     private AudioFocusRequest focusRequest;
+    private Vibrator storyVibrator;
     private volatile boolean audioFocused = true;
     private final AudioManager.OnAudioFocusChangeListener focusListener = change -> {
         if (change == AudioManager.AUDIOFOCUS_GAIN) audioFocused = true;
@@ -100,6 +104,10 @@ public final class Wa2Android extends GodotPlugin {
     @Override public void onMainResume() {
         Activity activity = getActivity();
         if (activity == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibratorManager manager = activity.getSystemService(VibratorManager.class);
+            storyVibrator = manager == null ? null : manager.getDefaultVibrator();
+        } else storyVibrator = activity.getSystemService(Vibrator.class);
         activity.setVolumeControlStream(AudioManager.STREAM_MUSIC);
         audio = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
         if (audio == null) return;
@@ -114,6 +122,10 @@ public final class Wa2Android extends GodotPlugin {
     }
 
     @Override public void onMainPause() {
+        if (storyVibrator != null) {
+            storyVibrator.cancel();
+            storyVibrator = null;
+        }
         if (audio == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) audio.abandonAudioFocusRequest(focusRequest);
         else audio.abandonAudioFocus(focusListener);
@@ -122,6 +134,30 @@ public final class Wa2Android extends GodotPlugin {
     }
 
     @UsedByGodot public boolean hasAudioFocus() { return audioFocused; }
+
+    @UsedByGodot public void playStoryHaptic(int[] milliseconds, int[] amplitudes) {
+        Activity activity = getActivity();
+        if (activity == null || milliseconds.length == 0 || milliseconds.length != amplitudes.length) return;
+        activity.runOnUiThread(() -> {
+            Vibrator vibrator = storyVibrator;
+            if (vibrator == null || !vibrator.hasVibrator()) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vibrator.hasAmplitudeControl()) {
+                long[] timings = new long[milliseconds.length];
+                for (int index = 0; index < timings.length; index++) timings[index] = milliseconds[index];
+                vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1));
+                return;
+            }
+
+            // The legacy format alternates off and on, beginning with an off interval.
+            long[] timings = new long[milliseconds.length + 1];
+            int last = 0;
+            for (int index = 0; index < milliseconds.length; index++) {
+                if ((amplitudes[index] > 0) != (last % 2 == 1)) last++;
+                timings[last] += milliseconds[index];
+            }
+            vibrator.vibrate(java.util.Arrays.copyOf(timings, last + 1), -1);
+        });
+    }
 
     @UsedByGodot public String buildLabel() {
         Activity activity = getActivity();

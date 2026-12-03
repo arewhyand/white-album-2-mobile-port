@@ -1,0 +1,23 @@
+# ID | Category | Task | Implementation weight | Verification weight | Dependencies | Acceptance | Initial implementation
+inventory|Shared UI|Inventory upstream and platform changes|2|3||Compare the previous Android build with the published shared source and map platform differences|0
+integration|Shared UI|Integrate the published shared update|4|3|inventory|Build both platforms' shared source with the Android adapters and no unrelated changes|0
+haptics|Touch and navigation|Android story haptics|3|4|integration|Verify the shared cue, toggle and Android waveform delivery, with motor feel checked on hardware|0
+android-back|Touch and navigation|Android Back in the layout editor|2|3|integration|Verify Back closes dialogs and preserves editor transactions|0
+layout|Responsive layouts|Custom layouts and reading fixes|3|5|integration|Verify edit, preview, apply, persist, and restore across representative profiles|0
+apk-x86|APK|Build and inspect the emulator APK|2|3|integration|Verify package, version, signature, ABI and export contents|0
+apk-arm|APK|Build and inspect the ARM64 APK|2|3|integration|Verify release mode, ABI, signed payload and 16 KB alignment|0
+emu-35|Emulator matrix|Run the API 35 emulator matrix|2|3|apk-x86|Exercise compact, standard, and large profiles on the installed APK|0
+emu-24|Emulator matrix|Check minimum API compatibility|1|2|apk-x86|Exercise real setup and foreground recovery on API 24|0
+launch|APK|Cold launch, movie and foreground recovery|2|4|apk-x86|Confirm rendered startup, playback, skip and same-process restoration|0
+clean-install|Resources and storage|Clean Android installation|2|3|apk-x86|Install on isolated clean data and check setup and resource selection|0
+upgrade|Save integrity and transfer|Update the existing installation|3|5|apk-x86|Compare signatures, upgrade without uninstalling, and verify saved state and resources|0
+content|Special Contents|Shared core, translations and companion content|3|5|upgrade|Read main and Special Contents dialogue, switch both English providers, and play media|0
+ios-shared|iOS regression|Run shared regression checks|2|3|integration|Pass the managed, Python and production render checks using the merged source|0
+readme|Release preparation|Refresh shared installation and update guidance|2|2|inventory|Present platform requirements, verified features, saves and release links accurately|0
+release-docs|Release preparation|Release notes, changelog and update workflow|2|2|readme|Document the actual changes, repeatable build and remaining hardware limits|0
+signing|Release preparation|Confirm the public Android signing identity|2|4|apk-arm|Verify the configured certificate and retain the prior public identity when available|0
+source-audit|Release preparation|Audit the exact publication diff|2|4|integration|Confirm allowlisted assets, no secrets or personal files, and no macOS workflow triggers|0
+github-sync|Release preparation|Synchronize the public repository|2|3|source-audit|Confirm the verified source commit on the intended public main branch|0
+release-publication|Release preparation|Publish Android APK and checksums|2|4|signing,github-sync,upgrade|Verify the immutable release tag, APK and checksums on GitHub|0
+physical-display|Physical devices|ARM64 renderer, cutouts and orientation|0|3|apk-arm|Verify the release APK on physical Android hardware|0
+physical-audio|Physical devices|Physical audio routes and haptic feel|0|3|haptics|Verify vibrator output, headphones and Bluetooth on hardware|0

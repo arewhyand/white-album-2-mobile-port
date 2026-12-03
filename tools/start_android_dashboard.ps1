@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-param([switch]$Restart, [string]$Logs)
+param([switch]$Restart, [string]$Logs, [string]$Workspace, [string]$Checklist, [int]$Port = 8768)
 
 $ErrorActionPreference = 'Stop'
 $checkout = Split-Path -Parent $PSScriptRoot
-$output = Join-Path (Split-Path -Parent $checkout) 'Android QA'
+$output = if ($Workspace) { [IO.Path]::GetFullPath($Workspace) } else { Join-Path (Split-Path -Parent $checkout) 'Android QA' }
 $statusPid = Join-Path $output 'dashboard.pid'
-$dashboardUrl = 'http://127.0.0.1:8768/'
+$dashboardUrl = "http://127.0.0.1:$Port/"
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 
 if (Test-Path -LiteralPath $statusPid) {
@@ -19,9 +19,10 @@ if (Test-Path -LiteralPath $statusPid) {
 }
 
 $dashboardPython = (Get-Command python).Source
-$launchArgs = @('tools/android_dashboard.py')
+$launchArgs = @('tools/android_dashboard.py', '--workspace', ('"' + $output + '"'))
 if ($Logs) { $launchArgs += @('--logs', ('"' + (Resolve-Path -LiteralPath $Logs).Path + '"')) }
-$launchArgs += 'serve'
+if ($Checklist) { $launchArgs += @('--checklist', ('"' + (Resolve-Path -LiteralPath $Checklist).Path + '"')) }
+$launchArgs += @('serve', '--port', $Port)
 Start-Process -FilePath $dashboardPython -ArgumentList $launchArgs -WorkingDirectory $checkout -WindowStyle Hidden `
     -RedirectStandardOutput (Join-Path $output 'dashboard.log') -RedirectStandardError (Join-Path $output 'dashboard-errors.log')
 Write-Output $dashboardUrl

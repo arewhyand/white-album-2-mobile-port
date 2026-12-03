@@ -25,16 +25,23 @@ public partial class Wa2PhoneUi
         game.Prefs.Placement.Begin();
         SharedExtras.Hide();
         _hudEditor=new Wa2HudEditor { Name="ReadingLayoutEditor", TopLevel=true, ZIndex=100 };
-        game.UiMgr.AddChild(_hudEditor);
-        _hudEditor.Initialize(this,game,save=>{
+        var editor=_hudEditor;
+        game.UiMgr.AddChild(editor);
+        editor.TreeExiting+=()=>{
+            if(_hudEditor!=editor)return;
+            game.Prefs.Placement.Finish(false);
+            _hudEditor=null;
+            LayoutSample=null;
+        };
+        editor.Initialize(this,game,save=>{
             game.Prefs.Placement.Finish(save);
             if(LayoutSample!=null){
                 LayoutSample.Hide();LayoutSample.QueueFree();LayoutSample=null;
                 SharedReader.ZIndex=readerZ;SharedDock.ZIndex=dockZ;
             }else SharedDock?.RestoreDrawerAfterEditing(wasExpanded);
-            _hudEditor.Hide();
-            _hudEditor.QueueFree();
             _hudEditor=null;
+            editor.Hide();
+            editor.QueueFree();
             SharedExtras.Show();
         });
         _hudEditor.Arrange(_screen,_safeArea,_stage?.Recomposed==true,game.BgInfo.Type!=1,SharedReader?.FullPage==true);
@@ -124,9 +131,14 @@ public partial class Wa2HudEditor : Control
         if(_pending!=Confirmation.None)_game.UiMgr.UIConfirm.OnCancelBtnDown();
         else Command("Cancel");
     }
+    public override void _ExitTree()
+    {
+        if (_pending != Confirmation.None) _game.UiMgr.UIConfirm.Closed -= FinishPrompt;
+    }
     private void Ask(Confirmation kind,string message) {
-        _pending=kind;_confirmed=false;
         var prompt=_game.UiMgr.UIConfirm;
+        if(prompt.Visible)return;
+        _pending=kind;_confirmed=false;
         Hide();
         prompt.Closed+=FinishPrompt;
         _game.UiMgr.OpenConfirm(message,"",true,()=>_confirmed=true);

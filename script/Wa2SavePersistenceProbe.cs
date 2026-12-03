@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+#if DEBUG
 using Godot;
 using System;
 using System.Security.Cryptography;
@@ -94,3 +95,4 @@ public partial class Wa2SavePersistenceProbe : Node
         GetTree().Quit(status == "failed" ? 1 : 0);
     }
 }
+#endif

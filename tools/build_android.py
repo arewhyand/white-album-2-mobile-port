@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -56,7 +57,7 @@ def prepare(source, state):
             shutil.copy2(original, destination)
 
 
-def verify_apk(apk, abi, sdk):
+def verify_apk(apk, abi, sdk, *, release=False):
     with zipfile.ZipFile(apk) as archive:
         names = set(archive.namelist())
         libraries = [name for name in sorted(names) if name.startswith('lib/') and name.endswith('.so')]
@@ -76,6 +77,8 @@ def verify_apk(apk, abi, sdk):
         raise RuntimeError('The APK is missing the managed runtime payload.')
     if any(Path(name).suffix.lower() in {'.pak', '.sav', '.wa2save', '.ipa', '.jks', '.keystore'} for name in names):
         raise RuntimeError('The APK includes a game archive, save or signing asset.')
+    if any(name.startswith(('assets/tests/', 'assets/tools/', 'assets/docs/')) or 'SavLoadTest' in name for name in names):
+        raise RuntimeError('The APK includes a development resource.')
     suffix = '.exe' if os.name == 'nt' else ''
     tools = sdk / 'build-tools/35.0.0'
     subprocess.run([tools / f'zipalign{suffix}', '-c', '-P', '16', '4', apk], check=True)
@@ -84,6 +87,39 @@ def verify_apk(apk, abi, sdk):
     for permission in ('MANAGE_EXTERNAL_STORAGE', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'INTERNET'):
         if 'android.permission.' + permission in permissions:
             raise RuntimeError(f'Unexpected permission in offline APK: {permission}')
+    if 'android.permission.VIBRATE' not in permissions:
+        raise RuntimeError('The APK is missing its story haptics permission.')
+    details = subprocess.check_output([aapt, 'dump', 'badging', apk], text=True, encoding='utf-8')
+    if release and 'application-debuggable' in details:
+        raise RuntimeError('A release APK must not be debuggable.')
+    return parse_identity(details)
+
+
+def parse_identity(badging):
+    package = re.search(r"^package: name='([^']+)' versionCode='(\d+)'", badging, re.MULTILINE)
+    if package is None:
+        raise RuntimeError('Could not read the APK identity.')
+    return package[1], int(package[2])
+
+
+def signing_certificates(apk, sdk, env):
+    tool = sdk / 'build-tools/35.0.0' / ('apksigner.bat' if os.name == 'nt' else 'apksigner')
+    details = subprocess.check_output([tool, 'verify', '--print-certs', apk], env=env, text=True)
+    certificates = set(re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]+)$', details, re.MULTILINE))
+    if not certificates:
+        raise RuntimeError('Could not read the verified APK signing certificate.')
+    return certificates
+
+
+def verify_update(previous, identity, certificates, sdk, env):
+    aapt = sdk / 'build-tools/35.0.0' / ('aapt.exe' if os.name == 'nt' else 'aapt')
+    details = subprocess.check_output([aapt, 'dump', 'badging', previous], text=True, encoding='utf-8')
+    old_package, old_version = parse_identity(details)
+    package, version = identity
+    if old_package != package or version <= old_version:
+        raise RuntimeError('An update must keep the application ID and increase the previous version code.')
+    if certificates != signing_certificates(previous, sdk, env):
+        raise RuntimeError('The signing certificate differs from the previous APK.')
 
 
 def check_elf_alignment(name, data):
@@ -107,6 +143,7 @@ def main():
     parser.add_argument('--emulator', action='store_true')
     parser.add_argument('--release', action='store_true')
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--previous-apk', type=Path, help='Verify version and signing continuity with an earlier APK')
     parser.add_argument('--prepare-only', action='store_true')
     args = parser.parse_args()
     source = args.templates.resolve() / 'android_source.zip'
@@ -160,7 +197,10 @@ def main():
     pending.unlink(missing_ok=True)
     try:
         subprocess.run([godot, '--headless', f'--export-{mode}', preset, pending], cwd=ROOT, env=env, check=True)
-        verify_apk(pending, abi, sdk)
+        identity = verify_apk(pending, abi, sdk, release=args.release)
+        certificates = signing_certificates(pending, sdk, env)
+        if args.previous_apk:
+            verify_update(args.previous_apk.resolve(), identity, certificates, sdk, env)
         pending.replace(output)
     finally:
         pending.unlink(missing_ok=True)

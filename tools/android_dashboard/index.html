@@ -197,12 +197,19 @@ function history() {
     stamp(item.at),pct(item.overall),pct(item.implementation),pct(item.verification),String(item.remaining)
   ])));
   const milestones=panel('Milestones');
-  for (const [label, keys] of [
+  const groups = state.tasks.inventory ? [
+    ['Shared update',['inventory','integration','ios-shared']],
+    ['Android behavior',['haptics','android-back','layout','content']],
+    ['Emulator and updates',['apk-x86','launch','clean-install','upgrade','emu-35','emu-24']],
+    ['Release preparation',['apk-arm','readme','release-docs','signing','source-audit']],
+    ['GitHub publication',['github-sync','release-publication']]
+  ] : [
     ['Android feasibility',['apk-x86','launch','emu-35']],['Core gameplay',['engine','chapters','movie','sound']],
     ['Platform integration',['storage-tree','storage-recovery','touch','lifecycle']],
     ['Feature parity',['translations','save-transfer','reading','special-story','special-pdf','special-drama']],
     ['Responsive acceptance',['portrait','landscape','evidence']],['Release preparation',['ios-shared','save-update','release-workflow','release-docs']]
-  ]) {
+  ];
+  for (const [label, keys] of groups) {
     const accepted=keys.every(key=>state.tasks[key].status==='Locally accepted');
     milestones.append(make('p',`${label} · ${accepted?'Accepted':'Open'}`,accepted?'accepted':'muted'));
   }

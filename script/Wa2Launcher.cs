@@ -272,8 +272,10 @@ public partial class Wa2Launcher : Control
                 game.StartScript(_options.StartScript);
                 game.UiMgr.OpenGame();
                 GD.Print($"WA2 smoke: mounted {data.Language}, starting {_options.StartScript}, {Wa2Resource.FileDic.Count} resources.");
+#if DEBUG
                 if (_options.SaveProbePhase != null)
                     game.AddChild(new Wa2SavePersistenceProbe { Game = game, Phase = _options.SaveProbePhase });
+#endif
             }
             bool resumed=false, resumeFailed=false;
             if (Wa2PhoneUi.IsEnabled && !IsReloading && string.IsNullOrEmpty(_options?.StartScript) && game.Prefs.GetConfig("auto_resume") == 1)

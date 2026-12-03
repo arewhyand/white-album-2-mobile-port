@@ -6,6 +6,8 @@ Android uses the same Godot scenes, .NET player, archive reader, translation pro
 
 Use the ARM64 APK on a compatible phone or tablet running Android 7.0 (API 24) or later. Use the x86_64 APK in an x86_64 Android Emulator. The package ID is `org.wa2player.english`. Updates require a matching signing certificate and a compatible version code. Export saves you want to keep before replacing a development installation with a differently signed APK.
 
+Build 61 shares reader and display settings between the main game and Special Contents in each language. A valid main-game settings file takes precedence. If the main profile has no settings, the companion's previous settings are used when available. Each edition keeps its own save slots and progression.
+
 The ARM64 preset uses Godot's Mobile renderer and requires a compatible Vulkan graphics driver. The emulator preset uses Godot's Compatibility renderer. Use hardware graphics (`-gpu host`) for the AVD on this Windows setup. SwiftShader failed a required canvas shader, and the API 35 emulator reported a Vulkan presentation error with both SwiftShader and host graphics.
 
 For the API 24 Google APIs x86_64 system image, use `-gpu host -feature GLESDynamicVersion` to expose the host's supported OpenGL ES version. The API 24 launch and foreground test passed with OpenGL ES 3.1 on this setup.
@@ -50,7 +52,7 @@ Pass `--release` with an existing signing identity and the ARM64 release playbac
 python tools/build_android.py --release --godot $godot --dotnet $dotnetDirectory --java $jdk --sdk $sdk --templates $templates --state $godotState --output build/WA2-Mobile-Android-Release.apk
 ```
 
-The local release-mode QA artifact used the existing development certificate. A release signed with the production certificate will have its own update history.
+Development and release-mode QA APKs can use the existing development certificate for local update testing. Use the approved release identity for public distribution. APKs with different certificates cannot update each other in place.
 
 FFmpeg is dynamically linked. Supply the corresponding FFmpeg source and the exact build recipe with distributed artifacts, along with the notices in `THIRD_PARTY_NOTICES.md`. Verify APK alignment and native ELF load segments for 16 KB devices. See [Android native page-size requirements](https://developer.android.com/guide/practices/page-sizes).
 
@@ -69,9 +71,19 @@ The smoke test installs the debug APK, waits for a rendered WA2 frame, checks sa
 
 Install `system-images;android-24;google_apis;x86_64` and create a separate Pixel 2 AVD for the minimum API check. Start it with host graphics and `-feature GLESDynamicVersion`, then pass its serial to the same smoke command. Use ADB display overrides on a dedicated AVD for compact and tablet screen sizes. Record the actual dimensions and density with the screenshots.
 
+## Updating from shared source
+
+1. Compare the latest public shared release with the previous Android source. Check the native adapters for changes that affect storage, lifecycle, Back and device feedback.
+2. Synchronize the Android version name with the iOS release and increase both Android version codes. Keep the public Android package ID and release certificate. Reuse the WMV libraries when their inputs and ABI are unchanged.
+3. Pass `--previous-apk` to `tools/build_android.py` to check that the new APK can replace the previous package by version and certificate. Use the release APK for checking the public signing identity and the x86_64 pair for checking emulator updates.
+4. On an isolated AVD, install the previous APK, seed or create test saves, and update with `adb install -r`. Compare resource, translation, save and preference files before and after the update. Launch and verify that the new build can still use them.
+5. Run `tools/check_local.py` and exercise the changed screens. Review the public diff and workflow triggers before pushing. Record the APK SHA-256 and use the Android release tag for the exact published source revision.
+
 ## Local development dashboard
 
 From PowerShell, run `./tools/start_android_dashboard.ps1` to start the dashboard, or add `-Restart` to restart it. The browser URL is [http://127.0.0.1:8768/](http://127.0.0.1:8768/). The server binds to loopback and makes no build or deployment calls.
+
+To preserve the previous checklist and track an update separately, use `-Workspace <local-output-directory> -Checklist tools/android_update_tasks.txt -Port 8769`. Pass the same directory as `--workspace` when recording activity through the Python command.
 
 Active progress is stored in `Android QA/status.json` alongside the checkout. It survives browser and server restarts. `tools/android_dashboard_tasks.txt` supplies the initial checklist for a new status file. The dashboard polls recognized local logs and artifacts when started with `-Logs`. It retains that log directory for later restarts.
 

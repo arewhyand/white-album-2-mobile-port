@@ -50,11 +50,19 @@ public class Wa2Prefs
 			string mainProfile=Wa2Content.SaveProfile(false,edition.Language);
 			_settingsPath=ProjectSettings.GlobalizePath(Wa2EngineMain.ProfileDirectory(mainProfile)+"SYSTEM.ini");
 		}
-		string readable=ResolveSettings(_settingsPath);
+		string readable;
+		try { readable=ResolveSettings(_settingsPath); }
+		catch (InvalidDataException) when (_settingsPath!=localPath)
+		{
+			// Keep the companion playable and leave the damaged main files in place.
+			_settingsPath=localPath;
+			readable=ResolveSettings(localPath);
+			_engine.PersistenceNotice="Main-game settings could not be read. Special Contents is using its own settings.";
+		}
 		bool migrate=false;
 		if(readable==null && _settingsPath!=localPath)
 		{
-			readable=LatestMainSettings(_settingsPath) ?? ResolveSettings(localPath);
+			readable=ReaderSaveStore.Resolve(localPath,ValidateSettings) ?? LatestMainSettings(_settingsPath) ?? ResolveSettings(localPath);
 			migrate=readable!=null;
 		}
 		SetDefault(false);
