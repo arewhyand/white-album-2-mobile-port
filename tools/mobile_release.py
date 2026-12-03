@@ -9,6 +9,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -129,15 +130,43 @@ def artifact_name(platform, release):
     return f'WA2-Mobile-{release["version"]}-build{release["build"]}-Android-arm64.apk'
 
 
+def packed_resource_names(stream, size):
+    # Godot 4.5 stores the file directory after the resource data in a v3 PCK.
+    header = stream.read(40)
+    if len(header) != 40:
+        raise ValueError('Truncated Godot pack header.')
+    magic, version, _, _, _, flags, _, directory = struct.unpack('<4s5I2Q', header)
+    if magic != b'GDPC' or version != 3 or flags & 1 or not 40 <= directory <= size - 4:
+        raise ValueError('Cannot inspect the Godot resource directory.')
+    stream.seek(directory)
+    count, = struct.unpack('<I', stream.read(4))
+    for _ in range(count):
+        length = stream.read(4)
+        if len(length) != 4:
+            raise ValueError('Truncated Godot resource directory.')
+        length, = struct.unpack('<I', length)
+        if not 0 < length <= 65536 or length + 36 > size - stream.tell():
+            raise ValueError('Invalid Godot resource directory entry.')
+        yield stream.read(length).rstrip(b'\0').decode('utf-8')
+        stream.read(36)  # Offset, size, MD5 and file flags.
+
+
 def check_player_package(filename, chapter_index=None):
     private_dirs = {'.claude', '.codex', '.cursor', 'docs', 'tests', 'tools'}
     private_names = {'agents.md', 'claude.md', 'skill.md', 'copilot-instructions.md', MANIFEST.name, RECEIPT}
+    def check_path(name):
+        path = PurePosixPath(name.lower())
+        if path.parts and (private_dirs.intersection(path.parts[:-1]) or path.name in private_names
+                           or path.suffix in {'.md', '.rst', '.docx', '.pdf'}):
+            raise ValueError(f'{filename.name} contains development material: {name}')
+
     with zipfile.ZipFile(filename) as archive:
-        for name in archive.namelist():
-            path = PurePosixPath(name.lower())
-            if path.parts and (private_dirs.intersection(path.parts[:-1]) or path.name in private_names
-                               or path.suffix in {'.md', '.rst', '.docx', '.pdf'}):
-                raise ValueError(f'{filename.name} contains development material: {name}')
+        for item in archive.infolist():
+            check_path(item.filename)
+            if filename.suffix == '.ipa' and item.filename.endswith('.pck'):
+                with archive.open(item) as stream:
+                    for name in packed_resource_names(stream, item.file_size):
+                        check_path(name)
         if chapter_index is not None:
             suffix = '/wa2.dll' if filename.suffix == '.apk' else '/wa2.framework/wa2'
             runtimes = [name for name in archive.namelist() if name.lower().endswith(suffix)]

@@ -60,8 +60,17 @@ class PackagePlatformTests(unittest.TestCase):
     def test_existing_ios_validation_remains_compatible(self):
         self.info.update(module.expected_ios_identity(), UIDeviceFamily=[1, 2], UIFileSharingEnabled=True, LSSupportsOpeningDocumentsInPlace=True)
         self.write_info()
-        with patch.object(module.subprocess, "check_output", side_effect=["arm64\n", "platform IOS\n"]):
+        exported = "\n".join("_wa2_phone_" + name for name in module.PHONE_SYMBOLS)
+        with patch.object(module.subprocess, "check_output", side_effect=["arm64\n", "platform IOS\n", exported]):
             self.assertEqual([1, 2], module.validate(self.app)["UIDeviceFamily"])
+
+    def test_ios_haptics_must_survive_linking(self):
+        self.info.update(module.expected_ios_identity(), UIDeviceFamily=[1, 2], UIFileSharingEnabled=True, LSSupportsOpeningDocumentsInPlace=True)
+        self.write_info()
+        exported = "\n".join("_wa2_phone_" + name for name in module.PHONE_SYMBOLS if name != "haptic")
+        with patch.object(module.subprocess, "check_output", side_effect=["arm64\n", "platform IOS\n", exported]):
+            with self.assertRaisesRegex(ValueError, "_wa2_phone_haptic"):
+                module.validate(self.app)
 
     def test_ios_bundle_version_must_match_export_preset(self):
         self.info.update(module.expected_ios_identity(), UIDeviceFamily=[1, 2], UIFileSharingEnabled=True, LSSupportsOpeningDocumentsInPlace=True)

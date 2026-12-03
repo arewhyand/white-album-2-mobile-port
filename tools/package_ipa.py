@@ -10,8 +10,10 @@ from pathlib import Path
 
 if __package__:
     from .mobile_release import check as check_mobile_release, named_preset, read_presets
+    from .prepare_ios_project import PHONE_SYMBOLS
 else:
     from mobile_release import check as check_mobile_release, named_preset, read_presets
+    from prepare_ios_project import PHONE_SYMBOLS
 
 
 def expected_ios_identity():
@@ -56,6 +58,11 @@ def validate(app, platform="ios"):
     expected = "TVOS" if platform == "tvos" else "IOS"
     if f"platform {expected}\n" not in build or "SIMULATOR" in build:
         raise ValueError("Application does not target the requested device platform: " + expected)
+    if platform == "ios":
+        symbols = subprocess.check_output(["nm", "-gjU", str(app / executable)], text=True).splitlines()
+        missing = sorted({"_wa2_phone_" + symbol for symbol in PHONE_SYMBOLS}.difference(symbols))
+        if missing:
+            raise ValueError("Missing native iOS bridge symbols: " + ", ".join(missing))
     for framework in (app / "Frameworks").glob("*.framework"):
         binary = framework / framework.stem
         if not binary.is_file():

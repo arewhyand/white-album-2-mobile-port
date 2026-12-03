@@ -292,7 +292,7 @@ public partial class Wa2Launcher : Control
                 string.IsNullOrEmpty(_options?.StartScript);
             if (!resumed && (resumeFailed || (!mobileLaunch && (data.IsSpecialContents || directToTitle))))
                 game.UiMgr.OpenTitleMenu();
-            if(directToTitle && OS.GetName()=="iOS")game.UiMgr.Transition.CoverStartup(resumed);
+            if(directToTitle && Wa2PhoneUi.IsNativeMobile)game.UiMgr.Transition.CoverStartup(resumed);
             Hide();
         }
         catch (Exception ex)

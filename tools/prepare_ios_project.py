@@ -8,6 +8,8 @@ import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+PHONE_SYMBOLS = ('start', 'update', 'present', 'poll', 'metrics', 'free', 'haptic')
+
 
 def prepare(directory):
     projects = list(directory.glob("*.xcodeproj"))
@@ -38,8 +40,7 @@ def prepare(directory):
     # keeps its own memory-management settings.
     text = re.sub(r'(fileRef = [^;]+ /\* dummy.mm \*/;)(?! settings)',
                   r'\1 settings = {COMPILER_FLAGS = "-fobjc-arc"; };', text)
-    symbols = ["start", "update", "present", "poll", "metrics", "free", "haptic"]
-    for flag in ['-Wl,-u,_wa2_phone_' + symbol for symbol in symbols] + ['-Wl,-framework,PDFKit', '-Wl,-framework,CoreHaptics']:
+    for flag in ['-Wl,-u,_wa2_phone_' + symbol for symbol in PHONE_SYMBOLS] + ['-Wl,-framework,PDFKit', '-Wl,-framework,CoreHaptics']:
         if flag not in text:
             text = text.replace('OTHER_LDFLAGS = "', 'OTHER_LDFLAGS = "' + flag + ' ')
             text = text.replace("OTHER_LDFLAGS = (", 'OTHER_LDFLAGS = (\n\t\t\t\t\t"' + flag + '",')

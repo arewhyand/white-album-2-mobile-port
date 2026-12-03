@@ -73,13 +73,11 @@ The smoke test installs the debug APK, waits for a rendered WA2 frame, checks sa
 
 Install `system-images;android-24;google_apis;x86_64` and create a separate Pixel 2 AVD for the minimum API check. Start it with host graphics and `-feature GLESDynamicVersion`, then pass its serial to the same smoke command. Use ADB display overrides on a dedicated AVD for compact and tablet screen sizes. Record the actual dimensions and density with the screenshots.
 
-## Updating from shared source
+## Verifying Android updates
 
-1. Compare the latest public shared release with the previous Android source. Check the native adapters for changes that affect storage, lifecycle, Back and device feedback.
-2. Synchronize the Android version name with the iOS release and increase both Android version codes. Keep the public Android package ID and release certificate. Reuse the WMV libraries when their inputs and ABI are unchanged.
-3. Pass `--previous-apk` to `tools/build_android.py` to check that the new APK can replace the previous package by version and certificate. Use the release APK for checking the public signing identity and the x86_64 pair for checking emulator updates.
-4. On an isolated AVD, install the previous APK, seed or create test saves, and update with `adb install -r`. Compare resource, translation, save and preference files before and after the update. Launch and verify that the new build can still use them.
-5. Run `tools/check_local.py` and exercise the changed screens. Review the public diff and workflow triggers before pushing. Record the APK SHA-256 and use the Android release tag for the exact published source revision.
+Use the shared release revision for Android and iOS. The Android exporter checks the new phone APK against the previous public APK for version and signing-certificate continuity. Reuse the native playback libraries when their source, build inputs and ABI match.
+
+For an update test, install the previous APK on an isolated emulator, create test saves, and update with `adb install -r`. Check imported resources, translations, saves and settings before and after first launch. Exercise the changed screens on both mobile layouts. The x86_64 emulator uses its own matching pair of packages.
 
 For the chapter progress display, the Build 61 APK uses the same numeric table as the iOS release. To reproduce an embedded table in a source build, follow the [shared chapter progress recipe](APPLE_PORT.md#optional-chapter-progress) and place the gzip file at `assets/metadata/chapter-addresses.json.gz` before export. That file is Git-ignored. The APK can also read a compatible `chapter-progress.json` from the imported main-game folder.
 

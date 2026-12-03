@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import shutil
+import struct
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -54,6 +55,22 @@ class MobileReleaseTests(unittest.TestCase):
             archive.writestr('Payload/WA2.app/mobile_release.json', b'development manifest')
         with self.assertRaisesRegex(ValueError, 'development material'):
             mobile_release.check_player_package(filename, index)
+
+    def test_ios_checks_resources_inside_the_godot_pack(self):
+        filename = self.root / 'WA2-Mobile.ipa'
+        for path, rejected in [('scene/Launcher.tscn', False), ('tools/mobile_release.json', True)]:
+            with self.subTest(path=path):
+                name = path.encode()
+                name += b'\0' * (-len(name) % 4)
+                pack = struct.pack('<4s5I2Q', b'GDPC', 3, 4, 5, 1, 2, 112, 112) + bytes(72)
+                pack += struct.pack('<II', 1, len(name)) + name + bytes(36)
+                with zipfile.ZipFile(filename, 'w', zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr('Payload/WA2.app/WA2.pck', pack)
+                if rejected:
+                    with self.assertRaisesRegex(ValueError, 'tools/mobile_release.json'):
+                        mobile_release.check_player_package(filename)
+                else:
+                    mobile_release.check_player_package(filename)
 
     def test_release_rejects_packages_from_different_source_revisions(self):
         inputs = dict(mobile_release.read_manifest(self.root), revision='a' * 40)
