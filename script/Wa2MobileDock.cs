@@ -19,10 +19,15 @@ public partial class Wa2MobileDock : Control
     private Texture2D _footer;
     private float _footerOpacity;
     private float _portraitOffset;
+    private Vector2 _placement;
     private Texture2D _drawerOpen,_drawerOpenPressed,_drawerClose,_drawerClosePressed;
     private Wa2DockStyle _style;
     private bool _expanded,_showFullDock;
+    private bool? _restoreDrawer;
+    internal bool DrawerExpanded => _expanded;
+    internal void RestoreDrawerAfterEditing(bool expanded) => _restoreDrawer=expanded;
     internal Wa2Button DrawerButton => _drawerButton;
+    internal float DefaultTop {get;private set;}
     internal float ReaderAnchorTop {get;private set;}
     internal float DialogueDockTop {get;private set;}
     public Rect2 InputRect => GetGlobalRect();
@@ -82,19 +87,28 @@ public partial class Wa2MobileDock : Control
     public void Configure(Vector2 viewport, Rect2 safe, Rect2 content, Vector2 sceneSpan, bool hidden)
     {
         bool visible=!hidden && !_engine.DemoMode && _engine.State==Wa2EngineMain.GameState.GAME && !_engine.IsMovieActive &&
-            !_engine.UiMgr.Transition.Busy && _engine.UiMgr.UiQueue.TryPeek(out var page) && page==_engine.AdvMain;
+            !_engine.UiMgr.Transition.Busy && _engine.UiMgr.UiQueue.TryPeek(out var page) && (page==_engine.AdvMain || _engine.Prefs.Placement.Editing);
         var adv=_engine.AdvMain;
         var prefs=_engine.Prefs;
-        var style=prefs.GetConfig("dock_style") switch {
-            (int)Wa2DockStyle.Modern=>Wa2DockStyle.Modern,(int)Wa2DockStyle.Immersive=>Wa2DockStyle.Immersive,
+        var style=(prefs.Placement.PreviewDockStyle ?? prefs.GetConfig("dock_style")) switch {
+            (int)Wa2DockStyle.Compact=>Wa2DockStyle.Compact,(int)Wa2DockStyle.Immersive=>Wa2DockStyle.Immersive,
             _=>Wa2DockStyle.Classic};
-        if(style!=_style || !_engine.UiMgr.UiQueue.Contains(adv) || _engine.IsMovieActive)_expanded=false;
-        bool full=style==Wa2DockStyle.Classic || _expanded;
+        if(prefs.Placement.Editing)visible=true;
+        if(style!=_style || !prefs.Placement.Editing && !_engine.UiMgr.UiQueue.Contains(adv) || _engine.IsMovieActive)_expanded=false;
+        if (_restoreDrawer is bool restore && _engine.UiMgr.UiQueue.Contains(adv) && !_engine.IsMovieActive)
+        {
+            _expanded=restore;
+            _restoreDrawer=null;
+        }
+        bool editing=prefs.Placement.Editing;
+        bool full=style==Wa2DockStyle.Classic || _expanded || (editing && !prefs.Placement.Previewing);
         bool leftHanded=prefs.GetConfig("dock_left_handed")==1;
         bool storage=_engine.ReplayMode==0 && !_engine.DemoMode;
         bool quick=storage && prefs.GetConfig("dock_quick_shortcuts")==1;
         float portraitOffset=Wa2PhoneOptions.PortraitOffset(prefs,"portrait_dock_y",viewport.Y>viewport.X,18);
-        bool layoutChanged=_viewport!=viewport || _safe!=safe || _content!=content || _sceneSpan!=sceneSpan ||
+        var placement=prefs.Placement.Offset(viewport,"dock");
+        var factor=prefs.Placement.Factor(viewport,"dock");
+        bool layoutChanged=Scale!=factor || placement!=_placement || _viewport!=viewport || _safe!=safe || _content!=content || _sceneSpan!=sceneSpan ||
             _leftHanded!=leftHanded || _showQuickShortcuts!=quick || _showStorageActions!=storage || _style!=style || _showFullDock!=full ||
             _portraitOffset!=portraitOffset;
         if(layoutChanged || (Visible && !visible)){
@@ -106,8 +120,8 @@ public partial class Wa2MobileDock : Control
         if(_drawerButton!=null)_drawerButton.Visible=style!=Wa2DockStyle.Classic;
 
         float opacity=prefs.GetConfig("win_alpha_command")/256f;
-        var artTint=new Color(1,1,1,opacity*adv.Modulate.A);
-        float footerOpacity=_engine.DemoMode?0:artTint.A;
+        var artTint=new Color(1,1,1,editing?Math.Max(.65f,opacity):opacity*adv.Modulate.A);
+        float footerOpacity=_engine.DemoMode && !editing?0:artTint.A;
         if(_footerOpacity!=footerOpacity)
         {
             _footerOpacity=footerOpacity;
@@ -121,7 +135,7 @@ public partial class Wa2MobileDock : Control
             _buttons[i].Visible=show;
             _buttons[i].Modulate=artTint;
         }
-        if(_drawerButton!=null)_drawerButton.Modulate=new Color(1,1,1,Math.Max(.66f,opacity)*adv.Modulate.A);
+        if(_drawerButton!=null)_drawerButton.Modulate=new Color(1,1,1,Math.Max(.66f,opacity)*(editing?1:adv.Modulate.A));
         QuickSave.Disabled=adv.SaveButton.Disabled=!_engine.CanSavePassage;
         ulong now=Time.GetTicksMsec();
         if(QuickLoad.Visible && (now>=_nextQuickLoadCheck || !_showQuickShortcuts || !_showFullDock))
@@ -130,13 +144,15 @@ public partial class Wa2MobileDock : Control
             _nextQuickLoadCheck=now+1000;
         }
         foreach(var indicator in _indicators)indicator.Modulate=artTint;
-        _indicators[0].Visible=_engine.HasReadMessage && adv.Visible;
-        _indicators[1].Visible=_engine.AutoMode && adv.Visible;
-        _indicators[2].Visible=(_engine.SkipMode || _engine.Skipping) && adv.Visible;
+        _indicators[0].Visible=editing || _engine.HasReadMessage && adv.Visible;
+        _indicators[1].Visible=editing || _engine.AutoMode && adv.Visible;
+        _indicators[2].Visible=editing || (_engine.SkipMode || _engine.Skipping) && adv.Visible;
         if(!layoutChanged)return;
 
         _viewport=viewport;_safe=safe;_content=content;_sceneSpan=sceneSpan;
         _portraitOffset=portraitOffset;
+        _placement=placement;
+        Scale=factor;
         _leftHanded=leftHanded;_showQuickShortcuts=quick;_showStorageActions=storage;_style=style;_showFullDock=full;
         if(style==Wa2DockStyle.Classic)LayoutClassic();
         else LayoutDrawer();
@@ -161,11 +177,19 @@ public partial class Wa2MobileDock : Control
         float firstRow=Size.Y-44;
         foreach(var button in _buttons)
             if(button.Visible)firstRow=Math.Min(firstRow,button.Position.Y);
-        float top=Math.Max(0,Position.Y+firstRow-8);
+        float top=Math.Max(0,Position.Y+firstRow*Scale.Y-8);
         if(right<=left || top>=_viewport.Y)return;
         float opacity=_heldButton==null?_footerOpacity:Math.Min(_engine.AdvMain.Modulate.A,_footerOpacity*1.5f);
-        DrawTextureRect(_footer,new Rect2(left-Position.X,top-Position.Y,right-left,_viewport.Y-top),
+        DrawTextureRect(_footer,new Rect2((new Vector2(left,top)-Position)/Scale,new Vector2(right-left,_viewport.Y-top)/Scale),
             false,new Color(1,1,1,opacity));
+    }
+
+    internal bool TogglePreviewDrawer(Vector2 at)
+    {
+        if(!_engine.Prefs.Placement.Editing || _drawerButton?.IsVisibleInTree()!=true || !_drawerButton.GetGlobalRect().HasPoint(at))return false;
+        _expanded=!_expanded;
+        Configure(_viewport,_safe,_content,_sceneSpan,false);
+        return true;
     }
 
     private void CreateDrawerButton()
@@ -238,7 +262,7 @@ public partial class Wa2MobileDock : Control
         // The compact dock omits the four save/load actions, and Immersive
         // omits the remaining actions too. Keep that baseline when expanded.
         var (_,compactInline,compactBeside)=DrawerStatus(width,immersive?0:_buttons.Length-4,narrowPortrait,immersive,false);
-        ReaderAnchorTop=DockTop(44+(compactBeside || compactInline?0:36),narrowPortrait);
+        ReaderAnchorTop=DockTop(44+(compactBeside || compactInline?0:36),narrowPortrait)+(DialogueDockTop-DockTop(Size.Y,narrowPortrait));
         float toggleX=_leftHanded?0:width-buttonWidth;
         _drawerButton.Position=new Vector2(toggleX,height-44);
         _drawerButton.Size=new Vector2(buttonWidth,44);
@@ -265,6 +289,12 @@ public partial class Wa2MobileDock : Control
             PlacePortraitIndicators(columns,Math.Min(58,Mathf.Floor(width/columns)),statusBeside?height-38:3);
         }
         else PlaceIndicators((_leftHanded?width-statusWidth:0)+8,statusBeside?height-38:0);
+        if(collapsedImmersive)
+        {
+            // Align the talisman with the arrow above its reflection.
+            var talisman=_indicators[0];
+            talisman.Position=new Vector2(talisman.Position.X,_drawerButton.Position.Y+17-15.5f*talisman.Scale.Y);
+        }
     }
 
     private static (float BadgeWidth,bool InlinePortrait,bool StatusBeside) DrawerStatus(
@@ -300,6 +330,8 @@ public partial class Wa2MobileDock : Control
         DialogueDockTop=ReaderAnchorTop=DockTop(height,portrait);
         float top=Math.Min(_safe.End.Y-height-2,DialogueDockTop+_portraitOffset);
         Position=new Vector2(_content.Position.X+(_leftHanded?Math.Min(12,margin):margin),top);
+        DefaultTop=top;
+        Position=_engine.Prefs.Placement.Transform(new Rect2(Position,Size),_safe,_viewport,"dock").Position;
     }
 
     private float DockTop(float height,bool narrowPortrait) =>

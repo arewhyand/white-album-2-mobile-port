@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using GDict = Godot.Collections.Dictionary;
 using GArray = Godot.Collections.Array;
 
-public enum Wa2DockStyle { Classic, Modern, Immersive }
+public enum Wa2DockStyle { Classic = 0, Compact = 1, Immersive = 2 }
 public enum Wa2SwipeDirection { Off, Left, Right }
 
 // The phone view describes existing preferences; this is not another settings
@@ -12,11 +12,16 @@ public enum Wa2SwipeDirection { Off, Left, Right }
 public static class Wa2PhoneOptions
 {
     internal static readonly string[] PortraitPositionKeys={"portrait_scene_y","portrait_reader_y","portrait_dock_y"};
-    internal static float PortraitOffset(Wa2Prefs prefs,string key,bool portrait,float distance) =>
-        !portrait || prefs==null ? 0 : prefs.GetConfig(key) switch {1=>-distance,2=>distance,_=>0};
+    private static string PresetGroup(string key) => key switch {
+        "portrait_dock_y"=>"dock","portrait_scene_y"=>"scene",_=>"dialogue"
+    };
+    internal static float PortraitOffset(Wa2Prefs prefs,string key,bool portrait,float distance,string group=null) {
+        if(!portrait || prefs==null || prefs.Placement.IgnoresPreset(group??PresetGroup(key)))return 0;
+        return prefs.GetConfig(key) switch {1=>-distance,2=>distance,_=>0};
+    }
     public static readonly string[] Characters = { "Kitahara Haruki", "Ogiso Setsuna", "Touma Kazusa", "Sugiura Koharu",
         "Izumi Chiaki", "Kazaoka Mari", "Iizuka Takeya", "Mizusawa Io", "Other males", "Other females" };
-    private static readonly HashSet<string> Toggles = new() { "page_voice", "ero_voice", "yes_no", "checkskip", "auto_resume", "translation_notices", "read_per_translation", "dock_left_handed", "dock_quick_shortcuts", "hide_save_previews", "hide_character_portraits" };
+    private static readonly HashSet<string> Toggles = new() { "page_voice", "ero_voice", "yes_no", "checkskip", "auto_resume", Wa2StoryHaptics.Preference, "translation_notices", "read_per_translation", "dock_left_handed", "dock_quick_shortcuts", "hide_save_previews", "hide_character_portraits" };
     private static readonly HashSet<string> Levels = new() { "win_alpha", "win_alpha_vis", "win_alpha_novel", "win_alpha_command" };
     public static void RestoreMobileDefaults(Wa2Prefs prefs)
     {
@@ -25,9 +30,11 @@ public static class Wa2PhoneOptions
         using var config=defaults.ConfigFile;
         foreach(string key in new[]{"reader_spacing","reader_page_tint","dock_style","dock_left_handed","dock_quick_shortcuts",
             "reader_next_swipe","reader_backlog_swipe","checkskip","read_per_translation","auto_resume",
-            "yes_no","hide_save_previews","hide_character_portraits","background_dim","translation_notices",Wa2ChapterProgress.Preference})
+            "yes_no",Wa2StoryHaptics.Preference,"hide_save_previews","hide_character_portraits","background_dim","translation_notices",Wa2ChapterProgress.Preference})
             prefs.SetConfig(key,defaults.GetConfig(key));
         foreach(string key in PortraitPositionKeys)prefs.SetConfig(key,0);
+        if(prefs.ConfigFile.HasSection("HudPlacement"))prefs.ConfigFile.EraseSection("HudPlacement");
+        prefs.Placement.Reload();
         prefs.Save();
     }
 
@@ -45,7 +52,12 @@ public static class Wa2PhoneOptions
         bool characterSwitch = key.StartsWith("char_voice") && int.TryParse(key[10..], out int index) && index >= 0 && index < 10;
         if (Toggles.Contains(key) || characterSwitch) { if (value is not (0 or 1)) return false; }
         else if (key == "background_dim") { if (value is < 0 or > 3) return false; }
-        else if (Array.IndexOf(PortraitPositionKeys,key)>=0) { if (value is <0 or >2) return false; }
+        else if (Array.IndexOf(PortraitPositionKeys,key)>=0) {
+            if(value is <0 or >2)return false;
+            prefs.Placement.RestorePreset(PresetGroup(key));
+            if(key=="portrait_scene_y")prefs.Placement.RestorePreset("cast");
+            if(key=="portrait_reader_y")prefs.Placement.RestorePreset("reader");
+        }
         else if (key is "reader_spacing" or "reader_page_tint") { if (value < 0 || value > 2) return false; }
         else if (key == Wa2ChapterProgress.Preference) { if (value is < 0 or > 2) return false; }
         else if (key == "dock_style") { if (value is < (int)Wa2DockStyle.Classic or > (int)Wa2DockStyle.Immersive) return false; }
@@ -97,8 +109,9 @@ public static class Wa2PhoneOptions
         Toggle("Translation notices", "translation_notices", 3, "Hidden", "Shown");
         Toggle("Hold to skip", "checkskip", 0, "Off", "On — follows your skip policy");
         rows.Add(new GDict { ["title"] = "Dock layout", ["action"] = "setting:dock_style", ["kind"] = "option",
-            ["enabled"] = true, ["choices"] = new GArray { "Classic", "Modern", "Immersive" },
+            ["enabled"] = true, ["choices"] = new GArray { "Classic", "Compact", "Immersive" },
             ["values"] = new GArray { 0, 1, 2 }, ["page"] = 3 });
+        Toggle("Story haptics", Wa2StoryHaptics.Preference, 3, "Off", "On");
         Toggle("Left-handed controls", "dock_left_handed", 3, "Off", "On");
         Toggle("Quick save shortcuts", "dock_quick_shortcuts", 3, "Hide", "Show");
         foreach(var (title, key) in new[]{("Next passage", "reader_next_swipe"), ("Backlog", "reader_backlog_swipe")})
@@ -124,7 +137,7 @@ public static class Wa2PhoneOptions
                 ["kind"] = "voice", ["enabled"] = true, ["page"] = 2,
                 ["voiceOn"] = prefs.GetConfig("char_voice" + n) != 0 });
         }
-        rows.Add(new GDict { ["title"] = "Restore original defaults", ["action"] = "restore_settings", ["kind"] = "option",
+        rows.Add(new GDict { ["title"] = "Restore the default settings?", ["action"] = "restore_settings", ["kind"] = "option",
             ["enabled"] = true, ["choices"] = new GArray { "Cancel", "Restore defaults" }, ["values"] = new GArray { 0, 1 }, ["page"] = 3 });
     }
 }

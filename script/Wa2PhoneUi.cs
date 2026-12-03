@@ -194,7 +194,7 @@ public partial class Wa2PhoneUi : Node
             ["bookPrefix"] = nativeBook ? SharedReader?.BookPrefix ?? "" : "",
             ["speaker"] = nativeReader ? (nativeBook ? SharedReader?.BookSpeaker ?? "" : game.AdvMain.NameLabel.VisiblePlainText) : "",
             ["caption"] = game?.SubtitleMgr.TextLabel.Text ?? "",
-            ["visible"] = story && game.AdvMain.Visible && game.AdvMain.Modulate.A > 0.1f && !_hidden,
+            ["visible"] = story && !game.AdvMain.WaitingForChoicePassage && !game.AdvMain.SelectMessageContainer.Visible && game.AdvMain.Visible && game.AdvMain.Modulate.A > 0.1f && !_hidden,
             ["choices"] = choices, ["auto"] = game?.AutoMode ?? false, ["skipping"] = game != null && (game.SkipMode || game.Skipping),
             ["readerHidden"] = _hidden, ["recomposed"] = _stage?.Recomposed ?? false,
             ["readerTop"] = _stage?.ReaderTop ?? 0,
@@ -299,6 +299,8 @@ public partial class Wa2PhoneUi : Node
         game.Size = new Vector2(1280, 720);
         game.Position = new Vector2((float)metrics["x"].AsDouble(), (float)metrics["y"].AsDouble());
         game.Scale = Vector2.One * ((float)metrics["artWidth"].AsDouble() / 1280f);
+        if (size.Y > size.X && game.State == Wa2EngineMain.GameState.LOGO)
+            game.Position = (size - game.Size * game.Scale) / 2;
         if(game.State==Wa2EngineMain.GameState.GAME && !game.IsMovieActive && size.Y>size.X)
         {
             float offset=Wa2PhoneOptions.PortraitOffset(game.Prefs,"portrait_scene_y",true,44);
@@ -306,8 +308,21 @@ public partial class Wa2PhoneUi : Node
                 game.Position=new Vector2(game.Position.X,Mathf.Clamp(game.Position.Y+offset,safe.Position.Y,
                     Math.Max(safe.Position.Y,safe.End.Y-720*game.Scale.Y)));
         }
+        bool layeredScene=game.State==Wa2EngineMain.GameState.GAME && !game.IsMovieActive && game.BgInfo.Type!=1 && !game.UiMgr.UICalender.Visible && !Wa2PhoneStage.HasIllustration(game);
+        bool experimental=size.Y>size.X && metrics.TryGetValue("portraitReflow",out var composition) && composition.AsBool();
+        var hudArt=new Rect2(game.Position,game.Size*game.Scale);
+        if(layeredScene && !experimental) {
+            var scene=game.Prefs.Placement.Transform(hudArt,safe,size,"scene");
+            game.Position=scene.Position;
+            game.Scale=scene.Size/game.Size;
+        }
         game.UiMgr.UICalender.ConfigureMobileViewport(size);
         if (_stage == null) { _stage = new Wa2PhoneStage(); AddChild(_stage); }
+        if(LayoutSample!=null){
+            experimental=size.Y>size.X && (LayoutSample.PreviewPortraits??experimental);
+            LayoutSample.Arrange(game,size,safe,hudArt,experimental);
+            layeredScene=true;
+        }
         bool softBackdrop=metrics.TryGetValue("softBackdrop", out var backdrop) && backdrop.AsBool();
         bool winterBackdrop=metrics.TryGetValue("winterBackdrop", out var winter) && winter.AsBool();
         _stage.Configure(game, size,topInset,
@@ -318,12 +333,13 @@ public partial class Wa2PhoneUi : Node
         // VoiceOver owns the accessible native dock along with the reader.
         // Its buttons must not lose their hit area to the canvas controls.
         bool accessible=metrics.TryGetValue("voiceOver",out var voiceOver) && voiceOver.AsBool();
-        ConfigureSharedDock(game,size,safe,new Rect2(game.Position,new Vector2(1280,720)*game.Scale),_hidden || _modal!=null || accessible);
+        ConfigureSharedDock(game,size,safe,hudArt,_hidden || (_modal!=null && !game.Prefs.Placement.Editing) || accessible);
         bool bookMode=metrics.TryGetValue("fullScreenText",out var fullText) && fullText.AsBool();
         float readerFont=metrics.TryGetValue("readerFont",out var font) ? font.AsSingle() : 19;
-        ConfigureSharedReader(game,size,safe,new Rect2(game.Position,new Vector2(1280,720)*game.Scale),readerFont,_hidden || accessible,bookMode);
+        ConfigureSharedReader(game,size,safe,hudArt,readerFont,_hidden || accessible,bookMode);
         ConfigureSharedChoices(game,size,safe,_hidden || _modal!=null || accessible,readerFont);
         ConfigureSharedMovieSkip(game,size,accessible);
+        _hudEditor?.Arrange(size,safe,experimental,layeredScene && (!experimental || LayoutSample!=null || _stage.MovableCast),SharedReader.FullPage);
         game.UiMgr.Transition.RevealStartup();
         game.UiMgr.OptionsMenu.MobileTitleRequested-=RequestReturnToTitle;
         game.UiMgr.OptionsMenu.MobileTitleRequested+=RequestReturnToTitle;
@@ -377,7 +393,7 @@ public partial class Wa2PhoneUi : Node
         // VoiceOver retains the native caption; menus suppress both paths.
         bool nativeSheet=_modal!=null && SharedExtras==null;
         bool captionHidden=_voiceOver || nativeSheet;
-        float dockTop=SharedDock?.InputRect.Position.Y ?? safe.End.Y-80;
+        float dockTop=SharedDock?.DefaultTop ?? safe.End.Y-80;
         SharedReader.Configure(size,safe,art,dockTop,font,hidden || nativeSheet,book,SharedDock?.ReaderAnchorTop,SharedDock?.DialogueDockTop);
         Rect2? choiceBand=choosing?Wa2MobileCaption.ChoiceBand(size,safe,ChoiceArtwork(game,safe),dockTop):null;
         SharedCaption.Configure(safe,art,dockTop,SharedReader,fullPage,captionHidden,choiceBand);
@@ -388,7 +404,7 @@ public partial class Wa2PhoneUi : Node
         if(SharedChoices==null || !GodotObject.IsInstanceValid(SharedChoices))
         {SharedChoices=new Wa2MobileChoices{Name="MobileChoices"};game.UiMgr.AddChild(SharedChoices);SharedChoices.Initialize(game);}
         var scene=ChoiceArtwork(game,safe);
-        float dockTop=SharedDock?.InputRect.Position.Y??safe.End.Y-80;
+        float dockTop=SharedDock?.DefaultTop??safe.End.Y-80;
         SharedChoices.Configure(size,safe,dockTop,hidden,scene,readerFont,
             Wa2MobileCaption.ChoiceBand(size,safe,scene,dockTop),SharedCaption?.OccupiesChoiceBand==true);
     }
@@ -568,6 +584,7 @@ public partial class Wa2PhoneUi : Node
     {
         if (_reloading) return;
         var game = Wa2EngineMain.Engine;
+        if(_hudEditor!=null){if(command is "back" or "close" or "dismiss")_hudEditor.Cancel();return;}
         if(ActOnSaveTransfer(command,game))return;
         if(command=="edition_pdf_unavailable") { game?.UiMgr.OpenNotice("This PDF could not be opened."); return; }
         if (command is "notice_close" or "notice_suppress:translation")
@@ -778,8 +795,20 @@ public partial class Wa2PhoneUi : Node
             game.Prefs.Save();
             if (Wa2PhoneOptions.RefreshesSelection(parts[1])) ShowSettings();
         }
-        else if (command == "restore_notices")
-        { game.Prefs.SetConfig("translation_notices", 1); game.Prefs.Save(); ShowSettings(); }
+        else if (command is "restore_notices" or "restore_notices:1")
+        {
+            void RestoreNotices()
+            {
+                game.Prefs.SetConfig("translation_notices",1);
+                game.Prefs.Save();
+                ShowSettings();
+            }
+            if(command=="restore_notices:1") RestoreNotices();
+            else {
+                game.UiMgr.OpenConfirm("Restore dismissed notices?","",true,RestoreNotices);
+                if(_screen.X>0)game.UiMgr.UIConfirm.ConfigureMobileViewport(_screen,_safeArea);
+            }
+        }
         else if (command == "restore_settings:1")
         {
             game.Prefs.SetDefault();
@@ -910,7 +939,7 @@ public partial class Wa2PhoneUi : Node
                 entry is OptionsMenu or LoadSaveMenu or CGModeMenu or SceneReplayMenu or BgmModeMenu or VoiceMessageMenu)
                 ((BasePage)entry).ConfigureMobileViewport(size,safe);
         }
-        if(ui.UiQueue.Peek()==ui.UIConfirm && (_legacyUi || game.State==Wa2EngineMain.GameState.TITLE))
+        if(ui.UiQueue.Peek()==ui.UIConfirm && (_legacyUi || _hudEditor!=null || game.State==Wa2EngineMain.GameState.TITLE))
             ui.UIConfirm.ConfigureMobileViewport(size,safe);
     }
     public void OpenSharedSaves(bool saving)

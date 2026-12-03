@@ -94,7 +94,8 @@ public partial class Wa2MobileMenuFrame : Control
     public float BodyTop => Math.Max(SafeArea.Position.Y,HeaderTop+36*HeaderScale);
     internal const float DefaultFooterHeight=52;
     internal const float FooterControlHeight=44;
-    internal const float LeafWidth=48;
+    private int LogoSourceWidth => Wa2GameData.Current?.IsSpecialContents == true ? 208 : 64;
+    internal float LeafWidth => LogoSourceWidth * .75f;
     internal float SafeFooterDepth { get; set; }=FooterControlHeight;
     internal float LeafCenter { get; set; }
     public float FooterHeight => Math.Max(DefaultFooterHeight,SafeFooterDepth + Size.Y - SafeArea.End.Y);
@@ -121,7 +122,7 @@ public partial class Wa2MobileMenuFrame : Control
         s=0.75f;
         // Extend the color above the source wave while leaving its vertical
         // scale alone. A short blend carries the actual opening row into it.
-        float[] fx={0,608,672,1280};
+        float[] fx={0,640-LogoSourceWidth/2,640+LogoSourceWidth/2,1280};
         float[] tx={0,LeafCenter-LeafWidth/2,LeafCenter+LeafWidth/2,w};
         // Align the original embedded Leaf logo with the safe footer controls.
         // Carry the final dark row through the home-indicator inset.
@@ -305,7 +306,7 @@ public partial class BasePage
         float exitWidth=FooterExitWidth;
         if(compactFooter && _returnToTitle.Visible)
         {
-            float leafRight=MobileFrame.Size.X/2+Wa2MobileMenuFrame.LeafWidth/2+8;
+            float leafRight=MobileFrame.Size.X/2+MobileFrame.LeafWidth/2+8;
             float room=safe.End.X-FooterEdgeInset-leafRight-FooterEdgeInset;
             exitWidth=Math.Clamp(room*exitSourceWidth/(exitSourceWidth+titleSourceWidth-ExitCaptionLeft),44,FooterExitWidth);
         }
@@ -323,7 +324,7 @@ public partial class BasePage
         {
             var (restore,trim)=RestoreDefaultsLayout(safe,_engine.UiMgr.OptionsMenu.RestoreDefaultsArtwork);
             if(trim.HasValue)
-                leafCenter=Math.Min(leafCenter,restore.Position.X-Wa2MobileMenuFrame.LeafWidth/2-RestoreGap);
+                leafCenter=Math.Min(leafCenter,restore.Position.X-MobileFrame.LeafWidth/2-RestoreGap);
         }
         if(MobileFrame.LeafCenter!=leafCenter)
         {
@@ -354,7 +355,7 @@ public partial class BasePage
     }
 
     private float PreferredFooterLeafCenter() => _returnToTitle.Visible
-        ? Math.Min(MobileFrame.Size.X/2,_returnToTitle.Position.X-Wa2MobileMenuFrame.LeafWidth/2-RestoreGap)
+        ? Math.Min(MobileFrame.Size.X/2,_returnToTitle.Position.X-MobileFrame.LeafWidth/2-RestoreGap)
         : MobileFrame.Size.X/2;
 
     private (Rect2 Bounds, int? GroupTrim) RestoreDefaultsLayout(Rect2 content,Texture2D original)
@@ -368,7 +369,7 @@ public partial class BasePage
         }
         float right=(_returnToTitle.Visible?_returnToTitle.Position.X:ExitBtn.Position.X)-RestoreGap;
         float leafCenter=PreferredFooterLeafCenter();
-        float left=leafCenter+Wa2MobileMenuFrame.LeafWidth/2+RestoreGap;
+        float left=leafCenter+MobileFrame.LeafWidth/2+RestoreGap;
         if(_returnToTitle.Visible && original is AtlasTexture)
         {
             var title=PlacedFooterInk(_returnToTitle);
@@ -381,7 +382,7 @@ public partial class BasePage
             float width=Math.Min(previousWidth*retained,groupEnd-left);
             // Give narrow landscape a compact button in the same group if
             // there is still room for the music label and the Leaf mark.
-            float musicAndLeaf=content.Position.X+112+Wa2MobileMenuFrame.LeafWidth+2*RestoreGap;
+            float musicAndLeaf=content.Position.X+112+MobileFrame.LeafWidth+2*RestoreGap;
             if(width<minWidth && groupEnd-musicAndLeaf>=minWidth)width=minWidth;
             // Omit the invisible columns after Restore so the painted gap
             // matches Title/Exit without overlapping either touch target.
@@ -398,7 +399,7 @@ public partial class BasePage
         {
             // At compact landscape height, use the space beside the music
             // on the same ribbon row so the scrolling page retains its height.
-            float end=leafCenter-Wa2MobileMenuFrame.LeafWidth/2-RestoreGap;
+            float end=leafCenter-MobileFrame.LeafWidth/2-RestoreGap;
             float space=end-content.Position.X-112;
             if(space>=120)
             {
@@ -421,7 +422,7 @@ public partial class BasePage
             MobileFrame.SafeFooterDepth=depth;
             MobileFrame.QueueRedraw();
         }
-        float musicRight=stacked?MobileFrame.LeafCenter-Wa2MobileMenuFrame.LeafWidth/2:restore.Position.X;
+        float musicRight=stacked?MobileFrame.LeafCenter-MobileFrame.LeafWidth/2:restore.Position.X;
         float musicY=safe.End.Y-34;
         if(!stacked)musicY=Math.Min(musicY,MobileFrame.Size.Y-48);
         BgmPlayer.Position=new Vector2(BgmPlayer.Position.X,musicY);
@@ -469,8 +470,16 @@ public partial class BasePage
                     : new AtlasTexture {Atlas=atlas.Atlas,Region=region,Margin=margin,FilterClip=atlas.FilterClip};
             }
         }
-        if(button.TextureNormal!=artwork)button.TextureNormal=button.TexturePressed=button.TextureHover=
-            button.TextureDisabled=button.TextureFocused=artwork;
+        button.ActionMode=BaseButton.ActionModeEnum.Release;
+        if(button.TextureNormal!=artwork)button.TextureNormal=artwork;
+        if(button.TextureHover!=artwork)button.TextureHover=artwork;
+        button.TextureFocused=null;
+        if(original is AtlasTexture source && artwork is AtlasTexture fitted && source.Atlas.GetHeight()>=72 &&
+            (button.TexturePressed is not AtlasTexture press || press.Region.Position!=fitted.Region.Position+new Vector2(0,48) ||
+             press.Region.Size!=fitted.Region.Size || press.Margin!=fitted.Margin)) {
+            button.TexturePressed=new AtlasTexture {Atlas=source.Atlas,Region=new Rect2(fitted.Region.Position+new Vector2(0,48),fitted.Region.Size),
+                Margin=fitted.Margin,FilterClip=fitted.FilterClip};
+        }
     }
     public bool UsesSharedMobileLayout => MobileFrame != null;
     protected static Rect2 CenterPageControls(Rect2 content,float viewportCenter,float y,float preferredWidth)
@@ -519,7 +528,7 @@ public partial class BasePage
 
     protected void SizeFooterMusic(float width)
     {
-        if(MobileFrame!=null)width=Math.Min(width,MobileFrame.LeafCenter-Wa2MobileMenuFrame.LeafWidth/2-BgmPlayer.Position.X-6);
+        if(MobileFrame!=null)width=Math.Min(width,MobileFrame.LeafCenter-MobileFrame.LeafWidth/2-BgmPlayer.Position.X-6);
         BgmPlayer.Scale=Vector2.One*Math.Min(.75f,Math.Max(1,width)/264);
     }
 }

@@ -52,12 +52,14 @@ Build the plugin with `--platform macos --arch arm64` and the pinned godot-cpp r
 
 ## Optional chapter progress
 
-Generate an index locally for **Mobile → Reading → Progress Indicator** with Python 3.10+, Node 24 and a local copy of the reference route walker at revision `5376eed48a6d`. [Reference route walker](https://github.com/naczo5/white-album2-web)
+The release IPA includes a compact table of numeric passage identifiers and progress estimates for supported archives. The source distribution omits generated game indexes. To enable the same feature in a source build, generate an index locally for **Mobile → Reading → Progress Indicator** with Python 3.10+, Node 24 and a local copy of the reference route walker at revision `5376eed48a6d`. [Reference route walker](https://github.com/naczo5/white-album2-web)
 
 ```sh
 python3 tools/index_chapter_progress.py \
   --game "/path/to/WHITE ALBUM2" --web "/path/to/white-album2-web" \
   --patch "/path/to/en.pak" --output build/chapter-progress.json
 ```
+
+For an embedded table in a source build, gzip the generated JSON to `assets/metadata/chapter-addresses.json.gz` before compiling. Alternatively, the app can load the uncompressed JSON from the game folder.
 
 Omit `--patch` for Japanese-only use. Pass `--chapter-progress build/chapter-progress.json` to `prepare_game_data.py` or place the generated index beside `script.pak` in `Wa2Res`, then relaunch. Existing save formats are unchanged. Chapter Completion requires full chapter coverage in the index. A per-save playthrough estimate requires a verified narrative address.

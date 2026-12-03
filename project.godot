@@ -16,6 +16,7 @@ config/use_custom_user_dir=true
 config/custom_user_dir_name="WA2-English-Development"
 run/main_scene="res://scene/Launcher.tscn"
 config/features=PackedStringArray("4.5", "C#", "Mobile")
+boot_splash/show_image=false
 boot_splash/bg_color=Color(0, 0, 0, 1)
 config/icon="res://assets/app_icon/app_icon_1024.png"
 ; Script diagnostics print heavily; release builds keep only errors.

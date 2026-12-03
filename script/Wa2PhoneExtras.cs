@@ -68,11 +68,17 @@ public partial class Wa2PhoneUi
         if(!new[]{"Display","Reading","Touch","System"}.Contains(_extrasCategory))_extrasCategory="Display";
         string[] actions=_extrasCategory switch {
             "Display"=>new[]{"native_low_power","native_orientation","native_scene_layout","native_backdrop",
-                "setting:hide_character_portraits","setting:background_dim","setting:portrait_scene_y","setting:portrait_reader_y","setting:portrait_dock_y"},
+                "setting:hide_character_portraits","setting:background_dim"},
             "Reading"=>new[]{"native_text_size","setting:reader_spacing","native_text_layout","setting:reader_page_tint","setting:read_per_translation","setting:"+Wa2ChapterProgress.Preference},
-            "Touch"=>new[]{"setting:dock_style","setting:dock_left_handed","setting:dock_quick_shortcuts","setting:reader_next_swipe","setting:reader_backlog_swipe","setting:checkskip","native_animations","native_tap_feedback"},
+            "Touch"=>new[]{"setting:dock_style","setting:dock_left_handed","setting:dock_quick_shortcuts","setting:reader_next_swipe","setting:reader_backlog_swipe","setting:checkskip","setting:"+Wa2StoryHaptics.Preference,"native_animations","native_tap_feedback"},
             _=>new[]{"languages","setting:auto_resume","setting:yes_no","setting:hide_save_previews","save_transfers","setting:translation_notices","restore_notices","confirm_title","game_setup","resource_diagnostics","licenses"}};
         var rows=new GArray();
+        if(_extrasCategory=="Display") {
+            var game=Wa2EngineMain.Engine;
+            bool active=game.State==Wa2EngineMain.GameState.TITLE || game.State==Wa2EngineMain.GameState.GAME && game.UiMgr.UiQueue.Contains(game.AdvMain) && !game.IsMovieActive;
+            rows.Add(new GDict {["title"]="Customize layout",["action"]="edit_hud_layout",["group"]="LAYOUT",["enabled"]=active,
+                ["detail"]=active?"Pinch to resize. Raise or lower the tools to reach covered areas.":"Open during a story to arrange the reading screen."});
+        }
         if(_extrasCategory=="System"){
             var translations=BuildTranslationRows(out string explanation).Select(v=>v.AsGodotDictionary()).ToArray();
             foreach(var row in translations.OrderBy(r=>r["action"].AsString().StartsWith("translation:")?0:r["action"].AsString()=="apply_translation"?1:2)){
@@ -111,6 +117,7 @@ public partial class Wa2PhoneUi
                 1=>"Tap the double arrow to show the save and load controls.",
                 2=>"Tap the double arrow to show the reading dock.",
                 _=>"Keep the full White Album 2 dock visible."};
+            if(action=="setting:"+Wa2StoryHaptics.Preference)row["detail"]="Feel selected story moments through gentle taps and vibration.";
             if(action=="setting:dock_left_handed")row["detail"]="Move the reading shortcuts closer to your left thumb.";
             if(action=="setting:dock_quick_shortcuts")row["detail"]="Show or hide Quick Save and Quick Load. Regular Save and Load stay available.";
             if(action=="setting:hide_save_previews")row["detail"]="Hide saved screenshots, excerpts, and chapter details.";
@@ -154,9 +161,10 @@ public partial class Wa2PhoneUi
                 if(!SharedExtras.IsTabbed || category!=_extrasCategory)OpenSharedPhoneSettings(category);
                 return;
             }
+            if(action=="edit_hud_layout"){OpenHudEditor();return;}
             if(action=="restore_mobile_defaults")
             {
-                game.UiMgr.OpenConfirm("Restore the Mobile settings?","",true,()=>{
+                game.UiMgr.OpenConfirm("Restore the default settings?","",true,()=>{
                     Wa2PhoneOptions.RestoreMobileDefaults(game.Prefs);
                     game.StopSkip();game.RefreshReadPolicy();
                     PlatformRequest(new GDict {["platformAction"]="native_restore_mobile_defaults"});

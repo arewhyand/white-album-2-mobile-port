@@ -1,20 +1,62 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 
 public class Wa2Prefs
 {
 	public ConfigFile ConfigFile = new();
+	private Wa2HudPlacement _placement;
+	internal Wa2HudPlacement Placement => _placement ??= new(this);
 	public Wa2EngineMain _engine;
 	public int[] MsgWaitIdxs = { 0, 4, 2, 1 };
+	private string _settingsPath;
+	private static string ResolveSettings(string path)
+	{
+		string readable=ReaderSaveStore.Resolve(path,ValidateSettings);
+		if(readable==null && ReaderSaveStore.HasCandidate(path))
+			throw new InvalidDataException("Settings and their recovery copy are damaged. Existing files were preserved.");
+		return readable;
+	}
+	// An edition can be opened in a language the main game has never used.
+	// Seed that language once, then respect its own main-game preferences.
+	private static string LatestMainSettings(string settingsPath)
+	{
+		var root=Directory.GetParent(Path.GetDirectoryName(settingsPath));
+		if(root==null || !root.Exists)return null;
+		string latest=null;
+		DateTime newest=DateTime.MinValue;
+		foreach(var directory in root.EnumerateDirectories())
+		{
+			if(directory.Name is not ("en" or "ja" or "zh-Hans" or "zh-Hant"))continue;
+			string file=ReaderSaveStore.Resolve(Path.Combine(directory.FullName,"SYSTEM.ini"),ValidateSettings);
+			if(file==null)continue;
+			var modified=File.GetLastWriteTimeUtc(file);
+			if(modified<=newest)continue;
+			latest=file;
+			newest=modified;
+		}
+		return latest;
+	}
 	public void Init(Wa2EngineMain e)
 	{
 		_engine = e;
-		string path = ProjectSettings.GlobalizePath(_engine.SavPath + "SYSTEM.ini");
-		string readable = ReaderSaveStore.Resolve(path, ValidateSettings);
-		if (readable == null && (System.IO.File.Exists(path) || System.IO.File.Exists(path + ".previous")))
-			throw new System.IO.InvalidDataException("Settings and their recovery copy are damaged. Existing files were preserved.");
+		string localPath=ProjectSettings.GlobalizePath(e.SavPath+"SYSTEM.ini");
+		var edition=Wa2GameData.Current;
+		_settingsPath=localPath;
+		if(edition?.IsSpecialContents==true)
+		{
+			string mainProfile=Wa2Content.SaveProfile(false,edition.Language);
+			_settingsPath=ProjectSettings.GlobalizePath(Wa2EngineMain.ProfileDirectory(mainProfile)+"SYSTEM.ini");
+		}
+		string readable=ResolveSettings(_settingsPath);
+		bool migrate=false;
+		if(readable==null && _settingsPath!=localPath)
+		{
+			readable=LatestMainSettings(_settingsPath) ?? ResolveSettings(localPath);
+			migrate=readable!=null;
+		}
 		SetDefault(false);
 		if (readable != null)
 		{
@@ -26,9 +68,10 @@ public class Wa2Prefs
 			if (!saved.HasSectionKey("DEFAULT", "unread_skip_confirmed")) SetConfig("unread_skip_confirmed", 0);
 			// Older profiles stored Resume even when it was never selected.
 			if (!saved.HasSectionKey("DEFAULT", "title_launch_default")) SetConfig("auto_resume", 0);
-			if (readable != path) _engine.PersistenceNotice = "Settings were recovered from their previous valid copy.";
+			if (readable.EndsWith(".previous",StringComparison.Ordinal)) _engine.PersistenceNotice = "Settings were recovered from their previous valid copy.";
 		}
 		EnsureConfigDefaults();
+		if(migrate)Save();
 		SetVolume(0, GetConfig("all_vol"));
 		SetVolume(1, GetConfig("bgm_vol"));
 		SetVolume(2, GetConfig("se_vol"));
@@ -158,11 +201,12 @@ public class Wa2Prefs
 	public void Save()
 	{
 		byte[] bytes = System.Text.Encoding.UTF8.GetBytes(ConfigFile.EncodeToText());
-		string path = ProjectSettings.GlobalizePath(_engine.SavPath + "SYSTEM.ini");
+		string path = _settingsPath;
 		if (System.IO.File.Exists(path) && ReaderSaveStore.IsValid(path, ValidateSettings) &&
 			bytes.AsSpan().SequenceEqual(ReaderSaveStore.ReadBounded(path))) return;
 		// Keep SYSTEM.ini readable by the existing tools; atomic publication and
 		// syntax/type validation protect it without adding a binary trailer.
+		System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path));
 		ReaderSaveStore.Write(path, bytes, ValidateSettings, seal: false);
 		Wa2TvStorage.TryPersist();
 	}
@@ -265,6 +309,7 @@ public class Wa2Prefs
 		ConfigFile.SetValue(section, "window_x", 278);
 		ConfigFile.SetValue(section, "window_y", 235);
 		ConfigFile.SetValue(section, "checkskip", 0);
+		ConfigFile.SetValue(section, Wa2StoryHaptics.Preference, 1);
 		ConfigFile.SetValue(section, "auto_resume", 0);
 		ConfigFile.SetValue(section, "title_launch_default", 1);
 		ConfigFile.SetValue(section, "translation_notices", 1);

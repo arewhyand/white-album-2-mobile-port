@@ -5,6 +5,7 @@ import argparse
 import plistlib
 import re
 import shutil
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
@@ -37,8 +38,8 @@ def prepare(directory):
     # keeps its own memory-management settings.
     text = re.sub(r'(fileRef = [^;]+ /\* dummy.mm \*/;)(?! settings)',
                   r'\1 settings = {COMPILER_FLAGS = "-fobjc-arc"; };', text)
-    symbols = ["start", "update", "present", "poll", "metrics", "free"]
-    for flag in ['-Wl,-u,_wa2_phone_' + symbol for symbol in symbols] + ['-Wl,-framework,PDFKit']:
+    symbols = ["start", "update", "present", "poll", "metrics", "free", "haptic"]
+    for flag in ['-Wl,-u,_wa2_phone_' + symbol for symbol in symbols] + ['-Wl,-framework,PDFKit', '-Wl,-framework,CoreHaptics']:
         if flag not in text:
             text = text.replace('OTHER_LDFLAGS = "', 'OTHER_LDFLAGS = "' + flag + ' ')
             text = text.replace("OTHER_LDFLAGS = (", 'OTHER_LDFLAGS = (\n\t\t\t\t\t"' + flag + '",')
@@ -48,6 +49,20 @@ def prepare(directory):
     plist = application / (project.stem + "-Info.plist")
     with plist.open("rb") as stream:
         info = plistlib.load(stream)
+    # UIKit and Godot's loading overlay both instantiate this exported storyboard.
+    # Keep the template's root view and background without its stock image.
+    storyboard = application / "Launch Screen.storyboard"
+    tree = ET.parse(storyboard)
+    view = tree.find(".//viewController/view")
+    if view is None:
+        raise ValueError("Missing iOS launch view")
+    for node in list(view):
+        if node.tag in ("subviews", "constraints"):
+            view.remove(node)
+    resources = tree.getroot().find("resources")
+    if resources is not None:
+        tree.getroot().remove(resources)
+    tree.write(storyboard, encoding="utf-8", xml_declaration=True)
     # Change the Home Screen label without moving the app's existing container.
     info["CFBundleDisplayName"] = "WHITE ALBUM 2"
     info["CFBundleName"] = "WHITE ALBUM 2"

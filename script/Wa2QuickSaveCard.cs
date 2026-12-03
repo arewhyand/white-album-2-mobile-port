@@ -128,6 +128,7 @@ public partial class Wa2QuickSaveCard : Wa2Button
         _date.Size=new Vector2(date.Length*12,16);
         var progressRow = placeInExcerpt ? new Rect2(right-progressWidth, excerptY, progressWidth, 16) :
             new Rect2(dateEnd, _date.Position.Y, right-dateEnd, 16*dateScale);
+        progressRow.Position = new Vector2(progressRow.Position.X, Math.Min(progressRow.Position.Y + 5, 47 - progressRow.Size.Y));
         _progress.Place(_percentage,progressRow,16,false);
         _sentence.Visible=!Disabled && showExcerpt;
         _sentence.Position=new Vector2(textX,excerptY);

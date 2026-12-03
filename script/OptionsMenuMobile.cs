@@ -42,6 +42,14 @@ public partial class OptionsMenu
             StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered};
         parent.AddChild(image); return image;
     }
+    private static bool SpecialEnglish => Wa2GameData.Current is { IsSpecialContents: true, Language: "en" };
+    private static void EnglishCaption(TextureRect target,string text,int size)
+    {
+        target.SelfModulate=Colors.Transparent;
+        var caption=new Wa2MenuSmallCaps { Text=text, FontSize=size };
+        target.AddChild(caption);
+        caption.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+    }
     private void MakeMobileRows()
     {
         _sectionMatte=PageList.GetChild<TextureRect>(0).Texture;
@@ -79,6 +87,8 @@ public partial class OptionsMenu
             // Keep the game's bitmap lettering and rule. Lift the cool ink
             // slightly so the heading reads against bright live title art.
             title.SelfModulate=new Color(1.12f,1.46f,1.46f);
+            if (SpecialEnglish && p != 0)
+                EnglishCaption(title,p==2?"Character voices":y==6?"System setting":y==110?"Volume setting":"Voice setting",15);
             _mobileHeadings[p].Add((title,_mobileRows[p].Count));
         }
         void Row(int p,int y,int height,Container buttons,string detail,TextureProgressBar meter=null,int labelWidth=340)
@@ -86,6 +96,12 @@ public partial class OptionsMenu
             var page=PageList.GetChild<TextureRect>(p);
             var root=new Control {MouseFilter=MouseFilterEnum.Pass};page.AddChild(root);
             var label=Crop(root,page.Texture,new Rect2(32,y,labelWidth,height));
+            if (SpecialEnglish && p != 0)
+            {
+                string[] controls={"Confirm saves and loads","Master volume","Music volume","Sound effects volume","Voice volume","Voice on page turn","Adult-scene voices"};
+                int index=_mobileRows[p].Count;
+                EnglishCaption(label,p==2?Wa2PhoneOptions.Characters[index]:controls[index],16);
+            }
             label.MouseFilter=MouseFilterEnum.Pass;
             BindOptionDetail(label,detail);
             if(buttons.GetParent() is Control oldParent)oldParent.Show();
@@ -189,6 +205,15 @@ public partial class OptionsMenu
             Guide("Continue or stop the voice when turning the page.","ページを送ったときのボイス再生を設定します。","翻页时继续播放或停止语音。","翻頁時繼續播放或停止語音。"),labelWidth:420);
         Row(1,350,30,EroVoiceYesBtn.GetParent<HBoxContainer>(),
             Guide("Chooses which voices play in adult scenes.","成人向けシーンで再生するボイスを設定します。","选择成人场景中播放的语音。","選擇成人場景中播放的語音。"),labelWidth:420);
+        if(SpecialEnglish)
+        {
+            StyleClassicToggle(YesNoBtnList.GetChild<Wa2Button>(0),"On",15,32);
+            StyleClassicToggle(YesNoBtnList.GetChild<Wa2Button>(1),"Off",15,32);
+            StyleClassicToggle(PageVoiceYesBtn,"Stop",15,32);
+            StyleClassicToggle(PageVoiceNoBtn,"Continue",15,32);
+            StyleClassicToggle(EroVoiceYesBtn,"Heroines only",15,32);
+            StyleClassicToggle(EroVoiceNoBtn,"All voices",15,32);
+        }
         Heading(2,6);
         string characterVoice=Guide("Lets you individually toggle voices for characters on and off.","このキャラクターのボイスを切り替えます。","开启或关闭此角色的语音。","開啟或關閉此角色的語音。");
         for(int i=0;i<10;i++)
@@ -200,6 +225,11 @@ public partial class OptionsMenu
             row.AddChild(leaders);_voiceLeaders.Add(leaders);
             foreach(Wa2Button button in _voiceRows[i].GetChildren())
             {
+                if (SpecialEnglish)
+                {
+                    StyleClassicToggle(button,button.GetIndex()==0?"On":"Off",16,32);
+                    continue;
+                }
                 button.SelfModulate=Colors.Transparent;
                 button.AddChild(new Wa2MobileCompactToggle {Button=button,MouseFilter=MouseFilterEnum.Ignore});
             }

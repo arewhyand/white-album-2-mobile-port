@@ -37,7 +37,8 @@ public partial class Wa2Button : TextureButton
 	}
 	public override void _Notification(int what)
 	{
-		if(what==NotificationApplicationFocusOut || what==NotificationApplicationPaused)CancelHeldPhonePress();
+		if(what==NotificationApplicationFocusOut || what==NotificationApplicationPaused ||
+		   what==NotificationVisibilityChanged && !IsVisibleInTree())CancelHeldPhonePress();
 	}
 	internal void CancelHeldPhonePress()
 	{

@@ -20,12 +20,19 @@ class NativeExportTests(unittest.TestCase):
             project.mkdir()
             (app / "dummy.cpp").write_text("// exported plugin registrations\n")
             (project / "project.pbxproj").write_text('fileRef = ABC /* dummy.cpp */; };\nlastKnownFileType = sourcecode.cpp.cpp;\nOTHER_LDFLAGS = "$(inherited) -framework UIKit";\n')
+            storyboard = app / "Launch Screen.storyboard"
+            storyboard.write_text('<document><viewController><view><subviews><imageView image="SplashImage"/>'
+                                  '</subviews><color/><constraints/></view></viewController><resources>'
+                                  '<image name="SplashImage"/></resources></document>')
             plist = app / "WA2-Info.plist"
             plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": "org.wa2player.english"}))
             module.prepare(root)
             first = (project / "project.pbxproj").read_text()
             module.prepare(root)
             self.assertEqual(first, (project / "project.pbxproj").read_text())
+            self.assertNotIn("SplashImage", storyboard.read_text())
+            self.assertNotIn("constraints", storyboard.read_text())
+            self.assertIn("<color", storyboard.read_text())
             self.assertIn('-fobjc-arc', first)
             self.assertIn('-framework UIKit', first)
             self.assertEqual(first.count('-Wl,-framework,PDFKit'), 1)

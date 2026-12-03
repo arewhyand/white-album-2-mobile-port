@@ -584,6 +584,7 @@ public class Wa2Func
 	}
 	public bool SE(List<Wa2Var> args)
 	{
+		Wa2StoryHaptics.Play(_engine, args[0].Get());
 		for (int i = 0; i < 8; i++)
 		{
 			if (Wa2SoundMgr.Instance.SeAudios[i].Stream == null)
@@ -597,6 +598,7 @@ public class Wa2Func
 	}
 	public bool SEP(List<Wa2Var> args)
 	{
+		Wa2StoryHaptics.Play(_engine, args[1].Get());
 		// GD.Print(args.Count);
 		// GD.Print("循环播放:", args[3].Get());
 		// GD.Print("id:", args[1].Get());

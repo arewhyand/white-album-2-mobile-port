@@ -2,6 +2,7 @@
 // UIKit presentation only. All story commands run on the Godot thread.
 #import <UIKit/UIKit.h>
 #import <PDFKit/PDFKit.h>
+#import <CoreHaptics/CoreHaptics.h>
 #import <UIKit/UIGestureRecognizerSubclass.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -1255,7 +1256,7 @@ static NSDictionary *WA2PhonePreferences(void) {
     }
     __weak WA2MenuController *weakSelf=self;
     [self.defaults addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
-        [weakSelf options:@"Restore original settings?" choices:@[@"Cancel",@"Restore defaults"] handler:^(NSInteger index) { if (index==1) WA2Enqueue(@"restore_settings:1"); }];
+        [weakSelf options:@"Restore the default settings?" choices:@[@"Cancel",@"Restore defaults"] handler:^(NSInteger index) { if (index==1) WA2Enqueue(@"restore_settings:1"); }];
     }] forControlEvents:UIControlEventPrimaryActionTriggered];
 }
 - (void)updatePlayback {
@@ -1699,6 +1700,10 @@ static NSDictionary *WA2PhonePreferences(void) {
         [self openTranslationPicker];
     } else if ([action isEqual:@"native_mao_release"]) {
         [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"https://github.com/MAO-TLs/white-album-2/releases/tag/v2.1.0"] options:@{} completionHandler:nil];
+    } else if ([action isEqual:@"restore_notices"]) {
+        [self options:@"Restore dismissed notices?" choices:@[@"Cancel",@"Restore notices"] handler:^(NSInteger index) {
+            if (index==1) WA2Enqueue(@"restore_notices:1");
+        }];
     } else if ([row[@"kind"] isEqual:@"option"]) {
         [self options:row[@"title"] choices:row[@"choices"] handler:^(NSInteger index) {
             WA2Enqueue([NSString stringWithFormat:@"%@:%@", action, row[@"values"][index]]);
@@ -1760,6 +1765,26 @@ static NSDictionary *WA2PhonePreferences(void) {
 // Mark exported functions as linker roots in prepare_ios_project.py as well:
 // NativeAOT resolves these by name rather than a conventional static reference.
 #define WA2_EXPORT extern "C" __attribute__((visibility("default"), used))
+WA2_EXPORT void wa2_phone_haptic(const uint8_t *bytes, int length) {
+    if (!bytes || length <= 0) return;
+    // The managed buffer is pinned only for the duration of this call.
+    NSData *pattern = [NSData dataWithBytes:bytes length:(NSUInteger)length];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive ||
+            ![CHHapticEngine capabilitiesForHardware].supportsHaptics) return;
+        static CHHapticEngine *engine;
+        NSError *error = nil;
+        if (!engine) {
+            engine = [[CHHapticEngine alloc] initAndReturnError:&error];
+            engine.playsHapticsOnly = YES;
+            engine.autoShutdownEnabled = YES;
+        }
+        if (!engine || ![engine startAndReturnError:&error] || ![engine playPatternFromData:pattern error:&error]) {
+            NSLog(@"WA2 story haptic failed: %@", error);
+            engine = nil;
+        }
+    });
+}
 WA2_EXPORT void wa2_phone_start(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{ WA2Lock = [[NSObject alloc] init]; WA2Events = [[NSMutableArray alloc] init]; });

@@ -281,7 +281,10 @@ public partial class Wa2Launcher : Control
                     game.PersistenceNotice="Your last reading point could not be restored. You can continue from a numbered save.";
                 }
             }
-            if(!resumed && (data.IsSpecialContents || directToTitle || resumeFailed))game.UiMgr.OpenTitleMenu();
+            bool mobileLaunch = (Wa2PhoneUi.IsEnabled || Wa2UiInspection.Enabled) && !IsReloading &&
+                string.IsNullOrEmpty(_options?.StartScript);
+            if (!resumed && (resumeFailed || (!mobileLaunch && (data.IsSpecialContents || directToTitle))))
+                game.UiMgr.OpenTitleMenu();
             if(directToTitle && OS.GetName()=="iOS")game.UiMgr.Transition.CoverStartup(resumed);
             Hide();
         }

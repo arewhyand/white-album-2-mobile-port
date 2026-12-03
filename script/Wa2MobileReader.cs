@@ -17,7 +17,9 @@ public partial class Wa2MobileReader : Control
     private Control _clip;
     private Wa2Label _body,_name,_measure,_measureWithTrack;
     private Node2D _history;
-    private Wa2Label _bookSpeaker;
+    private Wa2Label _bookSpeaker,_sampleBody,_sampleName;
+    private const string SampleEn="I heard three quiet notes from the practice room. Someone had left the door open a little.\\n\\nThe pianist tried the phrase again. This time the last note hung in the air until the radiator clicked. I set my bag down and listened.\\n\\nOutside, the lamps along the path had just come on. A few flakes passed through the light. From the far end of the corridor came the squeak of a shoe, then silence.\\n\\nI picked up my guitar. There was still time to play the song once more before the last train.";
+    private const string SampleJa="練習室から、静かな音が三つ聞こえた。扉が少しだけ開いている。\\n\\nピアノがもう一度、同じ旋律を弾いた。最後の音が消えるまで、僕は鞄を下ろして耳を澄ませた。\\n\\n窓の外では、通学路の街灯に明かりがともっていた。光の中を雪がゆっくりと横切っていく。廊下の向こうで足音がして、また静かになった。\\n\\n僕はギターを手に取った。終電までは、もう一度だけ合わせる時間がある。";
     private readonly List<(Wa2Label name,Wa2Label text)> _paragraphs=new();
     private float _bodyTop;
     private bool _fullPage,_book;
@@ -50,6 +52,7 @@ public partial class Wa2MobileReader : Control
     private bool _autoFollowing;
     private double _autoScrollStart,_autoProgressStart;
     private ulong _lastTouch;
+    internal Rect2 DefaultFrame {get;private set;}
     public Rect2 InputRect=>GetGlobalRect();
     public bool AcceptsInput=>OwnsReaderInput();
     public Rect2 ReadingRect=>_clip.GetGlobalRect();
@@ -96,6 +99,8 @@ public partial class Wa2MobileReader : Control
         _measure=new Wa2Label {MaxLines=1000,Visible=false};AddChild(_measure);
         _measureWithTrack=new Wa2Label {MaxLines=1000,Visible=false};AddChild(_measureWithTrack);
         _name=new Wa2Label();AddChild(_name);
+        _sampleBody=new Wa2Label {MaxLines=1000,Visible=false};_clip.AddChild(_sampleBody);
+        _sampleName=new Wa2Label {Visible=false};AddChild(_sampleName);
         _marker=new TextureRect {ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,MouseFilter=MouseFilterEnum.Ignore};_clip.AddChild(_marker);
         _bar=new VScrollBar {Visible=false,Step=1};AddChild(_bar);
         _track=new Wa2MobileBacklogTrack {Bar=_bar,Atlas=Wa2Resource.GetTgaImage("sys_00030.tga"),ArtworkOffsetX=8,
@@ -112,6 +117,49 @@ public partial class Wa2MobileReader : Control
         _bar.ValueChanged+=_=>{ApplyScroll();_track.QueueRedraw();};
         _bar.Changed+=_track.QueueRedraw;
     }
+    private void LayoutFrame(bool portrait,float font,float inkHeight)
+    {
+        var adv=_engine.AdvMain;
+        float centerY=_clip.Position.Y+inkHeight/2;
+        _oval.Position=new Vector2(0,centerY-Size.X/12);
+        // Keep the original glow, watermark and oval in the same coordinate
+        // system. An expanded opacity envelope must not pull their glow apart.
+        _panel.Size=_oval.Size;_panel.Position=_oval.Position;
+        float panelHeight=Math.Max(Size.X/6,inkHeight+font*2);
+        // Extra contrast must not bleed into the dock when a long passage
+        // fills the scrollable reading area. Keep its feather within this HUD.
+        panelHeight=Math.Min(panelHeight,Math.Max(1,2*Math.Min(centerY,Size.Y-centerY)));
+        _readingShade.Size=new Vector2(Size.X,panelHeight);
+        _readingShade.Position=new Vector2(0,centerY-panelHeight/2);
+        _readingShade.Modulate=adv.Window.Modulate;
+        float extension=Mathf.Clamp(panelHeight/(Size.X/6)-1,0,1);
+        if(_shadeExtension!=extension)
+        {
+            _shadeExtension=extension;
+            ((ShaderMaterial)_readingShade.Material).SetShaderParameter("extension",extension);
+        }
+        bool portraitFrame=portrait && !_fullPage && inkHeight>Size.X/6*.65f;
+        _panel.Material=portraitFrame?_portraitPanel:null;
+        _oval.Material=portraitFrame?_portraitFrame:null;
+        _panel.StretchMode=_oval.StretchMode=portraitFrame?TextureRect.StretchModeEnum.Scale:TextureRect.StretchModeEnum.KeepAspectCentered;
+        if(portraitFrame){
+            // The feather is bounded by the HUD in the shader. Shaping the
+            // rim to that bound instead would pull it across the first and
+            // last ink rows when a passage fills the viewport.
+            float frameHeight=Math.Max(Size.X/6,inkHeight*1.65f+font);
+            _panel.Size=_oval.Size=new Vector2(Size.X,frameHeight);
+            _panel.Position=_oval.Position=new Vector2(0,centerY-frameHeight/2);
+            var frameGeometry=new Vector3(frameHeight,centerY,Size.Y);
+            if(_portraitFrameGeometry!=frameGeometry || _portraitFrameWidth!=Size.X)
+            {
+                _portraitFrameGeometry=frameGeometry;
+                _portraitFrameWidth=Size.X;
+                ConfigurePortraitMaterial(_portraitFrame,frameHeight,centerY);
+                ConfigurePortraitMaterial(_portraitPanel,frameHeight,centerY);
+            }
+            _readingShade.Hide();
+        }
+    }
     internal const float FullPageCaptionClearance=74;
     internal const float LandscapeCaptionClearance=58;
     public void Configure(Vector2 viewport,Rect2 safe,Rect2 art,float dockTop,float requestedFont=19,bool hidden=false,bool book=false,
@@ -124,14 +172,16 @@ public partial class Wa2MobileReader : Control
         bool belowMenu=current is OptionsMenu or LoadSaveMenu or Wa2MobileExtrasMenu ||
             current==ui.UIConfirm && !ui.UiQueue.Contains(ui.BackLogMenu) && !ui.UiQueue.Contains(ui.NovelBackLogMenu);
         bool inScene=_engine.State==Wa2EngineMain.GameState.GAME && !_engine.IsMovieActive &&
-            !adv.SelectMessageContainer.Visible && adv.Visible && !ui.Transition.Busy &&
+            !adv.WaitingForChoicePassage && !adv.SelectMessageContainer.Visible && adv.Visible && !ui.Transition.Busy &&
             (interactive || belowMenu && ui.UiQueue.Contains(adv));
-        Visible=inScene && !hidden;
+        bool editing=_engine.Prefs.Placement.Editing;
+        if(editing)inScene=true;
+        Visible=inScene && (!hidden || editing);
         MouseFilter=Visible && interactive && !_engine.DemoMode?MouseFilterEnum.Stop:MouseFilterEnum.Ignore;
         if(!Visible || !interactive || _engine.DemoMode)CancelPointers();
         // The accessible UIKit reader can use the same page prefix while the
         // shared visual reader is hidden.
-        if(!inScene || hidden && !book)
+        if(!inScene || hidden && !book && !editing)
         {
             if(_book && book && _engine.State==Wa2EngineMain.GameState.GAME)
                 TrackBookLocation(_engine.BgTexture.GetCurTexture()?.ResourceName);
@@ -184,7 +234,7 @@ public partial class Wa2MobileReader : Control
             Position=new Vector2(pageLeft,pageTop);
             Size=new Vector2(Math.Max(80,pageRight-pageLeft),Math.Max(40,pageBottom-pageTop));
         }
-        float portraitOffset=Wa2PhoneOptions.PortraitOffset(_engine.Prefs,"portrait_reader_y",portrait,36);
+        float portraitOffset=Wa2PhoneOptions.PortraitOffset(_engine.Prefs,"portrait_reader_y",portrait,36,_fullPage?"reader":"dialogue");
         if(portraitOffset!=0)
         {
             float minTop=safe.Position.Y+(_fullPage?48:12);
@@ -193,7 +243,10 @@ public partial class Wa2MobileReader : Control
             Position=new Vector2(Position.X,adjustedTop);
             Size=new Vector2(Size.X,Math.Max(40,Math.Min(Size.Y,maxBottom-adjustedTop)));
         }
-        Modulate=adv.Modulate;
+        DefaultFrame=new Rect2(Position,Size);
+        var placed=_engine.Prefs.Placement.Transform(DefaultFrame,safe,viewport,_fullPage?"reader":"dialogue");
+        Position=placed.Position;Size=placed.Size;
+        Modulate=editing?Colors.White:adv.Modulate;
         _novelMask.Visible=_engine.NovelMode;_novelMask.Position=-Position;_novelMask.Size=viewport;
         _novelMask.Color=new Color(0,0,0,_book?_engine.Prefs.FullPageTint:
             _engine.Prefs.GetConfig("win_alpha_novel")/256f*(_engine.NovelMode?adv.Mask.Modulate.A:1));
@@ -231,6 +284,34 @@ public partial class Wa2MobileReader : Control
         float width=Math.Max(40,Size.X-_clip.Position.X-rightInset);
         float widthWithTrack=Math.Max(40,Size.X-_clip.Position.X-Math.Max(rightInset,trackGutter));
         int pixelWidth=Math.Max(1,(int)(width-font-4));
+        _sampleBody.Visible=_sampleName.Visible=editing;
+        _body.Visible=!editing;
+        if(editing) {
+            _history.Hide();_name.Hide();_marker.Hide();_track.Hide();
+            _clip.Size=new Vector2(width,clipHeight);
+            _clip.Modulate=Colors.White;
+            bool english=adv.TextLabel.EnglishLayout;
+            string sample=_fullPage?(english?SampleEn:SampleJa):(english?"Can you hear the piano from here? Let's try that last phrase together before we head home.":"ここからピアノの音が聞こえる？　帰る前に、最後のところをもう一度合わせよう。");
+            _sampleBody.CopyPresentationStyle(adv.TextLabel);
+            _sampleBody.FontSize=(int)font;
+            _sampleBody.ParagraphSpacing=spacing;
+            _sampleBody.PixelWidth=pixelWidth;
+            _sampleBody.MaxChars=Math.Max(1,pixelWidth/(int)font);
+            _sampleBody.Position=new Vector2(0,_fullPage?nameBand:0);
+            var sampleEnd=_sampleBody.SetText(sample).EndPosition+_sampleBody.Position;
+            _marker.Texture=adv.WaitSprite.SpriteFrames.GetFrameTexture("page1",0);
+            _marker.Size=Vector2.One*font;
+            _marker.Position=new Vector2(Math.Min(sampleEnd.X,width-font),sampleEnd.Y);
+            _marker.Modulate=Colors.White;
+            _marker.Visible=_marker.Position.Y+font<=clipHeight;
+            _sampleName.CopyPresentationStyle(adv.NameLabel);
+            _sampleName.FontSize=(int)(_fullPage?font*.85f:font);
+            _sampleName.Position=new Vector2(_clip.Position.X,_fullPage?8:4);
+            _sampleName.Modulate=_fullPage?BookSpeakerTint:Colors.White;
+            _sampleName.SetText(english?"Haruki":"春希");
+            LayoutFrame(portrait,font,Math.Min(clipHeight,Math.Max(font*3,_sampleBody.TextBounds.End.Y)));
+            return;
+        }
         string passage=adv.TextLabel.Text;
         var latestEntry=_engine.Backlogs.Count>0?_engine.Backlogs[^1]:null;
         // NameLabel can be cleared or primed for the next line while the
@@ -334,45 +415,7 @@ public partial class Wa2MobileReader : Control
         float glyphHeightForFrame=font+(adv.TextLabel.EnglishLayout?4:0);
         float fixedHeight=Math.Min(_clip.Size.Y,glyphHeightForFrame+2*(font+spacing));
         float inkHeight=Math.Min(_clip.Size.Y,Math.Max(fixedHeight,completed.TextBounds.End.Y));
-        float centerY=_clip.Position.Y+inkHeight/2;
-        _oval.Position=new Vector2(0,centerY-Size.X/12);
-        // Keep the original glow, watermark and oval in the same coordinate
-        // system. An expanded opacity envelope must not pull their glow apart.
-        _panel.Size=_oval.Size;_panel.Position=_oval.Position;
-        float panelHeight=Math.Max(Size.X/6,inkHeight+font*2);
-        // Extra contrast must not bleed into the dock when a long passage
-        // fills the scrollable reading area. Keep its feather within this HUD.
-        panelHeight=Math.Min(panelHeight,Math.Max(1,2*Math.Min(centerY,Size.Y-centerY)));
-        _readingShade.Size=new Vector2(Size.X,panelHeight);
-        _readingShade.Position=new Vector2(0,centerY-panelHeight/2);
-        _readingShade.Modulate=adv.Window.Modulate;
-        float extension=Mathf.Clamp(panelHeight/(Size.X/6)-1,0,1);
-        if(_shadeExtension!=extension)
-        {
-            _shadeExtension=extension;
-            ((ShaderMaterial)_readingShade.Material).SetShaderParameter("extension",extension);
-        }
-        bool portraitFrame=portrait && !_fullPage && inkHeight>Size.X/6*.65f;
-        _panel.Material=portraitFrame?_portraitPanel:null;
-        _oval.Material=portraitFrame?_portraitFrame:null;
-        _panel.StretchMode=_oval.StretchMode=portraitFrame?TextureRect.StretchModeEnum.Scale:TextureRect.StretchModeEnum.KeepAspectCentered;
-        if(portraitFrame){
-            // The feather is bounded by the HUD in the shader. Shaping the
-            // rim to that bound instead would pull it across the first and
-            // last ink rows when a passage fills the viewport.
-            float frameHeight=Math.Max(Size.X/6,inkHeight*1.65f+font);
-            _panel.Size=_oval.Size=new Vector2(Size.X,frameHeight);
-            _panel.Position=_oval.Position=new Vector2(0,centerY-frameHeight/2);
-            var frameGeometry=new Vector3(frameHeight,centerY,Size.Y);
-            if(_portraitFrameGeometry!=frameGeometry || _portraitFrameWidth!=Size.X)
-            {
-                _portraitFrameGeometry=frameGeometry;
-                _portraitFrameWidth=Size.X;
-                ConfigurePortraitMaterial(_portraitFrame,frameHeight,centerY);
-                ConfigurePortraitMaterial(_portraitPanel,frameHeight,centerY);
-            }
-            _readingShade.Hide();
-        }
+        LayoutFrame(portrait,font,inkHeight);
         // Measure the whole speaker caption first. A wrapped name would paint
         // its second line over the passage. Keep the original reading baseline
         // and scale unusually long names as a unit within the reserved band.

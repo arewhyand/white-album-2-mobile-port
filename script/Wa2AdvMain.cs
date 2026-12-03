@@ -218,6 +218,7 @@ public partial class Wa2AdvMain : Control
 		_engine.Script?.Args.Count > 0 && !SelectMessageContainer.GetChild<SelectMessage>(idx).Disabled &&
 		_engine.SelectItems[idx].V2 == _engine.ReadSysFlag(_engine.SelectItems[idx].V1);
 
+	public bool WaitingForChoicePassage { get; internal set; }
 	public void OnSelectMessageButtonDown(int idx)
 	{
 		// Native controls and gestures must obey the same route gates as the
@@ -230,6 +231,7 @@ public partial class Wa2AdvMain : Control
 		_engine.Script.Args[^1].Set(idx);
 		_engine.WirtSysFlag(_engine.SelectIdx, (1 << idx) | _engine.ReadSysFlag(_engine.SelectIdx));
 		_engine.SelectItems.Clear();
+		WaitingForChoicePassage = true;
 		SelectMessageContainer.Hide();
 		State = AdvState.END;
 	}
@@ -378,9 +380,10 @@ public partial class Wa2AdvMain : Control
 				break;
 		}
 
-		AutoModeTexture.Visible = _engine.AutoMode;
-		SkipModeTexture.Visible = _engine.SkipMode;
-		IsReadTexture.Visible = _engine.HasReadMessage;
+		bool showSamples = _engine.Prefs.Placement.Editing;
+		AutoModeTexture.Visible = showSamples || _engine.AutoMode;
+		SkipModeTexture.Visible = showSamples || _engine.SkipMode;
+		IsReadTexture.Visible = showSamples || _engine.HasReadMessage;
 	}
 	public void Clear()
 	{
@@ -446,6 +449,7 @@ public partial class Wa2AdvMain : Control
 	}
 	public void ShowText(bool fade = true)
 	{
+		WaitingForChoicePassage = false;
 
 
 		// ClearText();

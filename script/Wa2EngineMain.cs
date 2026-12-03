@@ -92,6 +92,8 @@ public partial class Wa2EngineMain : Control
 	public int Label;
 	public bool Skipping = false;
 	public bool DemoMode = false;
+	internal static string ProfileDirectory(string profile) =>
+		Wa2UiInspection.Enabled ? Wa2UiInspection.Saves(profile) : "user://saves/"+profile+"/";
 	public string SavPath = "user://";
 	public Language Lang = Language.CN;
 
@@ -659,7 +661,7 @@ public partial class Wa2EngineMain : Control
 		GameSav = new(this);
 		if (Wa2GameData.Current != null)
 		{
-			SavPath = Wa2UiInspection.Enabled ? Wa2UiInspection.Saves(Wa2GameData.Current.SaveProfile) : "user://saves/" + Wa2GameData.Current.SaveProfile + "/";
+			SavPath = ProfileDirectory(Wa2GameData.Current.SaveProfile);
 			DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(SavPath));
 		}
 		else if (OS.GetName() == "Android")
@@ -902,6 +904,7 @@ public partial class Wa2EngineMain : Control
 		SkipDisable = false;
 		WaitTimer.DeActive();
 		AdvMain.Clear();
+		AdvMain.WaitingForChoicePassage = false;
 		UpdateChar(0);
 		EroMode = false;
 		// CgMode = false;
@@ -935,7 +938,8 @@ public partial class Wa2EngineMain : Control
 		HideVideo();
 		if (GameState.LOGO == State)
 		{
-			State = GameState.OP;
+			if (Wa2PhoneUi.IsEnabled || Wa2UiInspection.Enabled) UiMgr.OpenTitleMenu();
+			else State = GameState.OP;
 		}
 		else if (GameState.OP == State)
 		{

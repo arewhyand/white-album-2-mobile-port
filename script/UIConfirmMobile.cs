@@ -26,6 +26,11 @@ public partial class UIConfirm
         _mobileSafe=safe;
         if(_messageScroll==null)
         {
+            foreach(var button in new[]{ConfirmBtn,CancelBtn}) {
+                button.TextureHover=button.TextureNormal;
+                button.TextureFocused=null;
+                button.ActionMode=BaseButton.ActionModeEnum.Release;
+            }
             var original=(TextureRect)ConfirmMessage;
             _panelArt=new Wa2ConfirmPanel {Texture=original.Texture,MouseFilter=MouseFilterEnum.Ignore};
             original.SelfModulate=Colors.Transparent;

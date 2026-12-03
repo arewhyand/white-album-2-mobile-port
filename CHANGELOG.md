@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 build 61
+
+- Added a touch layout editor for the main game and Special Contents. It supports separate portrait and landscape placements, edge resizing for the full-page reader, and a sample scene at the title.
+- Added optional story haptics for 20 cues across the main game.
+- Updated mobile settings in Special Contents, corrected footer spacing and moved the Quick Save percentage clear of the timestamp.
+- Removed a brief dialogue-window flash after choosing a response.
+- Removed the engine splash from iOS startup. The imported Leaf opening is centered on white in portrait. Restoring a reading checkpoint skips the opening.
+- Renamed the Modern dock to Compact.
+
 ## 0.4.0 build 60
 
 Initial public preview for iPhone and iPad.

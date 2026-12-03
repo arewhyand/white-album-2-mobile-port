@@ -15,6 +15,7 @@ public partial class Wa2PhoneStage : Node
     private bool _experimental, _softBackdrop;
     private Texture2D _winterTexture;
     private CanvasLayer _layer;
+    private ColorRect _logoSurround;
     private Control _scene, _cast;
     private Node2D _bitmapLayer;
     private TextureRect _ambient, _blurInput, _horizontalInput;
@@ -37,6 +38,12 @@ public partial class Wa2PhoneStage : Node
     private Color _backdropTint;
     private readonly List<Rect2> _visibleBounds = new();
     public bool Recomposed { get; private set; }
+    internal bool MovableCast { get; private set; }
+    internal Rect2 CastPlacementBand { get; private set; }
+    internal static bool HasIllustration(Wa2EngineMain game) =>
+        HasIllustration(game.BgTexture) || HasIllustration(game.MaskTexture);
+    private static bool HasIllustration(Wa2Image layer) => layer.Visible &&
+        (IsIllustration(layer.GetCurTexture()) || IsIllustration(layer.GetNextTexture()));
     public float ReaderTop { get; private set; }
 
     public override void _Ready()
@@ -44,6 +51,8 @@ public partial class Wa2PhoneStage : Node
         ProcessPriority = 1001;
         _layer = new CanvasLayer { Layer = -1 };
         AddChild(_layer);
+        _logoSurround = new ColorRect { Color = Colors.White, Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+        _layer.AddChild(_logoSurround);
         // Render only authored background planes. A viewport screenshot also
         // contains characters and dialogue, which must never be repeated here.
         _backdropSource = new SubViewport { Size = new Vector2I(256, 144), Disable3D = true,
@@ -277,7 +286,9 @@ public partial class Wa2PhoneStage : Node
             ColorField("cur", pair.Item2.GetCurTexture());
             ColorField("next", pair.Item2.GetNextTexture());
         }
-        _ambient.Visible = _softBackdrop && _game.State is Wa2EngineMain.GameState.GAME or Wa2EngineMain.GameState.LOGO or Wa2EngineMain.GameState.OP;
+        _logoSurround.Size = _size;
+        _logoSurround.Visible = _size.Y > _size.X && _game.State == Wa2EngineMain.GameState.LOGO;
+        _ambient.Visible = !_logoSurround.Visible && _softBackdrop && _game.State is Wa2EngineMain.GameState.GAME or Wa2EngineMain.GameState.LOGO or Wa2EngineMain.GameState.OP;
         // CGs stay intact inside this compositor, including while they fade.
         // Full-scene bitmap masks still require the original VM composition.
         bool portraitRequested = _experimental && !_original && !movie && _size.Y > _size.X &&
@@ -304,13 +315,13 @@ public partial class Wa2PhoneStage : Node
         // composition. If it leaves during a wipe into a CG, keep that render
         // path for the incoming and settled CG. Even with equal fitted bounds,
         // switching at commit shifts sampling by a fraction of a pixel.
-        static bool ContainsCg(Wa2Image layer) =>
-            layer.Visible && (IsIllustration(layer.GetCurTexture()) || IsIllustration(layer.GetNextTexture()));
+
         bool holdCgFrame = portraitRequested && _keepAuthoredFrame &&
-            (ContainsCg(_game.BgTexture) || ContainsCg(_game.MaskTexture));
+            HasIllustration(_game);
         _keepAuthoredFrame = portraitRequested &&
             (scriptedOverlay || !compatibleCast || holdCgFrame);
         Recomposed = portraitRequested && !_keepAuthoredFrame;
+        MovableCast=Recomposed && visible.Length>0 && !cgVisible;
         _scene.Visible = Recomposed;
         // A covered/disabled backdrop does not need its own render pass.
         _ambient.Visible &= !Recomposed || cgVisible;
@@ -383,11 +394,15 @@ public partial class Wa2PhoneStage : Node
         // All poses use the same portrait band. Each source silhouette fits
         // proportionally, independent of the number of other visible actors.
         float castTop = Math.Max(_top+12,_size.Y*.15f), castBottom = _size.Y*.68f;
-        float castOffset=Wa2PhoneOptions.PortraitOffset(_game.Prefs,"portrait_scene_y",true,44);
-        castOffset=Math.Max(castOffset,_top+12-castTop);
+        float castOffset=Wa2PhoneOptions.PortraitOffset(_game.Prefs,"portrait_scene_y",true,44,"cast");
+        castOffset=Math.Clamp(castOffset,_top+12-castTop,Math.Max(_top+12-castTop,_size.Y*.82f-castBottom));
         castTop+=castOffset;castBottom+=castOffset;
         float topFeather = Math.Clamp(_size.Y*.023f,10,24);
         var castBand = new Rect2(0,castTop,_size.X,Math.Max(1,castBottom-castTop));
+        if(MovableCast)
+            castBand=_game.Prefs.Placement.Transform(castBand,new Rect2(0,_top,_size.X,_size.Y-_top),_size,"cast");
+        castTop=castBand.Position.Y;castBottom=castBand.End.Y;
+        CastPlacementBand=castBand;
         ReaderTop = _size.Y * .66f+castOffset;
         for (int n = 0; n < visible.Length; n++)
         {
@@ -404,7 +419,7 @@ public partial class Wa2PhoneStage : Node
             _cast.MoveChild(mirror, n);
             mirror.ZIndex = source.ZIndex;
             float slot = Wa2Def.CharPos[index];
-            float centerX = _size.X * Mathf.Clamp(.5f+slot/960f,.13f,.87f);
+            float centerX = castBand.Position.X + castBand.Size.X * Mathf.Clamp(.5f+slot/960f,.13f,.87f);
             var current = source.GetCurTexture();
             var next = source.GetNextTexture();
             (Rect2 bounds,Vector2 origin,float zoom,float shift) Frame(Texture2D pose,Vector2 authoredScale,Vector2 offset)
@@ -417,7 +432,7 @@ public partial class Wa2PhoneStage : Node
                 Rect2 ink=PortraitInk(pose,authoredScale,offset,shift);
                 float firstInkY=castTop+(pose.HasMeta("wa2_crop_top")?0:topFeather);
                 float zoom=Math.Min(Math.Max(1,castBottom-firstInkY)/Math.Max(1,neutral.Size.Y),
-                    _size.X*.90f/Math.Max(1,neutral.Size.X));
+                    castBand.Size.X*.90f/Math.Max(1,neutral.Size.X));
                 float y=firstInkY-neutral.Position.Y*zoom+shake.Y;
                 var origin=new Vector2(centerX+shake.X,y);
                 return (new Rect2(origin+ink.Position*zoom,ink.Size*zoom),origin,zoom,shift);

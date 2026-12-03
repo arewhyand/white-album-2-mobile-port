@@ -122,7 +122,7 @@ public partial class Wa2MobileExtrasMenu
         _settingsChrome.AddChild(_settingsDetails);
         OptionsMenu.SizeOptionsGuide(guide,_details,new Vector2(width,guideHeight));
         var options=_engine.UiMgr.OptionsMenu;
-        var defaults=new Wa2Button {Name="MobileRestoreDefaults",AccessibilityName="Restore Mobile defaults",
+        var defaults=new Wa2Button {Name="MobileRestoreDefaults",AccessibilityName="Restore default settings",
             IgnoreTextureSize=true,StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered,ZIndex=6,
             ActionMode=BaseButton.ActionModeEnum.Release,ClickStream=options.DefaultBtn.ClickStream};
         defaults.SetMeta("action","restore_mobile_defaults");
@@ -345,14 +345,20 @@ public partial class Wa2MobileSettingsButtonArt : Control
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D,ImageTexture> CleanButtons=new();
     private Texture2D _baseButton,_activeButton;
     public Wa2MenuSmallCaps Caption {get;private set;}
-    internal static Wa2MobileSettingsButtonArt AddCaption(Wa2Button button,string text,int fontSize=16,float plateHeight=30)
+    internal static Wa2MobileSettingsButtonArt AddCaption(Wa2Button button,string text,int fontSize=16,float plateHeight=30,bool tab=false,int iconGutter=0)
     {
-        var art=new Wa2MobileSettingsButtonArt {Button=button,MouseFilter=MouseFilterEnum.Ignore,PlateHeight=plateHeight,
-            Base=Wa2Resource.GetTgaImage("sys_03100.tga"),Active=Wa2Resource.GetTgaImage("sys_03201.tga")};
+        var art=new Wa2MobileSettingsButtonArt {Button=button,MouseFilter=MouseFilterEnum.Ignore,PlateHeight=plateHeight,Tab=tab,
+            Base=Wa2Resource.GetTgaImage(tab?"sys_03011.tga":"sys_03100.tga"),Active=tab?null:Wa2Resource.GetTgaImage("sys_03201.tga")};
         button.AddChild(art);
-        var caption=new Wa2MenuSmallCaps {Text=text,FontSize=fontSize,Centered=true};
+        var caption=new Wa2MenuSmallCaps {Text=text,FontSize=fontSize,Centered=true,ClipContents=iconGutter>0};
         art.Caption=caption;art.AddChild(caption);
-        void Align(){caption.Position=new Vector2(7,0);caption.Size=new Vector2(Math.Max(1,button.Size.X-14),button.Size.Y);}
+        void Align(){
+            bool compactIcon=iconGutter>0 && button.Size.X<80;
+            float left=(compactIcon?5:7)+iconGutter;
+            float right=compactIcon?3:7;
+            caption.Position=new Vector2(left,0);
+            caption.Size=new Vector2(Math.Max(1,button.Size.X-left-right),button.Size.Y);
+        }
         button.Resized+=Align;Align();
         button.ButtonDown+=()=>caption.Tint=new Color(1,.957f,.361f);
         button.ButtonUp+=()=>caption.Tint=Colors.White;
