@@ -126,7 +126,7 @@ static class SaveStorageChecks
             using (var oversized = File.Create(target)) oversized.SetLength(ReaderSaveStore.MaxBytes + 1L);
             Check(!ReaderSaveStore.IsValid(target, Wa2SaveFormat.Validate));
 
-            string source=Path.Combine(directory,"transfer-source.sav"), export=Path.Combine(directory,"slot.wa2save");
+            string source=Path.Combine(directory,"transfer-source.sav"), export=Path.Combine(directory,"slot.sav");
             string empty=Path.Combine(directory,"transfer-destination.sav");
             File.WriteAllBytes(source,first);
             byte[] Resource(string name)=>name.EndsWith(".bnr")?new byte[96]:new byte[]{1,2,3};
@@ -134,6 +134,9 @@ static class SaveStorageChecks
             Check(File.ReadAllBytes(source).SequenceEqual(first));
             var draft=Wa2SaveTransfer.Review(export,"en",Resource);
             Check(draft.Payload.SequenceEqual(first) && draft.SavedAt==new DateTime(2026,11,27,10,30,1));
+            string legacyExport=Path.Combine(directory,"slot.wa2save");
+            File.Copy(export,legacyExport);
+            Check(Wa2SaveTransfer.Review(legacyExport,"en",Resource).Payload.SequenceEqual(first));
             Reject(()=>Wa2SaveTransfer.Review(export,"special/en",Resource));
             Reject(()=>Wa2SaveTransfer.Review(export,"en",name=>name.EndsWith(".bnr")?new byte[96]:new byte[]{9}));
             Reject(()=>Wa2SaveTransfer.Review(export,"en",name=>new byte[1]));

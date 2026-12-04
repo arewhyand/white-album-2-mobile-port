@@ -328,7 +328,7 @@ def main():
     parser.add_argument('--resources', type=Path, required=True)
     parser.add_argument('--quick-slot', type=int, help='Optional empty slot 0..99 for save_Q.sav')
     parser.add_argument('--portable', choices=('en', 'ja', 'zh-Hans'), metavar='LANGUAGE',
-                        help='Write .wa2save transfers for the selected mobile language')
+                        help='Write portable .sav transfers for the selected mobile language')
     parser.add_argument('--patch', type=Path, help='Exact mobile English en.pak, if different from the one in --resources')
     args = parser.parse_args()
     if args.output.exists() or args.output.resolve() == args.source.resolve():
@@ -376,7 +376,6 @@ def main():
                 if scripts.read(script + '.bnr') != mobile_scripts.read(script + '.bnr'):
                     raise ValueError('Windows and mobile script revisions differ. Use the matching game and mobile translation.')
                 output = portable_save(output, script, args.portable, mobile_scripts)
-                name = Path(name).with_suffix('.wa2save').name
         except (ValueError, UnicodeError, KeyError, struct.error) as error:
             raise ValueError(f'{path.name}: {error}') from error
         outputs.append((name, output))

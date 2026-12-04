@@ -30,7 +30,7 @@ public partial class Wa2PhoneUi
         _replaceSave=null;
         string details="Copy one numbered save using Files. Each file includes its scene image and passage. Gallery unlocks stay on this device.";
         ShowTransferPage(new GArray {
-            TransferRow("Import a save","save_transfer:pick","Browse","Choose a compatible Windows .sav or a .wa2save transfer."),
+            TransferRow("Import a save","save_transfer:pick","Browse","Choose a compatible Windows save or a save exported by the app."),
             TransferRow("Export a save","save_transfer:exports","Choose","Select an existing numbered slot.")
         },status.Length==0?details:status);
     }
@@ -51,7 +51,7 @@ public partial class Wa2PhoneUi
         string id=Guid.NewGuid().ToString("N");
         string folder=Path.Combine(OS.GetCacheDir(),"wa2-transfer-"+id);
         Directory.CreateDirectory(folder);
-        string file=Path.Combine(folder,exportSlot is int n?$"White Album 2 Slot {n+1:00}.wa2save":"import.wa2save");
+        string file=Path.Combine(folder,exportSlot is int n?$"White Album 2 Slot {n+1:00}.sav":"import.sav");
         _pendingSaveTransfer=new TransferRequest(id,file,exportSlot==null,_modal);
         try
         {

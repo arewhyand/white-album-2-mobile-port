@@ -1,6 +1,6 @@
 # Import Windows saves on Android and iOS
 
-Starting with **0.4.1 Build 62**, you can select an original Windows `.sav` in the app. The app converts the save as part of import and leaves the file you picked in place. [Download 0.4.1](https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.1-build.62)
+Select a compatible original Windows `.sav` in the app. The app converts the save as part of import and leaves the file you picked in place. [Download 0.4.2 Build 62](https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.2-build.62)
 
 ## Import an original save
 
@@ -15,9 +15,13 @@ Starting with **0.4.1 Build 62**, you can select an original Windows `.sav` in t
 - The matching scene, reading position, choices, route variables, and thumbnail carry over. System-wide unlocks, settings, backlog, and transient effects stay with the original installation. Keep files such as `sys.sav` and `SYSTEM.ini` with the Windows game. Special Contents uses a separate save profile and is outside this Windows import workflow.
 - If the saved passage or scene fails validation, check the game edition, revision, and translation in Game Setup. If an existing slot is selected, the app asks for confirmation before replacing it.
 
+## Export and reimport a mobile save
+
+Choose **Export a save** in **Save transfers** and select a numbered slot. To restore the `.sav` on Android or iOS, choose **Import a save** from the same menu. Use the matching game edition and exact translation. Mobile exports are intended for the mobile app. Earlier `.wa2save` backups can still be imported as they are.
+
 ## Optional PC converter
 
-The Windows tool can convert a folder of supported saves into individual portable `.wa2save` files. From the extracted source folder, run the command below with Python 3 and paths for your installation. The output folder must be new. [Download the source ZIP](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.1-build.62/WA2-Mobile-0.4.1-build62-source.zip)
+The Windows tool can convert a folder of supported saves into portable `.sav` files. From the extracted source folder, run the command below with Python 3 and paths for your installation. The output folder must be new. [Download the source ZIP](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.2-build.62/WA2-Mobile-0.4.2-build62-source.zip)
 
 ```powershell
 python .\tools\convert_pc_saves.py --source "D:\WA2-PC-saves" --resources "D:\Games\WHITE ALBUM2" --output "D:\WA2-transfers" --portable en
@@ -25,4 +29,4 @@ python .\tools\convert_pc_saves.py --source "D:\WA2-PC-saves" --resources "D:\Ga
 
 Use `--portable ja` for Japanese. For English, the tool uses the installation’s `en.pak` unless you pass the exact mobile translation archive with `--patch`. The Windows and mobile script bytecode must match. Add `--quick-slot 99` if you want to include `save_Q.sav` and index 99 is free. Keep the conversion manifest private because it records route data.
 
-Import the resulting `.wa2save` files using the same picker. Open the exact translation used to create them, since portable transfers check both code and text. [Translation profiles](docs/TRANSLATION_PROFILES.txt)
+Import the resulting `.sav` files using the same picker. Open the exact translation used to create them, since portable transfers check both code and text. [Translation profiles](docs/TRANSLATION_PROFILES.txt)

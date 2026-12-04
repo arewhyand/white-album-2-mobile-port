@@ -29,7 +29,7 @@ internal static class Wa2PcSaveImport
         static InvalidDataException Invalid(string reason) => new(reason);
 
         if (input.Length != Size || Read(0) != 2 || !Slice(0x134d4, 4).SequenceEqual("1.00"u8) || Read(0x134d8) != 4)
-            throw Invalid("This Windows save format is unsupported. Choose a compatible PC v2 save or a .wa2save transfer.");
+            throw Invalid("This Windows save format is unsupported. Choose a compatible PC v2 save or a save exported by the app.");
         if (Slice(Frame + FrameSize, 4 * FrameSize).ContainsAnyExcept((byte)0))
             throw Invalid("This Windows save has nested script frames. Save at a regular dialogue line on PC and try again.");
 

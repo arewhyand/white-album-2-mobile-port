@@ -16,7 +16,7 @@ In Game Setup, choose Main game or Special Contents, then choose **Import game f
 
 Android Files grants access to the selected folder or document. The importer copies the data into app-private storage so the archive reader can seek reliably, including when the source provider supplies a stream. After import, the app can read the files offline. Allow enough free space for the new private copy in addition to the source and any current installation. An interrupted import stays separate from the playable installation. Retrying clears the staged copy.
 
-Use **Options → Mobile → System → Save transfers** to exchange numbered slots as `.wa2save` files. The player checks the edition, profile and script fingerprint before offering a destination slot. Android stores saves and preferences separately from imported game files. Export saves before uninstalling the app.
+Use **Options → Mobile → System → Save transfers** to exchange numbered slots as `.sav` files. The player checks the edition, profile and script fingerprint of each transfer before offering a destination slot. Android stores saves and preferences separately from imported game files. Export saves before uninstalling the app.
 
 ## Build on Windows
 

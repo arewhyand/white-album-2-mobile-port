@@ -42,7 +42,7 @@ internal static class Wa2SaveTransfer
         if(!reader.ReadBytes(Magic.Length).AsSpan().SequenceEqual(Magic))
         {
             if(stream.Length!=Wa2PcSaveImport.Size)
-                throw new InvalidDataException("Choose a compatible Windows .sav or a .wa2save transfer file.");
+                throw new InvalidDataException("Choose a compatible Windows save or a save exported by the app.");
             if(hasPcResource==null)
                 throw new InvalidDataException("Open the main game to import a Windows save.");
             stream.Position=0;
