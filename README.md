@@ -66,7 +66,7 @@ Open imported Todokanai PDFs and supported local text from **Digital Novel** in 
 ## Import Windows saves
 
 1. **On Windows**, run the included converter on a backup of your PC saves. It creates numbered mobile `.sav` files.
-2. **On iPhone or iPad**, copy the converted files to **Files → WHITE ALBUM 2 → saves → en** or **ja** for the matching main-game profile. Use an empty slot and verify it in **Load**.
+2. **On iOS**, copy the converted files to **Files → WHITE ALBUM 2 → saves → en** or **ja** for the matching main-game profile. Use an empty slot and verify it in **Load**.
 3. **On Android**, import a matching `.wa2save` through **Options → Mobile → System → Save transfers → Import a save**. For a Windows save, export the converted slot from iOS first to create that portable file.
 
 [Full tutorial with the converter command, file locations, and compatibility details](PC_SAVE_IMPORT.md).
