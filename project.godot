@@ -27,6 +27,8 @@ run/disable_stdout.release=true
 ; Apple port: the default Ambient session is silenced by the iPhone's
 ; silent switch/Action button. A visual novel's voice and music should play.
 general/ios/session_category=3
+; Let the native phone preference take effect before interrupting another app on cold launch.
+general/ios/mix_with_others=true
 
 [display]
 

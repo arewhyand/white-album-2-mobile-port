@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // UIKit presentation only. All story commands run on the Godot thread.
 #import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
 #import <PDFKit/PDFKit.h>
 #import <CoreHaptics/CoreHaptics.h>
 #import <UIKit/UIGestureRecognizerSubclass.h>
@@ -23,6 +24,17 @@ static NSString *WA2BuildLabel(void) {
     NSString *version = [bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     NSString *build = [bundle objectForInfoDictionaryKey:@"CFBundleVersion"];
     return version.length && build.length ? [NSString stringWithFormat:@"Version %@ · Build %@", version, build] : @"";
+}
+static BOOL WA2ApplyAudioMix(BOOL mix) {
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    AVAudioSessionCategoryOptions options = session.categoryOptions;
+    if (mix) options |= AVAudioSessionCategoryOptionMixWithOthers;
+    else options &= ~AVAudioSessionCategoryOptionMixWithOthers;
+    if ([session.category isEqual:AVAudioSessionCategoryPlayback] && session.categoryOptions == options) return YES;
+    NSError *error = nil;
+    if ([session setCategory:AVAudioSessionCategoryPlayback withOptions:options error:&error]) return YES;
+    NSLog(@"WA2 audio session: %@", error.localizedDescription);
+    return NO;
 }
 static BOOL WA2LowPowerActive(void) {
     NSInteger mode = [NSUserDefaults.standardUserDefaults integerForKey:@"WA2LowPower"];
@@ -376,7 +388,8 @@ static NSDictionary *WA2PhonePreferences(void) {
         @"native_animations":@([prefs objectForKey:@"WA2AnimationStrength"]?MIN(2,[prefs integerForKey:@"WA2AnimationStrength"]):2),
         @"native_tap_feedback":@([prefs objectForKey:@"WA2TapFeedback"]?[prefs integerForKey:@"WA2TapFeedback"]:1),
         @"native_backdrop":@([prefs boolForKey:@"WA2WinterBackdrop"]?2:[prefs boolForKey:@"WA2SoftBackdrop"]?1:0),
-        @"native_low_power":@([prefs integerForKey:@"WA2LowPower"])};
+        @"native_low_power":@([prefs integerForKey:@"WA2LowPower"]),
+        @"native_mix_audio":@([prefs boolForKey:@"WA2MixOtherAudio"]?1:0)};
 }
 
 @implementation WA2PhoneView
@@ -558,7 +571,7 @@ static NSDictionary *WA2PhonePreferences(void) {
     flake.birthRate = 10; flake.lifetime = 30; flake.velocity = 38; flake.velocityRange = 10;
     flake.emissionLongitude = M_PI_2; flake.emissionRange = 0.25; flake.scale = 0.45; flake.scaleRange = 0.35;
     flake.alphaSpeed = -0.014; self.homeSnow.emitterCells = @[flake];
-    self.homeSnow.hidden = WA2LowPowerActive();
+    self.homeSnow.hidden = YES;
     self.homeSnow.birthRate = 0;
     [self.home.layer addSublayer:self.homeSnow];
     self.homeStack = [[UIStackView alloc] init];
@@ -582,15 +595,21 @@ static NSDictionary *WA2PhonePreferences(void) {
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(powerStateChanged:)
         name:NSProcessInfoPowerStateDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(powerStateChanged:)
+        name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(powerStateChanged:)
         name:UIApplicationDidBecomeActiveNotification object:nil];
     [UIDevice.currentDevice beginGeneratingDeviceOrientationNotifications];
     return self;
 }
 - (void)fontsChanged:(NSNotification *)notification { [self refreshFonts]; }
+- (void)refreshHomeSnow {
+    BOOL show = !self.home.hidden && !self.menu && WA2MotionEnabled();
+    self.homeSnow.hidden = !show;
+    self.homeSnow.birthRate = show ? 1 : 0;
+}
 - (void)refreshPowerPresentation {
     BOOL lowPower = WA2LowPowerActive();
-    self.homeSnow.hidden = lowPower;
-    self.homeSnow.birthRate = !self.home.hidden && !self.menu && WA2MotionEnabled() ? 1 : 0;
+    [self refreshHomeSnow];
     if (lowPower) {
         [self.homeStack.layer removeAllAnimations];
         for (UIView *view in self.window.subviews.copy)
@@ -600,7 +619,11 @@ static NSDictionary *WA2PhonePreferences(void) {
     [self layoutIfNeeded];
 }
 - (void)powerStateChanged:(NSNotification *)notification {
-    dispatch_async(dispatch_get_main_queue(), ^{ [self refreshPowerPresentation]; });
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if ([notification.name isEqual:UIApplicationDidBecomeActiveNotification])
+            WA2ApplyAudioMix([NSUserDefaults.standardUserDefaults boolForKey:@"WA2MixOtherAudio"]);
+        [self refreshPowerPresentation];
+    });
 }
 - (void)memoryWarning:(NSNotification *)notification {
     // Visible views retain their images. Discard only reusable decoded copies;
@@ -622,6 +645,11 @@ static NSDictionary *WA2PhonePreferences(void) {
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
     if (![self.state[@"mode"] isEqual:@"story"] || self.menu || !self.choiceScroll.hidden || [self.state[@"sharedChoices"] boolValue]) return NO;
+    // The shared reader receives eligible taps through pointInside, including
+    // empty scene space when enabled. UIKit must not advance a second time.
+    if ([self.state[@"sharedReader"] boolValue]) return NO;
+    if (!self.reader.hidden && !CGRectContainsPoint(self.reader.bounds,[touch locationInView:self.reader]) &&
+        (gesture == self.holdSkip || ![self.state[@"tapAnywhere"] boolValue])) return NO;
     for (UIView *view = touch.view; view && view != self; view = view.superview)
         if ([view isKindOfClass:UIControl.class]) return NO;
     return YES;
@@ -968,8 +996,8 @@ static NSDictionary *WA2PhonePreferences(void) {
     BOOL homeMode = [mode isEqual:@"launcher"] || [mode isEqual:@"title"];
     self.hidden = [mode isEqual:@"legacy"];
     self.homeBackground.image = WA2ThemeImage(@"t0000");
-    self.homeSnow.birthRate = homeMode && !self.menu && WA2MotionEnabled() ? 1 : 0;
     self.home.hidden = !homeMode;
+    [self refreshHomeSnow];
     self.homeStack.hidden = self.menu != nil; self.homeBrand.hidden = self.menu != nil;
     if (!self.homeCredit) {
         self.homeCredit=[[UIImageView alloc] init]; self.homeCredit.contentMode=UIViewContentModeScaleAspectFit;
@@ -1016,7 +1044,13 @@ static NSDictionary *WA2PhonePreferences(void) {
             NSArray *labels = @[@"New game", @"Continue", @"Options", @"Specials"];
             NSArray *commands = @[@"chapters", @"continue", @"settings", @"specials"];
             for (NSInteger n = 0; n < labels.count; n++) {
-                if (n == 3 && !specialsUnlocked) continue;
+                if (n == 3 && !specialsUnlocked) {
+                    UIView *space = [[UIView alloc] init];
+                    space.userInteractionEnabled = NO;
+                    [space.heightAnchor constraintEqualToConstant:44].active = YES;
+                    [self.homeStack addArrangedSubview:space];
+                    continue;
+                }
                 UIButton *button = WA2Button(labels[n], nil, commands[n]);
                 UIButtonConfiguration *style = button.configuration;
                 style.title = nil;
@@ -1050,7 +1084,7 @@ static NSDictionary *WA2PhonePreferences(void) {
 }
 - (BOOL)applyPhonePreference:(NSString *)action index:(NSInteger)index {
     NSDictionary *counts=@{@"native_orientation":@3,@"native_text_size":@3,@"native_text_layout":@2,
-        @"native_scene_layout":@2,@"native_animations":@3,@"native_tap_feedback":@3,@"native_backdrop":@3,@"native_low_power":@3};
+        @"native_scene_layout":@2,@"native_animations":@3,@"native_tap_feedback":@3,@"native_backdrop":@3,@"native_low_power":@3,@"native_mix_audio":@2};
     if(!counts[action] || index<0 || index>=[counts[action] integerValue])return NO;
     if(WA2LowPowerActive() && ([action isEqual:@"native_animations"] || [action isEqual:@"native_tap_feedback"]))return NO;
     NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
@@ -1061,9 +1095,14 @@ static NSDictionary *WA2PhonePreferences(void) {
     else if([action isEqual:@"native_text_layout"])[prefs setBool:index==1 forKey:@"WA2FullScreenText"];
     else if([action isEqual:@"native_scene_layout"])[prefs setBool:index==1 forKey:@"WA2PortraitReflow"];
     else if([action isEqual:@"native_low_power"]){[prefs setInteger:index forKey:@"WA2LowPower"];[self refreshPowerPresentation];}
+    else if([action isEqual:@"native_mix_audio"]){
+        if(!WA2ApplyAudioMix(index==1)) { WA2Enqueue(@"phone_audio_unavailable"); return NO; }
+        [prefs setBool:index==1 forKey:@"WA2MixOtherAudio"];
+    }
     else if([action isEqual:@"native_animations"]){
         [prefs setBool:index!=0 forKey:@"WA2MenuAnimations"];[prefs setInteger:index forKey:@"WA2AnimationStrength"];
-        if(!index){[self.homeStack.layer removeAllAnimations];self.homeSnow.birthRate=0;}
+        if(!index)[self.homeStack.layer removeAllAnimations];
+        [self refreshHomeSnow];
     } else if([action isEqual:@"native_tap_feedback"])[prefs setInteger:index forKey:@"WA2TapFeedback"];
     else if([action isEqual:@"native_backdrop"]){[prefs setBool:index==1 forKey:@"WA2SoftBackdrop"];[prefs setBool:index==2 forKey:@"WA2WinterBackdrop"];}
     [self setNeedsLayout];return YES;
@@ -1098,8 +1137,9 @@ static NSDictionary *WA2PhonePreferences(void) {
     if(platformAction){
         if([platformAction isEqual:@"native_restore_mobile_defaults"]){
             NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
+            if(!WA2ApplyAudioMix(NO)) { WA2Enqueue(@"phone_audio_reset_failed"); return; }
             for(NSString *key in @[@"WA2Orientation",@"WA2ReaderSize",@"WA2FullScreenText",@"WA2PortraitReflow",
-                @"WA2MenuAnimations",@"WA2AnimationStrength",@"WA2TapFeedback",@"WA2SoftBackdrop",@"WA2WinterBackdrop",@"WA2LowPower"])
+                @"WA2MenuAnimations",@"WA2AnimationStrength",@"WA2TapFeedback",@"WA2SoftBackdrop",@"WA2WinterBackdrop",@"WA2LowPower",@"WA2MixOtherAudio"])
                 [prefs removeObjectForKey:key];
             [self refreshFonts];[self requestOrientation];[self refreshPowerPresentation];
             WA2Enqueue(@"orientation:auto");
@@ -1157,7 +1197,7 @@ static NSDictionary *WA2PhonePreferences(void) {
     // Hide title controls before UIKit takes its presentation snapshot. Waiting
     // for the next layout pass exposed one frame of the old title under a menu.
     self.homeStack.hidden=YES; self.homeBrand.hidden=YES; self.homeCredit.hidden=YES; self.homeRule.hidden=YES;
-    [self.homeStack.layer removeAllAnimations]; self.homeSnow.birthRate=0;
+    [self.homeStack.layer removeAllAnimations]; [self refreshHomeSnow];
     [self setNeedsLayout]; [self layoutIfNeeded];
     [self.controller presentViewController:self.menu animated:NO completion:nil];
     [self setNeedsLayout];
@@ -1728,6 +1768,11 @@ static NSDictionary *WA2PhonePreferences(void) {
         [self options:@"Scene layout" choices:@[@"Original framing", @"Portrait composition (experimental)"] handler:^(NSInteger index) {
             [WA2Phone applyPhonePreference:@"native_scene_layout" index:index];
         }];
+    } else if ([action isEqual:@"native_mix_audio"]) {
+        [self options:@"Allow other audio" choices:@[@"Off",@"On"] handler:^(NSInteger index) {
+            if ([WA2Phone applyPhonePreference:action index:index])
+                WA2Enqueue([NSString stringWithFormat:@"phone_applied:%@:%ld",action,(long)index]);
+        }];
     } else if ([action isEqual:@"native_low_power"]) {
         [self options:@"Low Power Mode" choices:@[@"Follow System", @"On", @"Off"] handler:^(NSInteger index) {
             if ([WA2Phone applyPhonePreference:action index:index])
@@ -1800,6 +1845,7 @@ WA2_EXPORT void wa2_phone_start(void) {
         }
         UIViewController *controller = window.rootViewController;
         if (!window.windowScene || !controller || CGRectIsEmpty(controller.view.bounds)) return;
+        WA2ApplyAudioMix([NSUserDefaults.standardUserDefaults boolForKey:@"WA2MixOtherAudio"]);
         WA2Phone = [[WA2PhoneView alloc] initWithFrame:controller.view.bounds];
         WA2Phone.controller = controller;
         [controller.view addSubview:WA2Phone];

@@ -419,7 +419,7 @@ static double WA2PixelError(UIImage *a, UIImage *b) {
         [self check:CGRectGetMaxY(WA2Phone.homeStack.frame) <= self.window.bounds.size.height - WA2Phone.safeAreaInsets.bottom name:@"title controls fit inside the safe area"];
         [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"WA2MenuAnimations"];
         [WA2Phone updateState:WA2Phone.state];
-        [self check:WA2Phone.homeSnow.birthRate == 0 name:@"menu animation preference disables title snowfall"];
+        [self check:WA2Phone.homeSnow.hidden && WA2Phone.homeSnow.birthRate == 0 name:@"menu animation preference immediately hides existing and new title snow"];
         [WA2Phone showMenu:@{@"title":@"Settings",@"rows":@[]}];
         [WA2Phone showMenu:@{@"title":@"Save loaded",@"message":[@"Some older passages keep their saved wording. " stringByPaddingToLength:1300 withString:@"Your story position and route progress are preserved. " startingAtIndex:0],@"notice":@YES,@"warning":@"translation"}];
         [NSUserDefaults.standardUserDefaults setObject:@"landscape" forKey:@"WA2Orientation"]; [WA2Phone requestOrientation];

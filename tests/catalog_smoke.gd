@@ -34,6 +34,49 @@ func check_catalog() -> void:
     if DisplayServer.get_name() != "headless":
         RenderingServer.force_draw(false)
         root.get_texture().get_image().save_png("res://build/sc-catalog.png")
+    var voice: BaseButton = menu.find_child("Section3", true, false)
+    if not voice.disabled and voice.find_child("CatalogLettering", true, false) != null:
+        var held := InputEventScreenTouch.new()
+        held.position = voice.get_global_rect().get_center()
+        held.pressed = true
+        root.push_input(held, true)
+        await process_frame
+        var hint: TextureRect = menu.find_child("CommandHint", true, false)
+        var cell := hint.texture as AtlasTexture
+        if not hint.is_visible_in_tree() or cell == null or cell.region.position.y != 40:
+            push_error("Holding Voice Drama must display its original command hint.")
+            quit(1)
+            return
+        held.pressed = false
+        held.canceled = true
+        root.push_input(held, true)
+        for frame in 3: await process_frame
+        if hint.is_visible_in_tree() or not menu.get("AtTitle"):
+            push_error("Canceling a touch must clear the catalog hint and keep the title open.")
+            quit(1)
+            return
+    await click_button(menu.find_child("Section2", true, false))
+    await process_frame
+    var imported: BaseButton = menu.find_child("Document5400", true, false)
+    if imported != null and not imported.disabled:
+        await click_button(imported)
+        for frame in 6: await process_frame
+        var reader = menu.find_child("LocalNovel", true, false)
+        var article = reader.find_child("Article", true, false) as Label if reader != null else null
+        var back = reader.find_child("BackDocument", true, false) as BaseButton if reader != null else null
+        if article == null or article.text.is_empty() or back == null or not root.get_visible_rect().encloses(back.get_global_rect()):
+            push_error("Imported novel text and its return control must fit the reading viewport.")
+            quit(1)
+            return
+        await click_button(back)
+        await process_frame
+        if menu.find_child("Document5400", true, false) == null or not imported.is_visible_in_tree():
+            push_error("Closing an imported novel must return to the same novel list.")
+            quit(1)
+            return
+    if not menu.get("AtTitle"):
+        await click_button(menu.find_child("Back", true, false))
+        await process_frame
     await click_button(menu.find_child("Section1", true, false))
     await process_frame
     var first = menu.find_child("Story6001", true, false)

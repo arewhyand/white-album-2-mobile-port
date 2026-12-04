@@ -234,7 +234,7 @@ public partial class BasePage
 
         // Sample the supersampled text back to the original atlas density.
         // Both words then receive the same filtering from the live buttons.
-        using var lettering=RasterizeFooterCaption("REPLAY");
+        using var lettering=Wa2MenuTypography.RasterizeCapitals("REPLAY");
         int inkHeight=exitBounds.Size.Y,inkWidth=Math.Min(38,Mathf.RoundToInt(inkHeight*lettering.GetWidth()/(float)lettering.GetHeight()));
         lettering.Resize(inkWidth,inkHeight,Image.Interpolation.Lanczos);
         int left=exitBounds.End.X+ReturnCaptionExtension-inkWidth,top=exitBounds.End.Y-inkHeight;
@@ -248,31 +248,6 @@ public partial class BasePage
             output.SetPixel(x,y,new Color(ink.R,ink.G,ink.B,ink.A*coverage));
         }
         return ImageTexture.CreateFromImage(output);
-    }
-
-    private static Image RasterizeFooterCaption(string caption)
-    {
-        const int fontSize=48,spacing=4;
-        var font=GD.Load<Font>("res://assets/ui_fonts/NotoSansCJKsc-Regular.otf").GetRids()[0];
-        var text=TextServerManager.GetPrimaryInterface();
-        var size=new Vector2I(fontSize,0);
-        using var line=Image.CreateEmpty(caption.Length*fontSize*2,fontSize*2,false,Image.Format.Rgba8);
-        int x=0;
-        foreach(char letter in caption)
-        {
-            long glyph=text.FontGetGlyphIndex(font,fontSize,letter,0);
-            text.FontRenderGlyph(font,size,glyph);
-            int textureIndex=(int)text.FontGetGlyphTextureIdx(font,size,glyph);
-            using var texture=text.FontGetTextureImage(font,size,textureIndex);
-            var uv=text.FontGetGlyphUVRect(font,size,glyph);
-            using var glyphImage=texture.GetRegion(new Rect2I((Vector2I)uv.Position,(Vector2I)uv.Size));
-            glyphImage.Convert(Image.Format.Rgba8);
-            var bounds=glyphImage.GetUsedRect();
-            // All captions use flat uppercase glyphs that share a baseline.
-            line.BlitRect(glyphImage,bounds,new Vector2I(x,line.GetHeight()-bounds.Size.Y));
-            x+=bounds.Size.X+spacing;
-        }
-        return line.GetRegion(line.GetUsedRect());
     }
 
     protected bool UsesCompactRestoreFooter =>
@@ -473,6 +448,7 @@ public partial class BasePage
         button.ActionMode=BaseButton.ActionModeEnum.Release;
         if(button.TextureNormal!=artwork)button.TextureNormal=artwork;
         if(button.TextureHover!=artwork)button.TextureHover=artwork;
+        if(button.TextureDisabled!=artwork)button.TextureDisabled=artwork;
         button.TextureFocused=null;
         if(original is AtlasTexture source && artwork is AtlasTexture fitted && source.Atlas.GetHeight()>=72 &&
             (button.TexturePressed is not AtlasTexture press || press.Region.Position!=fitted.Region.Position+new Vector2(0,48) ||

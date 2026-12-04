@@ -53,26 +53,33 @@ public partial class Wa2AdvMain : Control
 		    Wa2GameData.Current?.OriginalTextHasNoWait(origin) == true;
 	}
 
-	private bool ContinuesSupplementalNarration(out string continuation)
+	private bool ContinuesSupplementalMessage(out string continuation)
 	{
-		continuation=null;
-		if (!UseContinuousReading || _engine.DemoMode ||
+		continuation = null;
+		if (!UseContinuousReading || _engine.DemoMode || !_engine.UsesVerifiedEnglishScript || _engine.CurMessageIdx <= 0 ||
 		    _engine.DialogueOrigins.Count != 1 || _engine.Script is not {} script ||
-		    string.IsNullOrEmpty(TextLabel.Text) || !string.IsNullOrEmpty(NameLabel.Text) ||
-		    _engine.VoiceInfos.Count != 0 || !script.TryPeekSupplementalMessage(out int nextSlot)) return false;
+		    string.IsNullOrEmpty(TextLabel.Text) || !script.TryPeekSupplementalMessage(out int nextSlot)) return false;
 		var origin = _engine.DialogueOrigins[0];
 		if (origin.Script != script.ScriptName || origin.Slot <= 0 || origin.Slot >= script.Texts.Count ||
 		    script.Texts[origin.Slot] != TextLabel.Text || Wa2GameData.Current is not {} data ||
 		    !data.OriginalTextHasNoWait(origin, out int originalSlots) || nextSlot < originalSlots) return false;
 
-		var before = TextLabel.Text.AsSpan().TrimEnd();
-		var after = script.Texts[nextSlot].AsSpan().TrimStart();
-		// An unfinished clause followed by lowercase prose is evidence a
-		// translation merely needed more room in a single original message.
-		// Punctuation and scripts without a case signal keep their tap.
-		if(before.IsEmpty || after.IsEmpty || !char.IsLetterOrDigit(before[^1]) || !char.IsLower(after[0]))return false;
-		continuation=script.Texts[nextSlot];
+		// Tilde is the banks' encoding for a comma. Trim horizontal padding
+		// only. A newline, trailing formatting command or closed quotation is
+		// not evidence of a split sentence. The adjacent VM call inherits the
+		// same speaker and voice, so this also works inside spoken dialogue.
+		if (!IsSplitReadingSentence(TextLabel.Text, script.Texts[nextSlot])) return false;
+		continuation = script.Texts[nextSlot];
 		return true;
+	}
+
+	internal static bool IsSplitReadingSentence(string current, string next)
+	{
+		var before = current.AsSpan().TrimEnd(" ^\t".AsSpan());
+		var after = next.AsSpan().TrimStart(" ^\t".AsSpan());
+		if (before.IsEmpty || after.IsEmpty || !char.IsAsciiLetterLower(after[0])) return false;
+		if (before.Length >= 2 && before[^2] == '\\') return false;
+		return char.IsAsciiLetterOrDigit(before[^1]) || before[^1] is ',' or '~';
 	}
 	// [Export]
 	// public Control DebugUi;
@@ -336,7 +343,7 @@ public partial class Wa2AdvMain : Control
 						TextProgress = 0;
 						// Leave the next opcode to the normal script tick.
 						// Its text, save address and read tracking stay intact.
-						bool joinsNext=ContinuesSupplementalNarration(out string continuation) &&
+						bool joinsNext=ContinuesSupplementalMessage(out string continuation) &&
 						    FitsReadingPage?.Invoke(TextLabel.Segment-1,continuation)==true;
 						if(joinsNext && _engine.Backlogs.Count>0)_engine.Backlogs[^1].JoinsNextInBook=true;
 						State = joinsNext ? AdvState.END : AdvState.WAIT_CLICK;

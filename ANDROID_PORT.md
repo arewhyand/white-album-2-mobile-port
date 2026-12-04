@@ -110,15 +110,3 @@ python tools/mobile_release.py publish --revision $revision --ios build/mobile/i
 ```
 
 After publication, run `python tools/release_links.py sync` and `python tools/release_links.py check`. Review and commit the README download changes to `main`.
-
-## Local development dashboard
-
-From PowerShell, run `./tools/start_android_dashboard.ps1` to start the dashboard, or add `-Restart` to restart it. The browser URL is [http://127.0.0.1:8768/](http://127.0.0.1:8768/). The server binds to loopback and makes no build or deployment calls.
-
-To preserve the previous checklist and track an update separately, use `-Workspace <local-output-directory> -Checklist tools/android_update_tasks.txt -Port 8769`. Pass the same directory as `--workspace` when recording activity through the Python command.
-
-Active progress is stored in `Android QA/status.json` alongside the checkout. It survives browser and server restarts. `tools/android_dashboard_tasks.txt` supplies the initial checklist for a new status file. The dashboard polls recognized local logs and artifacts when started with `-Logs`. It retains that log directory for later restarts.
-
-Use `python tools/android_dashboard.py activity --help` and `python tools/android_dashboard.py task --help` for activity and evidence updates. Use the `scope` command when a new acceptance requirement changes the denominator. Record the reason so any decrease appears in the event history. Physical-device checks do not affect local completion.
-
-Use `python tools/android_dashboard.py delegate --help` to record an independent review. Delegated work receives checklist credit after its implementation or acceptance evidence is evaluated.

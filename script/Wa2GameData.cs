@@ -84,25 +84,20 @@ public sealed class Wa2GameData
             string encoding = profile.GetValue("language", "text_encoding", "shift_jis").AsString();
             TextEncoding = encoding == "ck-gal" ? new Wa2Encoding() : Encoding.GetEncoding(encoding);
         }
-        else if (Language == "en" && System.IO.File.Exists(Resolve("en.pak")))
+        else if (Language == "en" && Wa2TranslationProfiles.Selected(Directory) is { } translation)
         {
-            // Todokanai bundles its translated scripts, artwork and fonts in
-            // en.pak. Mounting fnt.pak afterwards would replace the English font.
-            ScriptArchive = FontArchive = "en.pak";
-            var profile = Wa2TranslationProfiles.Selected(Directory);
-            if (profile != null)
-            {
-                if (IsSpecialContents ? Wa2TranslationProfiles.Identify(profile.Hash).Length>0 :
-                    profile.Hash is Wa2TranslationProfiles.SpecialMaoHash or Wa2TranslationProfiles.SpecialTodokanaiHash)
-                    throw new InvalidDataException("This English archive belongs to the other edition of WHITE ALBUM 2.");
-                if (profile.Id != "installed" && Wa2TranslationProfiles.List(Directory).Find(p => p.Id == "installed")?.Verified != true)
-                    throw new InvalidDataException("The selected translation is not verified with this installation. Select the installed patch in Translations.");
-                ScriptArchive = FontArchive = profile.Archive;
-                TranslationLabel = profile.Label;
-                TranslationId = profile.Id;
-                UsesExternalNovels = IsSpecialContents && profile.Hash==Wa2TranslationProfiles.SpecialTodokanaiHash;
-                if (profile.Id != "installed") EnglishSubtitlePath = "translations/" + profile.Id + "/subtitles";
-            }
+            if (IsSpecialContents ? Wa2TranslationProfiles.Identify(translation.Hash).Length>0 :
+                translation.Hash is Wa2TranslationProfiles.SpecialMaoHash or Wa2TranslationProfiles.SpecialTodokanaiHash)
+                throw new InvalidDataException("This English archive belongs to the other edition of WHITE ALBUM 2.");
+            if (translation.Id != "installed" &&
+                !Wa2TranslationProfiles.CanSelectAlternate(Directory, Wa2TranslationProfiles.List(Directory).Find(p => p.Id == "installed")))
+                throw new InvalidDataException("The selected translation is not verified with this installation. Select the installed patch in Translations.");
+            // The English archive supplies both the translated scripts and their fonts.
+            ScriptArchive = FontArchive = translation.Archive;
+            TranslationLabel = translation.Label;
+            TranslationId = translation.Id;
+            UsesExternalNovels = IsSpecialContents && translation.Hash == Wa2TranslationProfiles.SpecialTodokanaiHash;
+            if (translation.Id != "installed") EnglishSubtitlePath = "translations/" + translation.Id + "/subtitles";
         }
         else if (Language is "en" or "zh-Hant")
             throw new InvalidDataException($"Provide your translation and languages/{Language}.cfg before selecting {Language}.");

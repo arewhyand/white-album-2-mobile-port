@@ -16,6 +16,31 @@ public static class Wa2MenuTypography
     public static readonly SystemFont Context=new() {FontNames=TabFamilies,FontWeight=700};
     public static readonly SystemFont Tab=new() {FontNames=TabFamilies,FontWeight=700,FontItalic=true};
 
+    internal static Image RasterizeCapitals(string caption)
+    {
+        const int fontSize=48,spacing=4;
+        var font=GD.Load<Font>("res://assets/ui_fonts/NotoSansCJKsc-Regular.otf").GetRids()[0];
+        var text=TextServerManager.GetPrimaryInterface();
+        var size=new Vector2I(fontSize,0);
+        using var line=Image.CreateEmpty(caption.Length*fontSize*2,fontSize*2,false,Image.Format.Rgba8);
+        int x=0;
+        foreach(char letter in caption)
+        {
+            long glyph=text.FontGetGlyphIndex(font,fontSize,letter,0);
+            text.FontRenderGlyph(font,size,glyph);
+            int textureIndex=(int)text.FontGetGlyphTextureIdx(font,size,glyph);
+            using var texture=text.FontGetTextureImage(font,size,textureIndex);
+            var uv=text.FontGetGlyphUVRect(font,size,glyph);
+            using var glyphImage=texture.GetRegion(new Rect2I((Vector2I)uv.Position,(Vector2I)uv.Size));
+            glyphImage.Convert(Image.Format.Rgba8);
+            var bounds=glyphImage.GetUsedRect();
+            // All captions use flat uppercase glyphs that share a baseline.
+            line.BlitRect(glyphImage,bounds,new Vector2I(x,line.GetHeight()-bounds.Size.Y));
+            x+=bounds.Size.X+spacing;
+        }
+        return line.GetRegion(line.GetUsedRect());
+    }
+
     public static void StyleTextField(LineEdit field,int fontSize)
     {
         field.AddThemeFontOverride("font",Body);

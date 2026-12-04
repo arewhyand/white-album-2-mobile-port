@@ -140,7 +140,8 @@ public partial class Wa2EngineMain : Control
 	public List<VoiceInfo> VoiceInfos = new();
 	public bool HasReadMessage = false;
     public Wa2ReadProgress TranslationReadProgress;
-    internal bool UsesVerifiedMaoScript { get; private set; }
+    internal bool UsesVerifiedMaoScript => _verifiedTranslationHash == Wa2TranslationProfiles.MaoHash;
+    internal bool UsesVerifiedEnglishScript => _verifiedTranslationHash is Wa2TranslationProfiles.MaoHash or Wa2TranslationProfiles.TodokanaiHash;
     public Wa2SupplementalReadProgress SupplementalReadProgress, TranslationSupplementalReadProgress;
     private bool TrySupplementalReadAddress(out int slot)
     {
@@ -679,7 +680,7 @@ public partial class Wa2EngineMain : Control
             {
                 _chapterProgressOpened = true;
                 string storage = Wa2UiInspection.Enabled ? Wa2UiInspection.Saves("chapter-progress") : "user://saves/chapter-progress/";
-                _chapterProgress = Wa2ChapterProgress.TryOpen(Wa2GameData.Current, _chapterProgressTranslation,
+                _chapterProgress = Wa2ChapterProgress.TryOpen(Wa2GameData.Current, _verifiedTranslationHash,
                     ProjectSettings.GlobalizePath(storage));
                 _chapterProgress?.MergeReadHistory(SysSav, SupplementalReadProgress);
                 if (_chapterProgress != null && !Wa2UiInspection.Enabled)
@@ -692,7 +693,7 @@ public partial class Wa2EngineMain : Control
         }
     }
     private Wa2ChapterProgress _chapterProgress;
-    private string _chapterProgressTranslation;
+    private string _verifiedTranslationHash;
     internal void FlushChapterProgress() => _chapterProgress?.Flush();
 
 	public void InitGame()
@@ -704,8 +705,7 @@ public partial class Wa2EngineMain : Control
         string readIdentity = Wa2TextOrigin.ActiveHash();
         _chapterProgressOpened = false;
         _chapterProgress = null;
-        _chapterProgressTranslation = readIdentity;
-        UsesVerifiedMaoScript = readIdentity == Wa2TranslationProfiles.MaoHash;
+        _verifiedTranslationHash = readIdentity;
         if (readIdentity.Length == 0) readIdentity = "original";
         TranslationReadProgress = new Wa2ReadProgress(ProjectSettings.GlobalizePath(SavPath + "read-status/" + readIdentity + ".sav"));
         SupplementalReadProgress = new Wa2SupplementalReadProgress(ProjectSettings.GlobalizePath(SavPath + "read-status/supplemental-shared.sav"));

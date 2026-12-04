@@ -26,7 +26,7 @@ def main():
     architecture = "arm64" if platform.machine() == "arm64" else "x86_64"
     subprocess.run(["xcrun", "clang++", "-fobjc-arc", "-std=c++17", "-target",
                     architecture + "-apple-ios18.0-simulator", "-isysroot", sdk,
-                    "-framework", "UIKit", "-framework", "Foundation",
+                    "-framework", "UIKit", "-framework", "Foundation", "-framework", "AVFoundation",
                     "-framework", "CoreGraphics", "-framework", "QuartzCore", "-framework", "PDFKit", "-framework", "CoreHaptics",
                     str(ROOT / "native/tests/PhoneUiPreview.mm"), "-o", str(APP / "PhonePreview")], check=True)
     orientations = ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"]

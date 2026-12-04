@@ -570,8 +570,10 @@ public partial class Wa2Label : Node2D
 						// The PC script can pad a continuation or a message
 						// with spaces. Consume their reveal steps, but only
 						// draw one separator between words on the full page.
+						// A joined entry starts at a nonzero indent that already includes
+						// the separator supplied by TryGetReadingContinuation.
 						if (ReflowPageProse && char.IsWhiteSpace(renderChar) &&
-						    (drawX==0 || _renderDatas.Count>0 && char.IsWhiteSpace(_renderDatas[^1].Chr)))
+						    (drawX==0 || _renderDatas.Count==0 || char.IsWhiteSpace(_renderDatas[^1].Chr)))
 						{
 							if(curSegment>=Segment)curprogress+=Speed/10;
 							joinedLine=false;

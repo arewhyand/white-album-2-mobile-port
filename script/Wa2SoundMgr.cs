@@ -166,8 +166,24 @@ public partial class Wa2SoundMgr : Node
 		{
 			return;
 		}
-		BgmId = id;
 		Wa2EngineMain.Engine.WirtSysFlag(100 + id, 1);
+		StartBgmStream(id, loopFlag, volume);
+	}
+
+	internal void SetSpecialMenuMusic(bool audible)
+	{
+		// The companion title and its category lists share the intro and loop
+		// of track 031. Keep the menu cue separate from story unlock flags.
+		const int titleTrack = 31;
+		if (BgmId == titleTrack && _bgmAudio.Stream != null)
+			_bgmAudio.StreamPaused = !audible;
+		else if (audible)
+			StartBgmStream(titleTrack, true, 255);
+	}
+
+	private void StartBgmStream(int id, bool loopFlag, int volume)
+	{
+		BgmId = id;
 		// Single-file tracks use the same stream for intro and loop; only split
 		// _A/_B tracks need a second archive read.
 		AudioStream intro = Wa2Resource.GetBgmStream(id, false);
@@ -177,6 +193,7 @@ public partial class Wa2SoundMgr : Node
 		_streamBgmId = id;
 		if (intro == null) { _bgmAudio.StopStream(0); return; }
 		_bgmAudio.SetLoopStream(loop ?? intro);
+		_bgmAudio.StreamPaused = false;
 		_bgmAudio.PlaySound(intro, loopFlag, 0, volume);
 	}
 	public void StopBgm(float time = 0.0f)

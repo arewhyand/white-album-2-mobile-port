@@ -91,7 +91,9 @@ public final class Wa2Android extends GodotPlugin {
     private AudioFocusRequest focusRequest;
     private Vibrator storyVibrator;
     private volatile boolean audioFocused = true;
+    private boolean requestingFocus;
     private final AudioManager.OnAudioFocusChangeListener focusListener = change -> {
+        if (!requestingFocus) return;
         if (change == AudioManager.AUDIOFOCUS_GAIN) audioFocused = true;
         else if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
             audioFocused = false;
@@ -110,15 +112,50 @@ public final class Wa2Android extends GodotPlugin {
         } else storyVibrator = activity.getSystemService(Vibrator.class);
         activity.setVolumeControlStream(AudioManager.STREAM_MUSIC);
         audio = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+        updateAudioFocus();
+    }
+
+    // Android resumes the activity before Godot can load a game or its settings.
+    @UsedByGodot public boolean mixesOtherAudio() {
+        Activity activity = getActivity();
+        return activity != null && activity.getSharedPreferences("wa2_audio", Context.MODE_PRIVATE)
+                .getBoolean("mix", false);
+    }
+
+    @UsedByGodot public void setMixOtherAudio(boolean enabled) {
+        Activity activity = getActivity();
+        if (activity == null) return;
+        activity.getSharedPreferences("wa2_audio", Context.MODE_PRIVATE).edit().putBoolean("mix", enabled).apply();
+        activity.runOnUiThread(this::updateAudioFocus);
+    }
+
+    private void updateAudioFocus() {
         if (audio == null) return;
-        audioFocused = true;
+        if (mixesOtherAudio()) {
+            abandonFocus();
+            audioFocused = true;
+            return;
+        }
+        if (requestingFocus) return;
+        requestingFocus = true;
+        int result;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             var attributes = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
             focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(attributes).setOnAudioFocusChangeListener(focusListener).build();
-            audio.requestAudioFocus(focusRequest);
-        } else audio.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+            result = audio.requestAudioFocus(focusRequest);
+        } else result = audio.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+        audioFocused = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        requestingFocus = audioFocused;
+    }
+
+    private void abandonFocus() {
+        if (!requestingFocus || audio == null) return;
+        requestingFocus = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) audio.abandonAudioFocusRequest(focusRequest);
+        else audio.abandonAudioFocus(focusListener);
+        focusRequest = null;
     }
 
     @Override public void onMainPause() {
@@ -126,10 +163,7 @@ public final class Wa2Android extends GodotPlugin {
             storyVibrator.cancel();
             storyVibrator = null;
         }
-        if (audio == null) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) audio.abandonAudioFocusRequest(focusRequest);
-        else audio.abandonAudioFocus(focusListener);
-        focusRequest = null;
+        abandonFocus();
         audio = null;
     }
 

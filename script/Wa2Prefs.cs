@@ -253,6 +253,7 @@ public class Wa2Prefs
 		if (!ConfigFile.HasSectionKey(section, "dock_style")) ConfigFile.SetValue(section, "dock_style", (int)Wa2DockStyle.Classic);
 		if (!ConfigFile.HasSectionKey(section, "dock_left_handed")) ConfigFile.SetValue(section, "dock_left_handed", 0);
 		if (!ConfigFile.HasSectionKey(section, "dock_quick_shortcuts")) ConfigFile.SetValue(section, "dock_quick_shortcuts", 1);
+		if (!ConfigFile.HasSectionKey(section, "reader_tap_anywhere")) ConfigFile.SetValue(section, "reader_tap_anywhere", 0);
 		if (!ConfigFile.HasSectionKey(section, "reader_next_swipe")) ConfigFile.SetValue(section, "reader_next_swipe", 0);
 		if (!ConfigFile.HasSectionKey(section, "reader_backlog_swipe")) ConfigFile.SetValue(section, "reader_backlog_swipe", 0);
 		if (!ConfigFile.HasSectionKey(section, "hide_save_previews")) ConfigFile.SetValue(section, "hide_save_previews", 0);
@@ -328,6 +329,7 @@ public class Wa2Prefs
 		ConfigFile.SetValue(section, "dock_style", (int)Wa2DockStyle.Classic);
 		ConfigFile.SetValue(section, "dock_left_handed", 0);
 		ConfigFile.SetValue(section, "dock_quick_shortcuts", 1);
+		ConfigFile.SetValue(section, "reader_tap_anywhere", 0);
 		ConfigFile.SetValue(section, "reader_next_swipe", 0);
 		ConfigFile.SetValue(section, "reader_backlog_swipe", 0);
 		ConfigFile.SetValue(section, "hide_save_previews", 0);

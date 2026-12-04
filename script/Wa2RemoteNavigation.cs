@@ -217,7 +217,7 @@ public partial class Wa2RemoteNavigation : Control
         var menu = game.UiMgr.UiQueue.Peek();
         if (menu is Wa2RemotePauseMenu pause) pause.Close();
         else if (menu is Wa2DramaPlayer drama) drama.Close();
-        else if(menu is Wa2SpecialMenu { AtTitle:false } catalog)catalog.ShowTitle();
+        else if(menu is Wa2SpecialMenu { AtTitle:false } catalog)catalog.ReturnToParent();
         else if (menu is Wa2LocalSaveMenu localSaves) localSaves.Close();
         else if (menu is UIConfirm confirm) confirm.Close();
         else if (menu is TitleMenu title) title.RemoteBack();

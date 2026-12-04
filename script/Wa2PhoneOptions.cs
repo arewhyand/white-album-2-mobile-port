@@ -21,7 +21,7 @@ public static class Wa2PhoneOptions
     }
     public static readonly string[] Characters = { "Kitahara Haruki", "Ogiso Setsuna", "Touma Kazusa", "Sugiura Koharu",
         "Izumi Chiaki", "Kazaoka Mari", "Iizuka Takeya", "Mizusawa Io", "Other males", "Other females" };
-    private static readonly HashSet<string> Toggles = new() { "page_voice", "ero_voice", "yes_no", "checkskip", "auto_resume", Wa2StoryHaptics.Preference, "translation_notices", "read_per_translation", "dock_left_handed", "dock_quick_shortcuts", "hide_save_previews", "hide_character_portraits" };
+    private static readonly HashSet<string> Toggles = new() { "page_voice", "ero_voice", "yes_no", "reader_tap_anywhere", "checkskip", "auto_resume", Wa2StoryHaptics.Preference, "translation_notices", "read_per_translation", "dock_left_handed", "dock_quick_shortcuts", "hide_save_previews", "hide_character_portraits" };
     private static readonly HashSet<string> Levels = new() { "win_alpha", "win_alpha_vis", "win_alpha_novel", "win_alpha_command" };
     public static void RestoreMobileDefaults(Wa2Prefs prefs)
     {
@@ -29,7 +29,7 @@ public static class Wa2PhoneOptions
         defaults.SetDefault(false);
         using var config=defaults.ConfigFile;
         foreach(string key in new[]{"reader_spacing","reader_page_tint","dock_style","dock_left_handed","dock_quick_shortcuts",
-            "reader_next_swipe","reader_backlog_swipe","checkskip","read_per_translation","auto_resume",
+            "reader_tap_anywhere","reader_next_swipe","reader_backlog_swipe","checkskip","read_per_translation","auto_resume",
             "yes_no",Wa2StoryHaptics.Preference,"hide_save_previews","hide_character_portraits","background_dim","translation_notices",Wa2ChapterProgress.Preference})
             prefs.SetConfig(key,defaults.GetConfig(key));
         foreach(string key in PortraitPositionKeys)prefs.SetConfig(key,0);
@@ -107,6 +107,7 @@ public static class Wa2PhoneOptions
         Toggle("Character portraits", "hide_character_portraits", 3, "Show", "Hide");
         Toggle("Resume reading at launch", "auto_resume", 3, "Show title screen", "Continue from recovery save");
         Toggle("Translation notices", "translation_notices", 3, "Hidden", "Shown");
+        Toggle("Tap anywhere to advance", "reader_tap_anywhere", 3, "Off", "On");
         Toggle("Hold to skip", "checkskip", 0, "Off", "On — follows your skip policy");
         rows.Add(new GDict { ["title"] = "Dock layout", ["action"] = "setting:dock_style", ["kind"] = "option",
             ["enabled"] = true, ["choices"] = new GArray { "Classic", "Compact", "Immersive" },

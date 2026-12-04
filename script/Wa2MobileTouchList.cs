@@ -13,6 +13,7 @@ public partial class Wa2MobileTouchList : Node
     public Func<Wa2Button[]> Buttons;
     public Func<bool> Active;
     public Action<Wa2Button> LongPress;
+    public Action PressCanceled;
     public Predicate<Wa2Button> CanLongPress;
     public bool Horizontal;
     public bool DimWhileDragging;
@@ -20,6 +21,8 @@ public partial class Wa2MobileTouchList : Node
     private Vector2 _start;
     private ulong _pressTime;
     private Wa2Button _pressTarget;
+    private Timer _holdTimer;
+    private bool _ignoreFingerRelease,_ignoreMouseRelease;
     private bool _touch,_mouse,_drag;
     private Wa2Button[] _held;
     private bool[] _disabled;
@@ -34,16 +37,26 @@ public partial class Wa2MobileTouchList : Node
         // including while a menu is fading. Child buttons and the separate
         // original scrollbar keep their own hit testing; wheel input is below.
         if(Scroll!=null)Scroll.MouseFilter=Control.MouseFilterEnum.Ignore;
+        if(LongPress!=null)
+        {
+            _holdTimer=new Timer {OneShot=true,IgnoreTimeScale=true,WaitTime=LongPressMilliseconds/1000.0};
+            AddChild(_holdTimer);
+            _holdTimer.Timeout+=ShowHeldAction;
+        }
     }
     public override void _Notification(int what)
     {
         if(what!=NotificationApplicationFocusOut && what!=NotificationApplicationPaused)return;
+        PressCanceled?.Invoke();
+        _ignoreFingerRelease=_ignoreMouseRelease=false;
+        _holdTimer?.Stop();
         _touch=_mouse=_drag=false;
         _pressTarget=null;
         RestoreButtons();
     }
     internal void CancelGesture()
     {
+        _holdTimer?.Stop();
         _touch=_mouse=_drag=false;
         _pressTarget=null;
         // Reflow runs outside the old gesture's input event. Restore now so
@@ -56,6 +69,7 @@ public partial class Wa2MobileTouchList : Node
         // restore. Keep the original states, and invalidate that older restore.
         _restoreSerial++;
         if(_held!=null)return;
+        PressCanceled?.Invoke();
         _held=Buttons();_disabled=_held.Select(b=>b.Disabled).ToArray();
         if(DimWhileDragging)_tints=_held.Select(b=>b.Modulate).ToArray();
         for(int i=0;i<_held.Length;i++)
@@ -156,6 +170,18 @@ public partial class Wa2MobileTouchList : Node
     }
     public override void _Input(InputEvent input)
     {
+        // The modal opens under the held finger. Do not deliver the rest
+        // of that press to the dialog or to the original card.
+        if(_ignoreFingerRelease && input is InputEventScreenTouch {Index:0} fingerUp)
+        {
+            _ignoreFingerRelease=false;
+            if(!fingerUp.Pressed){GetViewport().SetInputAsHandled();return;}
+        }
+        if(_ignoreMouseRelease && input is InputEventMouseButton {ButtonIndex:MouseButton.Left} mouseUp)
+        {
+            _ignoreMouseRelease=false;
+            if(!mouseUp.Pressed){GetViewport().SetInputAsHandled();return;}
+        }
         var surface=TouchSurface??Scroll;
         if(surface==null || !surface.IsVisibleInTree() || !Active()){_touch=_mouse=_drag=false;_pressTarget=null;RestoreButtons();return;}
         if(input is InputEventMouseButton {Pressed:true} wheel && surface.GetGlobalRect().HasPoint(wheel.Position))
@@ -211,11 +237,28 @@ public partial class Wa2MobileTouchList : Node
         _pressTarget=LongPress==null?null:Buttons().FirstOrDefault(button=>button.IsVisibleInTree() &&
             !button.Disabled && button.GetGlobalRect().HasPoint(position) && (CanLongPress?.Invoke(button)??true));
         _pressTime=Time.GetTicksMsec();
+        if(_pressTarget!=null)_holdTimer.Start();
         CancelLayoutRestore();
+    }
+
+    private void ShowHeldAction()
+    {
+        var target=_pressTarget;
+        if(!_drag && (_touch || _mouse) && Active() && IsInstanceValid(target) &&
+            target.IsVisibleInTree() && !target.Disabled && (CanLongPress?.Invoke(target)??true))
+        {
+            _pressTarget=null;
+            _ignoreFingerRelease=_touch;
+            _ignoreMouseRelease=_mouse || _touch;
+            _mouse=_touch=false;
+            target.CancelHeldPhonePress();
+            LongPress(target);
+        }
     }
 
     private void End(Vector2 position,bool canceled)
     {
+        _holdTimer?.Stop();
         var target=_pressTarget;_pressTarget=null;
         if(!_drag && !canceled && position.DistanceSquaredTo(_start)<=64)
         {

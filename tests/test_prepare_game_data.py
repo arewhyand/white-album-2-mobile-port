@@ -24,6 +24,23 @@ class TransferTests(unittest.TestCase):
             module.prepare(source, destination)
             self.assertEqual(["IC/VOICE.PAK", "script.pak", "todokanai/subtitles"], sorted(p.relative_to(destination).as_posix() for p in destination.rglob("*") if p.is_file()))
 
+    def test_prepared_companion_keeps_local_novels_and_both_patch_profiles(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "Special Contents"
+            files = ["en.pak", "Digital Novel/His God, Her Savior.html",
+                     "Digital Novel/The Idol Who Forgot How to Sing.pdf",
+                     "translations/mao/en.pak", "translations/mao/special.en.json",
+                     "translations/todokanai/en.pak", "translations/todokanai/subtitles"]
+            for name in files + ["Digital Novel/unrelated.html", "translations/mao/setup.exe"]:
+                path = source / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(name)
+            destination = root / "Wa2SC"
+            module.prepare(source, destination)
+            self.assertEqual(set(files), {path.relative_to(destination).as_posix()
+                                         for path in destination.rglob("*") if path.is_file()})
+
     def test_copy_failure_keeps_source_and_allows_retry(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

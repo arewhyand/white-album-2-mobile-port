@@ -99,7 +99,7 @@ public partial class LoadSaveMenu : BasePage
     IsVisibleInTree() && !OperationInProgress && !AnimationPlayer.IsPlaying() &&
     !_engine.UiMgr.Transition.Busy && _engine.UiMgr.UiQueue.TryPeek(out var top) && top == this;
 
-  private async void SaveData(int selectedSlot)
+  private async void SaveData(int? selectedSlot)
   {
 
     if (OperationInProgress)return;
@@ -108,7 +108,17 @@ public partial class LoadSaveMenu : BasePage
       _engine.UiMgr.UIConfirm.Close();return;
     }
     OperationInProgress=true;DisabledAllButton();
-    try { _engine.GameSav.SaveData(selectedSlot); _newDataIdx=selectedSlot;UpdatePage(); _engine.SoundMgr.PlaySysSe(Wa2Resource.GetSeStream(9015)); }
+    try
+    {
+      if(selectedSlot is int slot)
+      {
+        _engine.GameSav.SaveData(slot);
+        _newDataIdx=slot;
+      }
+      else _engine.GameSav.SaveRecovery(_engine.SavPath+"quick.sav");
+      UpdatePage();
+      _engine.SoundMgr.PlaySysSe(Wa2Resource.GetSeStream(9015));
+    }
     catch (System.Exception ex) when (ex is System.IO.IOException or System.IO.InvalidDataException or System.UnauthorizedAccessException)
     {
       GD.PrintErr("WA2 save failed: " + ex);
@@ -162,7 +172,7 @@ public partial class LoadSaveMenu : BasePage
 
   private void ConfirmDeleteQuickSave()
   {
-    if(!CanInteractWithSlots() || _mode!=DataMode.Load || _quickCard.Disabled)return;
+    if(!CanInteractWithSlots() || !_quickCard.Visible || _quickCard.Disabled)return;
     _quickCard.SetSelected(true);
     _quickCard.OnClick();
     ConfirmDelete("Delete quick save?",_engine.GameSav.DeleteQuickSave);

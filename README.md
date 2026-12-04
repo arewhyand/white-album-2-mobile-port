@@ -8,7 +8,7 @@ An unofficial mobile port of the Windows visual novel WHITE ALBUM 2 for Android 
 
 ## Features
 
-- **Mobile reading.** Read in portrait or landscape with adjustable dialogue and full-page text, customizable layouts, and touch controls.
+- **Mobile reading.** Read in portrait or landscape with adjustable dialogue and full-page text, customizable layouts, and optional tap-anywhere advance.
 - **Resume on launch.** Pick up from your last reading position when automatic resume is enabled.
 - **Story haptics.** Optional vibration feedback on supported devices.
 - **Game setup and translations.** Check your game files and import supported English patches.
@@ -27,7 +27,7 @@ An unofficial mobile port of the Windows visual novel WHITE ALBUM 2 for Android 
 
 ### iOS devices
 
-Download [iOS IPA for 0.4.0 Build 61][wa2-ios]. This public preview is unsigned and requires signing during installation. [SHA-256 checksums][wa2-checksums]
+Download [iOS IPA for 0.4.0 Build 62][wa2-ios]. This public preview is unsigned and requires signing during installation. [SHA-256 checksums][wa2-checksums]
 
 1. Install [Sideloadly](https://sideloadly.io/) on a Mac or Windows PC. On Windows, follow the prerequisites on the download page.
 2. Connect your iOS device by USB, unlock it, and accept the computer trust prompt if shown.
@@ -36,7 +36,7 @@ Download [iOS IPA for 0.4.0 Build 61][wa2-ios]. This public preview is unsigned 
 
 ### Android
 
-**Android 0.4.0 Build 61** is available as a public preview for compatible ARM64 phones and tablets running Android 7.0 or later with Vulkan. [Download the Android APK][wa2-android]
+**Android 0.4.0 Build 62** is available as a public preview for compatible ARM64 phones and tablets running Android 7.0 or later with Vulkan. [Download the Android APK][wa2-android]
 
 [Android release notes][wa2-release] · [SHA-256 checksums][wa2-checksums]
 
@@ -57,11 +57,11 @@ In **Game Setup**, select **Main game** or **Special Contents**, select a langua
 | Edition | Language and patch behavior |
 | --- | --- |
 | Main game (`Wa2Res`) | Japanese and verified Todokanai or MAO TL 2.1.0 English revisions. The two verified English patches share saves. Japanese uses a separate profile. |
-| Special Contents (`Wa2SC`) | Uses the companion edition’s game files and supports compatible English patches. |
+| Special Contents (`Wa2SC`) | Japanese and verified Todokanai or MAO TL English patches use separate companion saves. Import the companion patch with Special Contents selected. Keep the original Digital Novel folder alongside the companion archives to use document editions. |
 
 Open **Translations** in Game Setup or **Options → Mobile → System**. Import the edition’s `en.pak` or a supported patch ZIP through Files. For the verified English main-game patches, **Apply & reload** restores the current passage under the selected translation. [Supported patch revisions and save compatibility](docs/TRANSLATION_PROFILES.txt)
 
-Supplementary captions depend on your edition and media files. [Subtitle setup](SUBTITLE_NOTICE.md)
+Open imported Todokanai PDFs and supported local text from **Digital Novel** in Special Contents. Supplementary captions depend on your edition and media files. [Subtitle setup](SUBTITLE_NOTICE.md)
 
 ## Troubleshooting and updates
 
@@ -78,8 +78,8 @@ The iOS app uses FFmpeg 7.1.5 under the GNU LGPL version 2.1 or later. [FFmpeg s
 
 OpenAI Codex was used in the development of this application.
 
-[wa2-ios]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/WA2-Mobile-0.4.0-build61.ipa
-[wa2-android]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/WA2-Mobile-0.4.0-build61.apk
-[wa2-release]: https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.0-build.61
-[wa2-checksums]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/SHA256SUMS.txt
-[wa2-ffmpeg]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/ffmpeg-7.1.5.tar.xz
+[wa2-ios]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.62/WA2-Mobile-0.4.0-build62.ipa
+[wa2-android]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.62/WA2-Mobile-0.4.0-build62.apk
+[wa2-release]: https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.0-build.62
+[wa2-checksums]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.62/SHA256SUMS.txt
+[wa2-ffmpeg]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.62/ffmpeg-7.1.5.tar.xz

@@ -68,10 +68,17 @@ public static class Wa2TranslationProfiles
     public static string SelectedId(string directory)
     {
         var config = new ConfigFile();
-        if (config.Load(Wa2UiInspection.TranslationConfig) != Error.Ok)
-            return Wa2UiInspection.Enabled && Wa2UiInspection.Plan().TryGetValue("translation", out var fixture) ? fixture.AsString() : "installed";
-        return config.GetValue(Path.GetFileName(directory.TrimEnd(Path.DirectorySeparatorChar)), "profile", "installed").AsString();
+        string section = Path.GetFileName(Path.TrimEndingDirectorySeparator(directory));
+        if (config.Load(Wa2UiInspection.TranslationConfig) == Error.Ok && config.HasSectionKey(section, "profile"))
+            return config.GetValue(section, "profile").AsString();
+        if (Wa2UiInspection.Enabled && Wa2UiInspection.Plan().TryGetValue("translation", out var fixture))
+            return fixture.AsString();
+        if (IsSpecialFolder(directory) && !System.IO.File.Exists(Path.Combine(directory, "en.pak")))
+            return List(directory).FirstOrDefault()?.Id ?? "installed";
+        return "installed";
     }
+    internal static bool CanSelectAlternate(string directory, Profile installed) =>
+        installed?.Verified == true || installed == null && IsSpecialFolder(directory);
     public static Profile Selected(string directory)
     {
         var profiles = List(directory); string selected = SelectedId(directory);
@@ -84,7 +91,7 @@ public static class Wa2TranslationProfiles
         var profiles = List(directory);
         var selected = profiles.Find(p => p.Id == id) ?? throw new InvalidDataException("That translation is not installed.");
         var installed = profiles.Find(p => p.Id == "installed");
-        if (id != "installed" && (installed?.Verified != true || !selected.Verified))
+        if (id != "installed" && (!CanSelectAlternate(directory, installed) || !selected.Verified))
             throw new InvalidDataException("This patch revision has not been verified for shared saves. Your current translation was kept.");
         var config = new ConfigFile(); config.Load(Wa2UiInspection.TranslationConfig);
         config.SetValue(Path.GetFileName(directory.TrimEnd(Path.DirectorySeparatorChar)), "profile", id);
@@ -195,8 +202,10 @@ public static class Wa2TranslationProfiles
                 throw new InvalidDataException("This English patch revision is unsupported. Choose a verified Todokanai or MAO TL 2.1.0 pack.");
             string primarySubtitles = Path.Combine(directory, "todokanai/subtitles");
             if (installed?.Hash==hash && subtitles==null) return installed;
-            bool installPrimary = installed == null ||
-                (installed.Hash == hash && subtitles != null && !System.IO.File.Exists(primarySubtitles));
+            bool companion = IsSpecialFolder(directory);
+            bool namedCompanion = installed == null && companion && List(directory).Count > 0;
+            bool installPrimary = (installed == null && !namedCompanion) ||
+                (installed?.Hash == hash && (companion || !System.IO.File.Exists(primarySubtitles)));
             string id = installPrimary ? "installed" : identity;
             string relative = installPrimary ? "en.pak" : $"translations/{identity}/en.pak";
             string target = Path.Combine(directory, relative);

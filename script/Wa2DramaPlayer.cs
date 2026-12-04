@@ -10,19 +10,27 @@ using System.Security.Cryptography;
 public partial class Wa2DramaPlayer : Control
 {
     private readonly List<(int Id, int Chapter, string File)> _chapters = new();
+    private readonly List<Polygon2D> _chapterMarkers = new();
     private readonly Wa2Audio _audio = new() { Name = "DramaAudio", Bus = "BGM" };
     private Label _dialogue, _lyrics, _status;
-    private MarginContainer _margin;
-    private BoxContainer _body;
-    private ScrollContainer _scroll;
-    private VBoxContainer _chapterButtons,_captions,_playback;
+    private Wa2MobileMenuFrame _frame;
+    private GpuParticles2D _snow;
+    private TextureRect _logo, _guide;
+    private Control _collectionTitle;
+    private HBoxContainer _chapterPane, _timeline, _controls;
+    private NinePatchRect _information;
+    private ScrollContainer _scroll,_captionScroll;
+    private VBoxContainer _chapterButtons,_captions;
+    private Wa2Button _exit;
     private Wa2MobileTouchList _touchList;
     private Wa2MobileBacklogTrack _track;
     private Wa2Button _pause, _restart, _next;
-    private Wa2MobileSettingsButtonArt _pauseArt;
+    private Wa2DramaTransportArt _pauseArt;
     private Tween _fade;
+    private bool _opening;
     private Vector2 _viewport;
     private Rect2 _safe;
+    private bool _usesMobileLayout;
     private Wa2EngineMain _game;
     private int _current = -1;
     public int Collection { get; init; } = 80;
@@ -41,7 +49,7 @@ public partial class Wa2DramaPlayer : Control
     private static string Local(string english,string japanese)=>Wa2GameData.Current.Language=="ja"?japanese:english;
     private static string ChapterLabel(int chapter)=>Local($"Chapter {chapter+1}",$"第{chapter+1}章");
     public Rect2 ChapterBounds=>_scroll.GetGlobalRect();
-    public bool Transitioning=>IsInstanceValid(_fade) && _fade.IsRunning();
+    public bool Transitioning=>_opening || IsInstanceValid(_fade) && _fade.IsRunning();
 
     public static bool HasAvailableAudio()=>FindChapters().Any();
     public static bool HasAvailableAudio(int id)=>FindChapters().Any(chapter=>chapter.Id==id);
@@ -63,63 +71,104 @@ public partial class Wa2DramaPlayer : Control
         _game=Wa2EngineMain.Engine;
         Theme = new Theme { DefaultFont=Wa2EditionTypeface.Current };
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var street=Wa2SpecialMenu.Artwork(this,Wa2Resource.GetTgaImage("t0000.tga"),TextureRect.StretchModeEnum.KeepAspectCovered);
-        street.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var shade=new ColorRect {Color=new Color(.025f,.045f,.065f,.82f),MouseFilter=MouseFilterEnum.Ignore};
-        AddChild(shade);shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _margin=new MarginContainer();AddChild(_margin);_margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        SetMargin("left",24);SetMargin("top",24);SetMargin("right",24);SetMargin("bottom",24);
-        var column=new VBoxContainer();_margin.AddChild(column);
-        var header=Wa2SpecialMenu.Artwork(column,Wa2SpecialMenu.Region(Wa2Resource.GetTgaImage("t0201.tga"),120,288,40));
-        header.CustomMinimumSize=new Vector2(0,40);
-        _body=new BoxContainer {SizeFlagsVertical=SizeFlags.ExpandFill};column.AddChild(_body);
-        _body.AddThemeConstantOverride("separation",12);
-        _scroll=new ScrollContainer {Name="DramaChapters",SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,
-            HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,VerticalScrollMode=ScrollContainer.ScrollMode.ShowNever};
-        var library=new VBoxContainer { SizeFlagsHorizontal=SizeFlags.ExpandFill, SizeFlagsVertical=SizeFlags.ExpandFill };
-        _body.AddChild(library);
+        var background=Wa2SpecialMenu.Artwork(this,Wa2Resource.GetTgaImage("bg_voicedrama.tga"),TextureRect.StretchModeEnum.KeepAspectCovered);
+        background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _snow=(GpuParticles2D)_game.UiMgr.TitleMenu.GetNode<GpuParticles2D>("GPUParticles2D").Duplicate();
+        _snow.Name="DramaSnow";_snow.Preprocess=1.5;_snow.Visible=_snow.Emitting=false;AddChild(_snow);
+        bool english=Wa2GameData.Current.Language=="en";
+        var header=EditionArt("4000");
+        _frame=new Wa2MobileMenuFrame {MouseFilter=MouseFilterEnum.Ignore,TextureFilter=TextureFilterEnum.Linear,
+            Header=english?EnglishHeader(header):header,Footer=Wa2Resource.GetTgaImage("sys_09000.tga")};
+        AddChild(_frame);
+        var logo=EditionArt("4010");
+        _logo=Wa2SpecialMenu.Artwork(this,new AtlasTexture {Atlas=logo,Region=new Rect2(0,44,304,99)});
+        var guide=EditionArt("4021");
+        _guide=Wa2SpecialMenu.Artwork(this,english?null:guide);
+        if(english)
+        {
+            // The supplied English guide keeps the Japanese command above its English section rule.
+            var rule=Wa2SpecialMenu.Artwork(_guide,Wa2SpecialMenu.Region(guide,20,288,20));
+            rule.AnchorRight=rule.AnchorBottom=1;
+            rule.AnchorTop=.60f;
+            var command=MenuCaption("Play a voice drama",19);
+            command.Name="PlaybackGuide";
+            command.UseCaptionInk=false;
+            command.Tint=new Color(.89f,.97f,1);
+            _guide.AddChild(command);
+            command.AnchorRight=1;
+            command.AnchorBottom=.60f;
+        }
         var cover=Wa2Resource.GetTgaImage($"vd{Collection-79:D2}.tga");
-        _cover=Wa2SpecialMenu.Artwork(library,CenterArtwork(cover,new Rect2I(Vector2I.Zero,(Vector2I)cover.GetSize())));
+        _cover=Wa2SpecialMenu.Artwork(this,CenterArtwork(cover,new Rect2I(Vector2I.Zero,(Vector2I)cover.GetSize())));
         _cover.Name="Cover";
-        var titles=Wa2GameData.Current.Language=="ja"?Wa2Resource.GetTgaImage("vd_title.tga"):null;
+        bool japanese=Wa2GameData.Current.Language=="ja";
+        var titles=japanese?Wa2Resource.GetTgaImage("vd_title.tga"):null;
         if(titles!=null)
         {
-            int rowHeight=titles.GetHeight()/6;
-            var row=new Rect2I(0,(Collection-80)*rowHeight,titles.GetWidth(),rowHeight);
-            var title=Wa2SpecialMenu.Artwork(library,CenterArtwork(titles,row));
-            title.CustomMinimumSize=new Vector2(0,28);
+            int height=titles.GetHeight()/6;
+            _collectionTitle=Wa2SpecialMenu.Artwork(this,CenterArtwork(titles,new Rect2I(0,(Collection-80)*height,titles.GetWidth(),height)));
         }
         else
         {
-            var title=Caption();
-            title.Text=Wa2SpecialMenu.DramaTitle(Collection);
-            library.AddChild(title);
+            _collectionTitle=MenuCaption(Wa2SpecialMenu.DramaTitle(Collection),19);AddChild(_collectionTitle);
         }
-        var chapterPane=new HBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};
-        library.AddChild(chapterPane);
-        var leftGutter=new Control {CustomMinimumSize=new Vector2(44,0),MouseFilter=MouseFilterEnum.Ignore};
-        chapterPane.AddChild(leftGutter);
-        chapterPane.AddChild(_scroll);
-        _chapterButtons=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};_scroll.AddChild(_chapterButtons);
-        var glows=Wa2Resource.GetTgaImage("t0101.tga");var sound=Wa2Resource.GetSeStream(9212);
-        Wa2Button Button(Container parent,string title,Action action,string name)=>
-            Wa2SpecialMenu.AddContentButton(parent,glows,sound,title,name,()=>{if(CanInteract())action();});
+        _chapterPane=new HBoxContainer();AddChild(_chapterPane);
+        _scroll=new ScrollContainer {Name="DramaChapters",SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,
+            HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,VerticalScrollMode=ScrollContainer.ScrollMode.ShowNever};
+        _chapterPane.AddChild(_scroll);
+        _chapterButtons=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};_chapterButtons.AddThemeConstantOverride("separation",0);
+        _scroll.AddChild(_chapterButtons);
+        var plate=Wa2Resource.GetTgaImage("sys_04100.tga");
+        var tracks=japanese?Wa2Resource.GetTgaImage("sys_04101.tga"):null;
+        // The original Japanese sheet has one 24-pixel caption for each audio file,
+        // in collection order. English editions instead refer to external PC folders.
+        int[] firstRows={0,7,12,16,17,19};
+        var sound=Wa2Resource.GetSeStream(9212);
         _chapters.AddRange(FindChapters().Where(c=>c.Id==Collection));
-        var selection=new ButtonGroup();
         for(int i=0;i<_chapters.Count;i++)
         {
             int index=i;
-            var (id,chapter,_)=_chapters[i];
-            var button=Button(_chapterButtons,ChapterLabel(chapter),()=>PlayChapter(index),$"Drama{id}Chapter{chapter}");
-            button.ToggleMode=true;button.ButtonGroup=selection;
+            var chapter=_chapters[i].Chapter;
+            var button=new Wa2Button {Name=$"Drama{Collection}Chapter{chapter}",AccessibilityName=ChapterLabel(chapter),ClickStream=sound,
+                CustomMinimumSize=new Vector2(44,44),IgnoreTextureSize=true,
+                ActionMode=BaseButton.ActionModeEnum.Release,SizeFlagsHorizontal=SizeFlags.ExpandFill};
+            _chapterButtons.AddChild(button);
+            var strip=Wa2SpecialMenu.Artwork(button,Wa2SpecialMenu.Region(plate,32,400,32),TextureRect.StretchModeEnum.Scale);
+            var active=Wa2SpecialMenu.Region(plate,64,400,32);
+            var idle=strip.Texture;
+            // A small marker identifies playback independently of touch feedback.
+            var marker=new Polygon2D {Name="CurrentChapterMarker",Visible=false,
+                Polygon=[new(0,-5),new(8,0),new(0,5)],Color=new Color(.68f,.94f,.94f)};
+            button.AddChild(marker);_chapterMarkers.Add(marker);
+            void EndPress()
+            {
+                strip.Texture=idle;
+                marker.Visible=_current==index;
+            }
+            button.ButtonDown+=()=>{strip.Texture=active;marker.Hide();};
+            button.ButtonUp+=EndPress;
+            button.MouseExited+=EndPress;
+            Control ink;
+            int row=firstRows[Collection-80]+chapter;
+            if(tracks!=null && (row+1)*24<=tracks.GetHeight())
+                ink=Wa2SpecialMenu.Artwork(button,Wa2SpecialMenu.Region(tracks,row*24,344,24),TextureRect.StretchModeEnum.KeepAspectCentered);
+            else {ink=MenuCaption(ChapterLabel(chapter),18);button.AddChild(ink);}
+            void FitRow()
+            {
+                strip.Size=new Vector2(button.Size.X,Math.Min(30,button.Size.Y));strip.Position=new Vector2(0,(button.Size.Y-strip.Size.Y)/2);
+                marker.Position=new Vector2(18,button.Size.Y/2);
+                ink.Position=new Vector2(16,0);ink.Size=new Vector2(Math.Max(1,button.Size.X-32),button.Size.Y);
+            }
+            button.Resized+=FitRow;FitRow();
+            button.Pressed+=()=>PlayChapter(index);
         }
         _track=new Wa2MobileBacklogTrack {Bar=_scroll.GetVScrollBar(),Atlas=Wa2Resource.GetTgaImage("sys_00030.tga"),
             CustomMinimumSize=new Vector2(44,0),Active=CanInteract};
-        chapterPane.AddChild(_track);
+        _chapterPane.AddChild(_track);
         void AlignChapters()
         {
             bool scrolling=_track.Bar.MaxValue>_track.Bar.Page+1;
-            leftGutter.Visible=_track.Visible=scrolling;
+            _track.Visible=scrolling;
             _track.QueueRedraw();
         }
         _track.Bar.Changed+=AlignChapters;
@@ -127,19 +176,22 @@ public partial class Wa2DramaPlayer : Control
         AlignChapters();
         _touchList=new Wa2MobileTouchList {Scroll=_scroll,Buttons=()=>_chapterButtons.GetChildren().OfType<Wa2Button>().ToArray(),Active=CanInteract};
         AddChild(_touchList);_track.UserInteraction=_touchList.CancelLayoutRestore;
-        _playback=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill,Alignment=BoxContainer.AlignmentMode.Center};
-        _body.AddChild(_playback);
-        _captions = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            Alignment = BoxContainer.AlignmentMode.Center };
-        _captions.AddThemeConstantOverride("separation", 12); _playback.AddChild(_captions);
-        _status = Caption(); _captions.AddChild(_status);
-        _status.Text=Local("Select a chapter","章を選択してください");
-        _dialogue = Caption(); _dialogue.Name = "DramaCaption"; _captions.AddChild(_dialogue);_dialogue.Hide();
-        _lyrics = Caption(); _lyrics.Name = "SongCaption"; _lyrics.AddThemeColorOverride("font_color", new Color(0.4f, 0.8f, 1)); _captions.AddChild(_lyrics);_lyrics.Hide();
-        _clock=Caption(); _clock.Name="PlaybackTime"; _playback.AddChild(_clock);
-        _seek=new HSlider { Name="Seek", AccessibilityName=Local("Playback position","再生位置"), Step=.25,
-            CustomMinimumSize=new Vector2(0,44), SizeFlagsHorizontal=SizeFlags.ExpandFill, Editable=false };
-        _playback.AddChild(_seek);
+        var information=EditionArt("4030");
+        _information=new NinePatchRect {Texture=InformationArtwork(information,english),PatchMarginLeft=205,PatchMarginRight=42,
+            PatchMarginTop=34,PatchMarginBottom=10,MouseFilter=MouseFilterEnum.Ignore};AddChild(_information);
+        _captionScroll=new ScrollContainer {HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,VerticalScrollMode=ScrollContainer.ScrollMode.Auto};
+        AddChild(_captionScroll);
+        _captions=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};_captions.AddThemeConstantOverride("separation",2);_captionScroll.AddChild(_captions);
+        _status=Caption();_status.Text="";_captions.AddChild(_status);
+        _dialogue=Caption();_dialogue.Name="DramaCaption";_captions.AddChild(_dialogue);_dialogue.Hide();
+        _lyrics=Caption();_lyrics.Name="SongCaption";_lyrics.AddThemeColorOverride("font_color",new Color(.65f,.89f,1));_captions.AddChild(_lyrics);_lyrics.Hide();
+        _timeline=new HBoxContainer();AddChild(_timeline);
+        _clock=Caption();_clock.Name="PlaybackTime";_clock.SizeFlagsHorizontal=SizeFlags.ShrinkCenter;_timeline.AddChild(_clock);
+        _clock.AutowrapMode=TextServer.AutowrapMode.Off;
+        _clock.AddThemeFontSizeOverride("font_size",15);
+        _seek=new HSlider {Name="Seek",AccessibilityName=Local("Playback position","再生位置"),Step=.25,
+            CustomMinimumSize=new Vector2(0,44),SizeFlagsHorizontal=SizeFlags.ExpandFill,Editable=false};
+        _timeline.AddChild(_seek);
         StyleBoxFlat Rail(Color color)=>new() { BgColor=color,ContentMarginTop=2,ContentMarginBottom=2 };
         _seek.AddThemeStyleboxOverride("slider",Rail(new Color(.065f,.22f,.25f)));
         _seek.AddThemeStyleboxOverride("grabber_area",Rail(new Color(.31f,.78f,.81f)));
@@ -147,29 +199,37 @@ public partial class Wa2DramaPlayer : Control
         _seek.DragStarted+=()=>_scrubbing=true;
         _seek.DragEnded+=changed=>{_scrubbing=false; if(changed)SeekTo(_seek.Value);};
         _seek.ValueChanged+=value=>{if(!_scrubbing)SeekTo(value);};
-        var controls = new HBoxContainer(); _playback.AddChild(controls);
-        Wa2Button Transport(string name,string title,Action action)
+        _controls=new HBoxContainer {Alignment=BoxContainer.AlignmentMode.Center};AddChild(_controls);
+        _controls.AddThemeConstantOverride("separation",6);
+        Wa2Button Transport(string name,string title,Wa2DramaTransportArt.Symbol symbol,Action action)
         {
-            var button=new Wa2Button {Name=name,AccessibilityName=title,IgnoreTextureSize=true,ClickStream=sound,
-                SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(44,44),ActionMode=BaseButton.ActionModeEnum.Release};
-            controls.AddChild(button);
-            var art=Wa2MobileSettingsButtonArt.AddCaption(button,title,fontSize:17,plateHeight:28);
-            art.Caption.Typeface=Wa2EditionTypeface.Current;
-            art.Caption.TextureFilter=TextureFilterEnum.Linear;
+            var button=new Wa2Button {Name=name,AccessibilityName=title,TooltipText=title,IgnoreTextureSize=true,ClickStream=sound,
+                CustomMinimumSize=new Vector2(48,44),ActionMode=BaseButton.ActionModeEnum.Release};
+            _controls.AddChild(button);
+            var ink=new Wa2DramaTransportArt {Button=button,Glyph=symbol,PlateHeight=29,MouseFilter=MouseFilterEnum.Ignore,
+                Base=Wa2Resource.GetTgaImage("sys_03100.tga"),Active=Wa2Resource.GetTgaImage("sys_03201.tga")};
+            button.AddChild(ink);
+            if(symbol==Wa2DramaTransportArt.Symbol.Pause)_pauseArt=ink;
             button.Pressed+=()=>{if(CanInteract())action();};
             return button;
         }
-        _previous=Transport("PreviousDrama",Local("Previous","前へ"),()=>PlayChapter(_current-1));
-        _pause=Transport("PauseDrama",Local("Pause","一時停止"),TogglePause);
-        _pauseArt=_pause.GetChild<Wa2MobileSettingsButtonArt>(0);
-        _restart=Transport("RestartDrama",Local("Restart","最初から"),()=>PlayChapter(_current));
-        _next=Transport("NextDrama",Local("Next","次へ"),PlayNext);
-        Transport("BackDrama",Local("Back","戻る"),Close);
-        _cover.CustomMinimumSize=new Vector2(0,128);
+        _previous=Transport("PreviousDrama",Local("Previous chapter","前の章へ"),Wa2DramaTransportArt.Symbol.Previous,()=>PlayChapter(_current-1));
+        _pause=Transport("PauseDrama",Local("Pause","一時停止"),Wa2DramaTransportArt.Symbol.Pause,TogglePause);
+        _restart=Transport("RestartDrama",Local("Restart chapter","章の最初から"),Wa2DramaTransportArt.Symbol.Restart,()=>PlayChapter(_current));
+        _next=Transport("NextDrama",Local("Next chapter","次の章へ"),Wa2DramaTransportArt.Symbol.Next,PlayNext);
+        var exitSheet=Wa2Resource.GetTgaImage("sys_09100.tga");
+        var exitIdle=Wa2SpecialMenu.Region(exitSheet,0,56,24);
+        _exit=new Wa2Button {Name="BackDrama",AccessibilityName=Local("Exit","戻る"),IgnoreTextureSize=true,
+            StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered,ActionMode=BaseButton.ActionModeEnum.Release,
+            TextureNormal=exitIdle,TextureHover=exitIdle,
+            TexturePressed=Wa2SpecialMenu.Region(exitSheet,48,56,24),ClickStream=Wa2Resource.GetSeStream(8905)};
+        AddChild(_exit);_exit.Pressed+=Close;
+        LayoutViewport(new Vector2(1280,720),new Rect2(0,0,1280,720));
         AddChild(_audio); _audio.Finished += OnAudioFinished;
         RefreshTransport();UpdateCaptionSpace();
         VisibilityChanged+=()=>{
             if(IsVisibleInTree())return;
+            _opening=false;
             _fade?.Kill();_fade=null;
             SavePosition();
             StopPlayback();
@@ -198,37 +258,145 @@ public partial class Wa2DramaPlayer : Control
         return label;
     }
 
-    private void SetMargin(string edge,float value)=>_margin.AddThemeConstantOverride("margin_"+edge,(int)value);
+    private static Wa2MenuSmallCaps MenuCaption(string text,int size)=>new() {
+        Text=text,FontSize=size,Typeface=Wa2EditionTypeface.Current,Centered=true,TextureFilter=TextureFilterEnum.Linear
+    };
+
+    private static Texture2D EditionArt(string number)
+    {
+        if(Wa2GameData.Current.Language=="en" && Wa2Resource.GetTgaImage($"sys_e{number}.tga") is {} translated)return translated;
+        return Wa2Resource.GetTgaImage($"sys_0{number}.tga");
+    }
+
+    // Both English editions bake a second, Japanese phonetic reading into
+    // the same header as the English wordmark. Keep the wordmark and ribbon.
+    private static Texture2D EnglishHeader(Texture2D source)
+    {
+        using var image=source.GetImage();
+        if(image.GetWidth()!=1280 || image.GetHeight()!=40)return source;
+        for(int y=13;y<=29;y++)
+        {
+            const int left=195,right=275;
+            var before=image.GetPixel(left,y);
+            var after=image.GetPixel(right,y);
+            for(int x=left+1;x<right;x++)image.SetPixel(x,y,before.Lerp(after,(float)(x-left)/(right-left)));
+        }
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    private static Texture2D InformationArtwork(Texture2D source,bool english)
+    {
+        using var image=source.GetImage();
+        if(image.GetWidth()!=1040 || image.GetHeight()!=56)return source;
+        if(english)
+        {
+            // Both English words use one serif caption at its authored size.
+            using var caption=GD.Load<Texture2D>("res://assets/ui_fonts/playback_information.png").GetImage();
+            var background=image.GetPixel(46,20);
+            var ink=background;
+            for(int x=113;x<200;x++)
+            {
+                var sample=image.GetPixel(x,11);
+                if(sample.B>ink.B)ink=sample;
+            }
+            image.FillRect(new Rect2I(52,6,56,2),background);
+            for(int y=0;y<caption.GetHeight();y++)
+                for(int x=0;x<caption.GetWidth();x++)
+                    image.SetPixel(47+x,8+y,background.Lerp(ink,caption.GetPixel(x,y).A));
+        }
+        // Continue the original two-pixel rule into the right edge of the bar.
+        // Japanese lettering has ink on row 7, so preserve that ink under the rule.
+        var rule=image.GetPixel(120,6);
+        image.FillRect(new Rect2I(40,6,73,1),rule);
+        for(int x=40;x<113;x++)
+            if(image.GetPixel(x,7)==image.GetPixel(40,9))image.SetPixel(x,7,rule);
+        return ImageTexture.CreateFromImage(image);
+    }
+
     public void ConfigureMobileViewport(Vector2 viewport,Rect2 safe)
     {
+        _usesMobileLayout=true;
+        LayoutViewport(viewport,safe);
+    }
+
+    private void LayoutViewport(Vector2 viewport,Rect2 safe)
+    {
         if(_viewport==viewport && _safe==safe)return;
-        _touchList.PreserveVerticalPosition(_chapterButtons);
-        _track.ReleaseGrip();
+        _touchList.PreserveVerticalPosition(_chapterButtons);_track.ReleaseGrip();
         foreach(var button in FindChildren("*","TextureButton",true,false).OfType<Wa2Button>())button.CancelHeldPhonePress();
         _viewport=viewport;_safe=safe;
-        _body.Vertical=viewport.Y>viewport.X;
-        _cover.CustomMinimumSize=new Vector2(0,Math.Clamp(safe.Size.Y*(_body.Vertical?.18f:.24f),48,168));
-        UpdateCaptionSpace();
-        SetMargin("left",safe.Position.X+12);SetMargin("top",safe.Position.Y+8);
-        SetMargin("right",viewport.X-safe.End.X+12);SetMargin("bottom",viewport.Y-safe.End.Y+8);
         TopLevel=true;SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);Position=Vector2.Zero;Size=viewport;
+        TitleMenu.LayoutTitleSnow(_snow,viewport);
+        _frame.Size=viewport;_frame.SafeArea=safe;_frame.LeafCenter=viewport.X/2;_frame.QueueRedraw();
+        UpdateCaptionSpace();
+    }
+
+    private static void Place(Control c,float x,float y,float width,float height)
+    {
+        c.Position=new Vector2(x,y);c.Size=new Vector2(Math.Max(1,width),Math.Max(1,height));
     }
     private void UpdateCaptionSpace()
     {
-        // Keep a short, stable portrait band even between timed cues. The
-        // chapter list takes the other space. Landscape has a separate pane.
-        bool hasCues=_dialogue.Visible || _lyrics.Visible;
-        _playback.SizeFlagsVertical=_body.Vertical?SizeFlags.Fill:SizeFlags.ExpandFill;
-        _captions.SizeFlagsVertical=!_body.Vertical && hasCues?SizeFlags.ExpandFill:SizeFlags.Fill;
-        _dialogue.CustomMinimumSize=new Vector2(0,_body.Vertical && _dialogue.Visible?96:0);
-        _lyrics.CustomMinimumSize=new Vector2(0,_body.Vertical && _lyrics.Visible?48:0);
+        if(_viewport.X<=0)return;
+        var safe=_frame.ContentArea;
+        bool portrait=_viewport.Y>_viewport.X, playing=_current>=0;
+        float margin=Math.Clamp(safe.Size.X*.03f,10,30), left=safe.Position.X+margin, width=safe.Size.X-2*margin;
+        float top=_frame.BodyTop+4, bottom=_viewport.Y-_frame.FooterHeight;
+        float usable=Math.Max(160,bottom-top);
+        float guideHeight=Wa2GameData.Current.Language=="en"?Math.Clamp(usable*.075f,34,40):Math.Clamp(usable*.075f,24,38);
+        float guideY=bottom-guideHeight-4;
+        Place(_guide,left,guideY,width,guideHeight);
+        Place(_exit,safe.End.X-74,_safe.End.Y-44,68,44);
+        _controls.Visible=_timeline.Visible=_captionScroll.Visible=playing;
+        float infoWidth=width*(portrait?.98f:.90f),infoX=left+(width-infoWidth)/2;
+        float infoHeight=playing?Math.Clamp(usable*(portrait?.25f:.26f),52,162):Math.Clamp(usable*.085f,32,55);
+        float controlsHeight=playing?(portrait?88:44):0;
+        float infoY=guideY-controlsHeight-infoHeight-4;
+        const float chromeScale=.8f;
+        _information.Scale=Vector2.One*chromeScale;
+        Place(_information,infoX,infoY,infoWidth/chromeScale,infoHeight/chromeScale);
+        if(playing)
+        {
+            const float textInset=25;
+            Place(_captionScroll,infoX+10,infoY+textInset,infoWidth-20,infoHeight-textInset-3);
+            float transportWidth=portrait?width:_controls.GetCombinedMinimumSize().X;
+            float railWidth=portrait?width:width-transportWidth-8;
+            Place(_timeline,left,infoY+infoHeight,railWidth,44);
+            Place(_controls,portrait?left:left+railWidth+8,infoY+infoHeight+(portrait?44:0),transportWidth,44);
+        }
+        if(portrait)
+        {
+            float area=infoY-top-7, logoHeight=Math.Clamp(area*.10f,32,62);
+            float coverHeight=Math.Clamp(area*.39f,55,240), nameHeight=Math.Clamp(area*.08f,32,52);
+            Place(_logo,left,top,width,logoHeight);
+            Place(_cover,left,top+logoHeight,width,coverHeight);
+            Place(_collectionTitle,left,top+logoHeight+coverHeight+(nameHeight-28)/2,width,28);
+            float listY=top+logoHeight+coverHeight+nameHeight;
+            float listWidth=Math.Min(width*.91f,408);
+            Place(_chapterPane,left+(width-listWidth)/2,listY,listWidth,Math.Min(_chapters.Count*44,infoY-listY-10));
+        }
+        else
+        {
+            float area=infoY-top-10,listWidth=width*.39f,logoHeight=Math.Clamp(area*.19f,30,64);
+            float nameHeight=Math.Clamp(area*.13f,24,40);
+            // Put the title with the cover when it would cost a full chapter
+            // row in short landscape viewports.
+            bool titleUnderCover=area-logoHeight-nameHeight<88;
+            float coverX=left+width*.46f,coverWidth=width*.49f;
+            float titleY=top+area-nameHeight;
+            Place(_logo,left,top,listWidth,logoHeight);
+            Place(_chapterPane,left,top+logoHeight,listWidth,area-logoHeight-(titleUnderCover?0:nameHeight));
+            Place(_collectionTitle,titleUnderCover?coverX:left,titleY,titleUnderCover?coverWidth:listWidth,nameHeight);
+            Place(_cover,coverX,top+area*.07f,coverWidth,
+                titleUnderCover?titleY-top-area*.07f-3:area*.86f);
+        }
     }
     private bool IsActivePage()=>IsVisibleInTree() && _game.UiMgr.UiQueue.TryPeek(out var top) && top==this;
     private bool CanInteract()=>IsActivePage() && !Transitioning && !_game.UiMgr.Transition.Busy;
     private void FadeTo(float alpha,Action complete=null)
     {
         var ui=_game.UiMgr;
-        if(_viewport.X<=0 || !ui.MobileMotionEnabled){Modulate=new Color(1,1,1,alpha);complete?.Invoke();return;}
+        if(!_usesMobileLayout || !ui.MobileMotionEnabled){Modulate=new Color(1,1,1,alpha);complete?.Invoke();return;}
         var buttons=FindChildren("*","TextureButton",true,false).OfType<Wa2Button>().ToArray();
         foreach(var button in buttons){button.CancelHeldPhonePress();button.MouseFilter=MouseFilterEnum.Ignore;}
         _fade=CreateTween();
@@ -239,55 +407,71 @@ public partial class Wa2DramaPlayer : Control
             complete?.Invoke();
         }));
     }
-    public void Open()
+    public async void Open()
     {
-        _game.SoundMgr.StopAll();
+        _game.SoundMgr.SetSpecialMenuMusic(false);
         _game.UiMgr.UiQueue.Push(this);
-        Modulate=Colors.Transparent;
+        _opening=true;
+        Modulate=new Color(1,1,1,0);
+        RestorePosition();
         Show();
-        FadeTo(1,RestorePosition);
+        if(_current>=0)
+        {
+            // Let the chapter list and scrollbar settle while the restored
+            // player is still invisible, then reveal its selected chapter.
+            var tree=GetTree();
+            await ToSignal(tree,SceneTree.SignalName.ProcessFrame);
+            await ToSignal(tree,SceneTree.SignalName.ProcessFrame);
+            if(!IsInstanceValid(this) || !IsActivePage())return;
+            _scroll.EnsureControlVisible(_chapterButtons.GetChild<Wa2Button>(_current));
+        }
+        _opening=false;
+        FadeTo(1);
     }
 
-    public void PlayChapter(int index) => PlayChapterAt(index,null);
+    public void PlayChapter(int index)
+    {
+        if(CanInteract())PlayChapterAt(index,null);
+    }
     private void PlayChapterAt(int index, byte[] saved)
     {
-        if (!CanInteract() || index < 0 || index >= _chapters.Count) return;
+        if (index < 0 || index >= _chapters.Count) return;
         var chapter = _chapters[index];
         // Decode before replacing the current track so failure leaves playback intact.
         var data = Wa2Resource.LoadFileBuffer(chapter.File);
         var stream = data == null ? null : AudioStreamOggVorbis.LoadFromBuffer(data);
         if (stream == null)
         {
-            _chapterButtons.GetChild<Wa2Button>(index).ButtonPressed=false;
-            if(_current>=0)_chapterButtons.GetChild<Wa2Button>(_current).ButtonPressed=true;
             _status.Text = Local("Could not open this audio chapter.","この章の音声を開けませんでした。");
             return;
         }
         var hash=SHA256.HashData(data);
-        if(saved!=null && !saved.AsSpan(9,32).SequenceEqual(hash))return;
+        bool restore=saved!=null;
+        if(restore && !saved.AsSpan(9,32).SequenceEqual(hash))return;
         _audio.StreamPaused = false;
         _audio.StopStream(0);
         _audio.Stream = stream;
         // BGM and Master gains are already applied by the shared mixer.
         _audio.SetVolume(256, 0);
         _audioHash=hash;
-        bool restore=saved!=null && saved.AsSpan(9,32).SequenceEqual(_audioHash);
         int seconds=restore?BitConverter.ToInt32(saved,5):0;
         float duration=(float)stream.GetLength();
         float start=Math.Clamp(seconds,0,Math.Max(0,duration-.1f));
         _pausedPosition=restore?start:null;
-        _audio.Play(start); _current=index;
+        if(_current>=0)_chapterMarkers[_current].Hide();
+        _current=index;
+        _chapterMarkers[_current].Show();
+        _audio.Play(start);
         _audio.StreamPaused=restore;
         _lastSavedSecond=-1;
         _seek.MaxValue=Math.Max(.25,duration);
         UpdateTime();
         var selected=_chapterButtons.GetChild<Wa2Button>(index);
-        selected.ButtonPressed=true;
         _game.SubtitleMgr.ListenDrama(chapter.Id, chapter.Chapter, data, _audio, _dialogue, _lyrics);
         UpdateCaptionSpace();
         RefreshTransport();
         _touchList.CancelLayoutRestore();
-        _scroll.EnsureControlVisible(selected);
+        if(IsVisibleInTree())_scroll.EnsureControlVisible(selected);
     }
 
     public void TogglePause()
@@ -320,8 +504,9 @@ public partial class Wa2DramaPlayer : Control
         _restart.Disabled=_current<0;
         _next.Disabled=!HasNext();
         string action=paused?Local("Resume","再開"):Local("Pause","一時停止");
-        _pause.AccessibilityName=action;
-        _pauseArt.Caption.Text=action;
+        _pause.AccessibilityName=_pause.TooltipText=action;
+        _pauseArt.Glyph=paused?Wa2DramaTransportArt.Symbol.Play:Wa2DramaTransportArt.Symbol.Pause;
+        _pauseArt.QueueRedraw();
         foreach(var button in new[]{_previous,_pause,_restart,_next})button.Modulate=button.Disabled?new Color(.47f,.63f,.66f):Colors.White;
         if(_current<0)return;
         var chapter=_chapters[_current];
@@ -349,6 +534,8 @@ public partial class Wa2DramaPlayer : Control
         FadeTo(0,()=>{
             if(!IsActivePage()){Modulate=Colors.White;return;}
             _game.UiMgr.ReturnScene();
+            if (_game.UiMgr.UiQueue.TryPeek(out var parent) && parent == _game.UiMgr.SpecialCatalog)
+                _game.SoundMgr.SetSpecialMenuMusic(true);
             QueueFree();
         });
     }
@@ -379,6 +566,9 @@ public partial class Wa2DramaPlayer : Control
 
     public override void _Process(double delta)
     {
+        bool snow=IsActivePage() && _game.UiMgr.MobileMotionEnabled;
+        if(_snow.Visible!=snow)_snow.Visible=snow;
+        if(_snow.Emitting!=snow)_snow.Emitting=snow;
         if(_audio.Stream==null || !_audio.Playing || _audio.StreamPaused)return;
         _tick+=delta;
         if(_tick<.25)return;

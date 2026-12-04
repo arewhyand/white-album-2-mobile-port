@@ -43,6 +43,11 @@ internal static class Wa2EditionTypeface
             using var glyph=sheet.GetRegion(rect);
             return glyph.GetUsedRect().HasArea();
         }
+        if(!HasInk('—'))
+        {
+            if(HasInk('―'))Add('—','―',Wa2Def.FontMap['―']);
+            else if(HasInk('-'))Add('—','-',Wa2Def.FontMap['-'],2);
+        }
         if(!HasInk('~') && HasInk('～'))Add('~','～',Wa2Def.FontMap['～'],.5f);
         if(!HasInk('·'))
         {

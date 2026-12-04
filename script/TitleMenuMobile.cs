@@ -72,12 +72,12 @@ public partial class TitleMenu
         if(!UsesSharedMobileLayout)return;
         if(!_engine.UiMgr.MobileMotionEnabled && SectionTransitionBusy)ResetSectionTransition();
         AnimationPlayer.SpeedScale=1/_engine.UiMgr.MobileMotionScale;
+        if(!_engine.UiMgr.MobileMotionEnabled && AnimationPlayer.IsPlaying())AnimationPlayer.Advance(AnimationPlayer.CurrentAnimationLength);
         var snow=GetNode<GpuParticles2D>("GPUParticles2D");
         bool showSnow=IsVisibleInTree() && _engine.State==Wa2EngineMain.GameState.TITLE && _engine.UiMgr.MobileMotionEnabled;
         snow.Visible=showSnow;
         // Keep title decoration out of the recovery handoff.
         if(snow.Emitting!=showSnow)snow.Emitting=showSnow;
-        if(!_engine.UiMgr.MobileMotionEnabled && AnimationPlayer.IsPlaying())AnimationPlayer.Advance(AnimationPlayer.CurrentAnimationLength);
     }
     public void ConfigureMobileViewport(Vector2 viewport, Rect2 safe)
     {
@@ -150,21 +150,30 @@ public partial class TitleMenu
             }
             LayoutTitleRows(group);
         }
+        LayoutTitleSnow(GetNode<GpuParticles2D>("GPUParticles2D"),viewport);
+        GetNode<ColorRect>("ColorRect2").SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        // Build the responsive Options rows and lettering with the initial
+        // title layout. The first tap should start its authored fade without
+        // waiting for atlas readback, matte removal and font fitting.
+        if(first)
+        {
+            ApplyMobileMotion();
+            _engine.UiMgr.OptionsMenu.ConfigureMobileViewport(viewport,safe);
+        }
+    }
+    internal static void LayoutTitleSnow(GpuParticles2D snow,Vector2 viewport)
+    {
         // The original snow simulation covers a 1280x720 canvas. Uniformly
         // scale/crop that field, preserving round flakes in both orientations.
-        var snow=GetNode<GpuParticles2D>("GPUParticles2D");
+        float fill=Math.Max(viewport.X/1280f,viewport.Y/720f);
         // The custom weather shader writes source-canvas positions. World
         // coordinates bypass this node's mobile scale/crop and leave the snow
         // in the old 1280x720 region. Keep this title field in local coordinates.
         snow.LocalCoords=true;
         snow.Scale=Vector2.One*fill;snow.Position=(viewport-new Vector2(1280,720)*fill)/2+new Vector2(0,-48)*fill;
         snow.VisibilityRect=new Rect2(-1024,-512,4096,2048);
-        GetNode<ColorRect>("ColorRect2").SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        // Build the responsive Options rows and lettering with the initial
-        // title layout. The first tap should start its authored fade without
-        // waiting for atlas readback, matte removal and font fitting.
-        if(first)_engine.UiMgr.OptionsMenu.ConfigureMobileViewport(viewport,safe);
     }
+
     private void LayoutTitleRows(Control group)
     {
         var safe=_mobileSafe;
@@ -172,7 +181,9 @@ public partial class TitleMenu
         bool columns=group==Special && !portrait;
         group.CustomMinimumSize=Vector2.Zero;
         group.Size=new Vector2(Math.Min(columns?640:320,safe.Size.X-32),1);
-        var buttons=group.GetChildren().OfType<Wa2Button>().Where(b=>b.Visible && b!=QuitButton).ToArray();
+        // Reserve the Specials row even while progression keeps the button hidden.
+        var buttons=group.GetChildren().OfType<Wa2Button>()
+            .Where(b=>b!=QuitButton && (b.Visible || b==SpecialButton)).ToArray();
         float row=portrait?50:44;
         int rows=columns?(buttons.Length+1)/2:buttons.Length;
         float width=group.Size.X/(columns?2:1);

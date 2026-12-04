@@ -52,8 +52,17 @@ public partial class Wa2MobileReader : Control
     private bool _autoFollowing;
     private double _autoScrollStart,_autoProgressStart;
     private ulong _lastTouch;
+    private Vector2 _viewportSize;
+    private bool _outsidePress;
+    private ulong _outsidePressTime;
+    private const ulong OutsideTapLimitMs=550;
     internal Rect2 DefaultFrame {get;private set;}
     public Rect2 InputRect=>GetGlobalRect();
+    private bool TapAnywhere=>_engine!=null && !_engine.Prefs.Placement.Editing && _engine.Prefs.GetConfig("reader_tap_anywhere")==1;
+    public Rect2 TouchRect=>TapAnywhere?new Rect2(Vector2.Zero,_viewportSize):InputRect;
+    public override bool _HasPoint(Vector2 point) =>
+        new Rect2(Vector2.Zero,Size).HasPoint(point) ||
+        TapAnywhere && OwnsReaderInput() && TouchRect.HasPoint(GetGlobalTransformWithCanvas()*point);
     public bool AcceptsInput=>OwnsReaderInput();
     public Rect2 ReadingRect=>_clip.GetGlobalRect();
     public Wa2Label Body=>_body;
@@ -165,6 +174,7 @@ public partial class Wa2MobileReader : Control
     public void Configure(Vector2 viewport,Rect2 safe,Rect2 art,float dockTop,float requestedFont=19,bool hidden=false,bool book=false,
         float? dockAnchorTop=null,float? dialogueDockTop=null)
     {
+        _viewportSize=viewport;
         var adv=_engine.AdvMain;
         var ui=_engine.UiMgr;
         ui.UiQueue.TryPeek(out var current);
@@ -716,7 +726,7 @@ public partial class Wa2MobileReader : Control
         if(touch.Canceled)return;
         if(gesture==TouchGesture.Pending && offset.Length()<8)
         {
-            Tap();
+            if(!_outsidePress || TapAnywhere && Time.GetTicksMsec()-_outsidePressTime<OutsideTapLimitMs)Tap();
             return;
         }
         if(gesture!=TouchGesture.Horizontal || Math.Abs(offset.X)<40 || Math.Abs(offset.X)<Math.Abs(offset.Y)*1.5f)return;
@@ -762,6 +772,11 @@ public partial class Wa2MobileReader : Control
                 return;
             }
             Vector2 offset=toLocal*drag.Position-_down;
+            if(_outsidePress && offset.Length()>=8)
+            {
+                _touchGesture=TouchGesture.Canceled;
+                return;
+            }
             if(_touchGesture==TouchGesture.Held && offset.Length()>=8)
             {
                 StopHeldSkip();
@@ -793,16 +808,31 @@ public partial class Wa2MobileReader : Control
             if(touch is {Index:0,Pressed:true,Canceled:false})
             {
                 _down=touch.Position;
+                _outsidePress=!new Rect2(Vector2.Zero,Size).HasPoint(_down);
+                _outsidePressTime=Time.GetTicksMsec();
                 _touchOrigin=GetGlobalRect();
                 _touchGesture=TouchGesture.Pending;
-                if(_engine.Prefs.GetConfig("checkskip")==1)_holdTimer.Start();
+                if(!_outsidePress && _engine.Prefs.GetConfig("checkskip")==1)_holdTimer.Start();
             }
             AcceptEvent();
         }
         else if(input is InputEventMouseButton mouse)
         {
             if(mouse.ButtonIndex==MouseButton.Left && Time.GetTicksMsec()>_lastTouch+500)
-            {if(mouse.Pressed){_down=mouse.Position;_mousePressed=true;_mouseDragged=false;}else{bool tap=_mousePressed && !_mouseDragged && mouse.Position.DistanceTo(_down)<8;_mousePressed=false;if(tap)Tap();}}
+            {
+                if(mouse.Pressed)
+                {
+                    _down=mouse.Position;_mousePressed=true;_mouseDragged=false;
+                    _outsidePress=!new Rect2(Vector2.Zero,Size).HasPoint(_down);
+                    _outsidePressTime=Time.GetTicksMsec();
+                }
+                else
+                {
+                    bool tap=_mousePressed && !_mouseDragged && mouse.Position.DistanceTo(_down)<8;
+                    _mousePressed=false;
+                    if(tap && (!_outsidePress || TapAnywhere && Time.GetTicksMsec()-_outsidePressTime<OutsideTapLimitMs))Tap();
+                }
+            }
             if(!_book && mouse.Pressed && mouse.ButtonIndex is MouseButton.WheelDown or MouseButton.WheelUp){StopAutoForReading();_bar.Value+=mouse.ButtonIndex==MouseButton.WheelDown?48:-48;}
             AcceptEvent();
         }
@@ -811,7 +841,7 @@ public partial class Wa2MobileReader : Control
             // Track the whole drag, not only where it ends: moving away and
             // returning to the press point must never turn a scroll into Next.
             if(motion.Position.DistanceTo(_down)>8)_mouseDragged=true;
-            if(_mouseDragged && !_book){StopAutoForReading();_bar.Value-=motion.Relative.Y;}
+            if(_mouseDragged && !_book && !_outsidePress){StopAutoForReading();_bar.Value-=motion.Relative.Y;}
             AcceptEvent();
         }
     }

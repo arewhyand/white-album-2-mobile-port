@@ -31,7 +31,8 @@ public partial class Wa2PhoneUi
         _androidPreferences.Load(AndroidPreferencesPath);
         foreach (var preference in PhoneChoices)
         {
-            int value = _androidPreferences.GetValue("mobile", preference.action, PhonePreference(preference.action)).AsInt32();
+            int value = preference.action == "native_mix_audio" ? (_androidServices?.Call("mixesOtherAudio").AsBool() == true ? 1 : 0)
+                : _androidPreferences.GetValue("mobile", preference.action, PhonePreference(preference.action)).AsInt32();
             if (value >= 0 && value < preference.labels.Length) _phonePreferences[preference.action] = value;
         }
         ApplyAndroidOrientation();
@@ -227,6 +228,12 @@ public partial class Wa2PhoneUi
             var option = selection.AsGodotDictionary();
             string name = option["action"].AsString();
             int value = option["index"].AsInt32();
+            if (name == "native_mix_audio")
+            {
+                AndroidServices().Call("setMixOtherAudio", value == 1);
+                Act($"phone_applied:{name}:{value}");
+                return;
+            }
             _androidPreferences.SetValue("mobile", name, value);
             if (_androidPreferences.Save(AndroidPreferencesPath) != Error.Ok) throw new IOException("Could not save the mobile setting.");
             Act($"phone_applied:{name}:{value}");
@@ -238,6 +245,7 @@ public partial class Wa2PhoneUi
             case "native_restore_mobile_defaults":
                 _androidPreferences.Clear();
                 if (_androidPreferences.Save(AndroidPreferencesPath) != Error.Ok) throw new IOException("Could not save the mobile settings.");
+                AndroidServices().Call("setMixOtherAudio", false);
                 Act("phone_mobile_defaults_restored");
                 ApplyAndroidOrientation();
                 break;

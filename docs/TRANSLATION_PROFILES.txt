@@ -121,4 +121,8 @@ Special Contents keeps its own saves. Switch from the catalog after saving
 manually. Add another translation through the importer to keep the base archive
 with its existing save namespace. Main-game cross-patch save verification does
 not apply to the companion. The legacy companion includes two user-supplied PDFs
-and seven titles provided in web format. Japanese and MAO use in-engine novels.
+and seven titles provided in web format. The mobile catalog opens the supplied
+PDFs and reads the text saved in each local HTML file. Three HTML files contain
+an excerpt and links to further material outside the installation. Japanese
+and MAO use in-engine novels. Import the companion patch for each provider
+you want to select. A main-game patch alone supplies no companion translation.

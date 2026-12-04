@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.0 build 62
+
+### Special Contents
+
+- Refined the portrait and landscape menus with the original artwork, contextual help, music, and sound effects.
+- Added switching between verified MAOTL and Todokanai patches. Japanese and the two English editions keep separate Special Contents saves and reading positions.
+- Open supported Todokanai Digital Novel PDFs and local text from the catalog when the relevant files are imported.
+- Updated Voice Drama with chapter controls, seeking, pause and resume, and restart. The last chapter and position are restored before the player appears, and chapter highlights clear when the press ends. English playback labels and matching imported captions appear in the revised information panel.
+
+### Reading and settings
+
+- Added **Tap anywhere to advance** and **Allow other audio**. The audio option lets music or podcasts from other apps continue alongside WA2.
+- Fixed extra spaces and unwanted line breaks in the full-page reader, including split sentences in verified English patches.
+- **Menu Animations → Off** hides snowfall on the title and Special Contents menus. Story snowfall still plays.
+
+### Saves and menus
+
+- Hold a numbered save or Quick Save in Save or Load to delete it after confirmation. An existing Quick Save can also be overwritten from Save.
+- Improved spacing above the Save and Load navigation and kept **Restore Default** in place during scrolling.
+- Reserved a row for **Specials** on the base-game title menu so the surrounding controls stay in place when it unlocks.
+
 ## 0.4.0 build 61
 
 - Added a touch layout editor for the main game and Special Contents. It supports separate portrait and landscape placements, edge resizing for the full-page reader, and a sample scene at the title.

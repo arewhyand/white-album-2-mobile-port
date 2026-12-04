@@ -171,10 +171,11 @@ public partial class Wa2PhoneUi : Node
             ["sharedDock"] = SharedDock?.Visible == true,
             ["scriptedSequence"] = game?.DemoMode == true,
             ["sharedReader"] = SharedReader?.Visible == true,
+            ["tapAnywhere"] = game?.Prefs.GetConfig("reader_tap_anywhere")==1,
             ["sharedChoices"] = SharedChoices?.Visible == true,
             ["sharedCaption"] = !_voiceOver && SharedCaption!=null,
             ["sharedChoiceRect"] = SharedChoices?.Visible == true ? new GArray {SharedChoices.InputRect.Position.X,SharedChoices.InputRect.Position.Y,SharedChoices.InputRect.Size.X,SharedChoices.InputRect.Size.Y} : new GArray(),
-            ["sharedReaderRect"] = SharedReader?.AcceptsInput == true ? new GArray {SharedReader.InputRect.Position.X,SharedReader.InputRect.Position.Y,SharedReader.InputRect.Size.X,SharedReader.InputRect.Size.Y} : new GArray(),
+            ["sharedReaderRect"] = SharedReader?.AcceptsInput == true ? new GArray {SharedReader.TouchRect.Position.X,SharedReader.TouchRect.Position.Y,SharedReader.TouchRect.Size.X,SharedReader.TouchRect.Size.Y} : new GArray(),
             ["sharedDockRect"] = SharedDock?.Visible == true ? new GArray {SharedDock.InputRect.Position.X,SharedDock.InputRect.Position.Y,SharedDock.InputRect.Size.X,SharedDock.InputRect.Size.Y} : new GArray(),
             ["sharedDockTouchRect"] = dockTouchRect.HasArea() ? new GArray {dockTouchRect.Position.X,dockTouchRect.Position.Y,dockTouchRect.Size.X,dockTouchRect.Size.Y} : new GArray(),
             ["read"] = game?.HasReadMessage ?? false,
@@ -232,13 +233,16 @@ public partial class Wa2PhoneUi : Node
     {
         var text = new StringBuilder();
         string previousSpeaker="";
+        bool joinsPrevious=false;
         for (int n = first<0?Math.Max(0,entries.Count-51):first; n < entries.Count - 1; n++)
         {
             string line = Clean(entries[n].Text ?? "", entries[n].Segment, n==first?firstSegment:0);
             if (line.Length == 0) continue;
             string speaker = Clean(entries[n].Name ?? "");
             if (StartsBookSpeakerRun(speaker,ref previousSpeaker)) text.Append(speaker).Append(":\n");
-            text.Append(line.TrimEnd()).Append(entries[n].JoinsNextInBook?" ":"\n\n");
+            text.Append(joinsPrevious?line.Trim():line.TrimEnd());
+            joinsPrevious=entries[n].JoinsNextInBook;
+            text.Append(joinsPrevious?" ":"\n\n");
         }
         return text.ToString();
     }
@@ -603,6 +607,8 @@ public partial class Wa2PhoneUi : Node
             }
         }
         if(command=="edition_pdf_unavailable") { game?.UiMgr.OpenNotice("This PDF could not be opened."); return; }
+        if(command=="phone_audio_unavailable") { game?.UiMgr.OpenNotice("iOS could not change audio playback. Try again after the interruption ends."); return; }
+        if(command=="phone_audio_reset_failed") { game?.UiMgr.OpenNotice("Game settings were reset. iOS could not reset the device settings during the audio interruption."); return; }
         if (command is "notice_close" or "notice_suppress:translation")
         {
             if (command == "notice_suppress:translation" && game != null) { game.Prefs.SetConfig("translation_notices", 0); game.Prefs.Save(); }
@@ -1035,7 +1041,10 @@ public partial class Wa2PhoneUi : Node
             catch (Exception ex) { detail = ex.Message; available = false; }
             rows.Add(Row(name + (id == active ? "  [ACTIVE]" : ""), "language:" + id, detail, available && atTitle && id != active));
         }
-        Present("Game language", rows, atTitle ? "Each language keeps its own saves and progress. Todokanai and MAO share the English profile. Interface labels remain in English." : "Return to the title before changing game language. Your saves and progress stay in their current language.");
+        bool companion = Wa2EngineMain.Engine == null ? Wa2TranslationProfiles.IsSpecialFolder(_launcher.PhoneResourceDirectory) : Wa2GameData.Current.IsSpecialContents;
+        string profiles = companion ? "Japanese, Todokanai and MAO use separate Special Contents saves and reading positions." :
+            "Each language keeps its own saves and progress. Todokanai and MAO share the English profile.";
+        Present("Game language", rows, atTitle ? profiles : "Return to the title before changing game language. Your saves and progress stay in their current language.");
     }
     private async void ApplyLanguage(string language)
     {
@@ -1082,14 +1091,15 @@ public partial class Wa2PhoneUi : Node
             powerInfo=$"{choice} · {(LowPowerActive?"Active":"Inactive")}. {powerInfo}";
         }
         rows.Add(Row("Low Power Mode", "native_low_power", powerInfo));
+        rows.Add(Row("Allow other audio", "native_mix_audio", "Let music and podcasts from other apps play alongside the game."));
         var animations = Row("Menu animations", "native_animations", IsPowerLocked("native_animations") ?
-            "Off while Low Power Mode is active" : "Title, buttons and touch effects. Follows Reduce Motion.", !IsPowerLocked("native_animations")); animations["page"] = 3;
+            "Off while Low Power Mode is active" : "Controls menu motion and falling snow on menus. Follows Reduce Motion.", !IsPowerLocked("native_animations")); animations["page"] = 3;
         rows.Add(Row("Skipping", "native_skip_policy", game.Prefs.AllowUnreadSkipping ? "Unread skipping enabled" : "Read text only"));
         rows.Add(Row("Translation", "translations", Wa2GameData.Current.TranslationLabel));
         foreach (GDict row in rows)
         {
             string action = row["action"].AsString();
-            row["page"] = action.StartsWith("volume:") ? 1 : action is "native_orientation" or "native_scene_layout" or "native_backdrop" or "native_low_power" or "licenses" or "translations" ? 3 : 0;
+            row["page"] = action.StartsWith("volume:") ? 1 : action is "native_orientation" or "native_scene_layout" or "native_backdrop" or "native_low_power" or "native_mix_audio" or "licenses" or "translations" ? 3 : 0;
         }
         Wa2PhoneOptions.Add(rows, game.Prefs);
         rows.Add(animations);
@@ -1119,7 +1129,7 @@ public partial class Wa2PhoneUi : Node
             "volume:0", "volume:1", "volume:3", "volume:2", "setting:page_voice", "setting:ero_voice",
             "native_orientation", "native_scene_layout", "native_backdrop", "setting:hide_character_portraits", "setting:background_dim", "native_low_power",
             "setting:portrait_scene_y","setting:portrait_reader_y","setting:portrait_dock_y","setting:win_alpha_command",
-            "setting:dock_style", "setting:dock_left_handed", "setting:dock_quick_shortcuts", "setting:reader_next_swipe", "setting:reader_backlog_swipe",
+            "setting:dock_style", "setting:dock_left_handed", "setting:dock_quick_shortcuts", "setting:reader_tap_anywhere", "setting:reader_next_swipe", "setting:reader_backlog_swipe",
             "native_animations", "native_tap_feedback", "languages", "translations",
             "setting:auto_resume", "setting:yes_no", "setting:hide_save_previews", "save_transfers", "setting:translation_notices", "restore_notices", "restore_settings", "confirm_title", "game_setup", "resource_diagnostics", "licenses"
         };
@@ -1151,9 +1161,9 @@ public partial class Wa2PhoneUi : Node
         var game = Wa2EngineMain.Engine;
         string active = game == null || Wa2GameData.Current.Language != "en" ? "" : Wa2GameData.Current.TranslationId;
         bool special=Wa2TranslationProfiles.IsSpecialFolder(directory);
-        bool verifiedBase = profiles.Find(p => p.Id == "installed")?.Verified == true;
+        bool canSelectAlternate = Wa2TranslationProfiles.CanSelectAlternate(directory, profiles.Find(p => p.Id == "installed"));
         bool customProfile = System.IO.File.Exists(System.IO.Path.Combine(directory, "languages", "en.cfg"));
-        string installed = OS.GetName() == "Android" ? "Installed on this device. " : "Installed on this iPhone. ";
+        const string installed = "Installed on this device. ";
         var rows = new GArray();
         foreach (var profile in profiles)
         {
@@ -1162,7 +1172,7 @@ public partial class Wa2PhoneUi : Node
                     game==null ? "Selected for English. " : "Ready to apply. " : installed) +
                 (profile.Id == "installed" ? "Included with your game import. " : "Additional patch. ") +
                 (profile.Verified ? (special ? "Separate edition saves." : "Shared saves verified.") : "Revision not verified for switching."),
-                !customProfile && (profile.Id == "installed" || verifiedBase && profile.Verified));
+                !customProfile && (profile.Id == "installed" || canSelectAlternate && profile.Verified));
             row["badge"] = profile.Id == active ? "Active" : profile.Id == selected ? "Selected" : "Installed";
             row["offerKeepCurrent"] = profile.Id==active && selected!=active && !customProfile;
             if(row["offerKeepCurrent"].AsBool())
@@ -1180,7 +1190,7 @@ public partial class Wa2PhoneUi : Node
             useEnglish["primary"]=true;
             rows.Insert(0,useEnglish);
         }
-        else if (game!=null && !customProfile && selected != active)
+        else if (game!=null && !customProfile && profiles.Any(p => p.Id == selected) && selected != active)
         {
             bool reading = game.State == Wa2EngineMain.GameState.GAME;
             bool canResume = !special && Wa2GameData.Current.Language == "en" && CanSave(game);

@@ -49,7 +49,7 @@ public partial class Wa2QuickSaveCard : Wa2Button
     private void HighlightPlate(bool highlighted) =>
         _plate.Modulate=highlighted ? new Color(1.25f,1.25f,1.25f,1) : Colors.White;
 
-    public void Refresh(Wa2EngineMain game)
+    public void Refresh(Wa2EngineMain game,bool saving=false)
     {
         ReadablePath=game.GameSav.GetReadableQuickSavePath();
         _previewHidden=game.Prefs.HideSavePreviews;
@@ -85,7 +85,7 @@ public partial class Wa2QuickSaveCard : Wa2Button
         _plate.Texture=new AtlasTexture {Atlas=Wa2Resource.GetTgaImage("sys_00011.tga"),Region=new Rect2(0,Disabled?176:232,312,48)};
         _preview.Visible=!Disabled && !_previewHidden;
         _date.Visible=!Disabled;
-        AccessibilityName=Disabled?"Quick save unavailable":$"Load quick save, {_timestamp}";
+        AccessibilityName=Disabled?"Quick save unavailable":$"{(saving?"Overwrite":"Load")} quick save, {_timestamp}";
         if(_percentage is {} percentage)AccessibilityName+=", "+percentage.Label;
         Layout();
     }

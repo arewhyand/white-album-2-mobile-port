@@ -20,6 +20,7 @@ public partial class Wa2PhoneUi
         ("native_text_layout","Text layout",new[]{"Dialogue panel","Full-screen reading"}),
         ("native_scene_layout","Scene layout",new[]{"Original framing","Portrait composition"}),
         ("native_low_power","Low Power Mode",new[]{"Follow System","On","Off"}),
+        ("native_mix_audio","Allow other audio",new[]{"Off","On"}),
         ("native_animations","Menu animations",new[]{"Off","Subtle","Standard"}),
         ("native_tap_feedback","Touch feedback",new[]{"Off","Subtle snowflake","Larger snowflake"}),
         ("native_backdrop","Backdrop",new[]{"Plain","Soft scene colors","Winter ornaments"})
@@ -71,8 +72,8 @@ public partial class Wa2PhoneUi
             "Display"=>new[]{"native_low_power","native_orientation","native_scene_layout","native_backdrop",
                 "setting:hide_character_portraits","setting:background_dim"},
             "Reading"=>new[]{"native_text_size","setting:reader_spacing","native_text_layout","setting:reader_page_tint","setting:read_per_translation","setting:"+Wa2ChapterProgress.Preference},
-            "Touch"=>new[]{"setting:dock_style","setting:dock_left_handed","setting:dock_quick_shortcuts","setting:reader_next_swipe","setting:reader_backlog_swipe","setting:checkskip","setting:"+Wa2StoryHaptics.Preference,"native_animations","native_tap_feedback"},
-            _=>new[]{"languages","setting:auto_resume","setting:yes_no","setting:hide_save_previews","save_transfers","setting:translation_notices","restore_notices","confirm_title","game_setup","resource_diagnostics","licenses"}};
+            "Touch"=>new[]{"setting:dock_style","setting:dock_left_handed","setting:dock_quick_shortcuts","setting:reader_tap_anywhere","setting:reader_next_swipe","setting:reader_backlog_swipe","setting:checkskip","setting:"+Wa2StoryHaptics.Preference,"native_animations","native_tap_feedback"},
+            _=>new[]{"languages","native_mix_audio","setting:auto_resume","setting:yes_no","setting:hide_save_previews","save_transfers","setting:translation_notices","restore_notices","confirm_title","game_setup","resource_diagnostics","licenses"}};
         var rows=new GArray();
         if(_extrasCategory=="Display") {
             var game=Wa2EngineMain.Engine;
@@ -123,6 +124,7 @@ public partial class Wa2PhoneUi
             if(action=="setting:dock_quick_shortcuts")row["detail"]="Show or hide Quick Save and Quick Load. Regular Save and Load stay available.";
             if(action=="setting:hide_save_previews")row["detail"]="Hide saved screenshots, excerpts, and chapter details.";
             if(action=="setting:hide_character_portraits")row["detail"]="Show or hide character sprites during reading.";
+            if(action=="setting:reader_tap_anywhere")row["detail"]="Tap empty space outside the text to continue reading.";
             if(action=="setting:reader_next_swipe")row["detail"]="Swipe across the dialogue to read on.";
             if(action=="setting:reader_backlog_swipe")row["detail"]="Swipe across the dialogue to open the backlog.";
             if(action=="setting:"+Wa2ChapterProgress.Preference && Wa2EngineMain.Engine.ChapterProgress==null)
@@ -140,6 +142,7 @@ public partial class Wa2PhoneUi
                 "Touch" when Wa2PhoneOptions.IsSwipeSetting(action.StartsWith("setting:")?action[8..]:"")=>"READING SWIPES",
                 "Touch" when action.StartsWith("setting:dock_")=>"READING DOCK",
                 "Touch"=>"INPUT & EFFECTS",
+                "System" when action=="native_mix_audio"=>"AUDIO SETTING",
                 _=>action is "translations" or "languages"?"LANGUAGE SETTING":action is "resource_diagnostics" or "licenses"?"INFORMATION":"PROGRESS & CONFIRMATIONS"};
             rows.Add(row);
         }

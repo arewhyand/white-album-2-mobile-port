@@ -118,6 +118,8 @@ public partial class LoadSaveMenu
 
 #if DEBUG
     public bool InspectLandscapeSaveFooter() =>
+        (!_quickCard.Disabled || _saveScroll.GetGlobalRect().End.Y + DataSlots.GetThemeConstant("v_separation") <=
+            (_quickCard.Visible ? _quickCard.GetGlobalRect() : _previousPage.GetGlobalRect()).Position.Y + .01f) &&
         (!_quickCard.Visible || _quickCard.GetGlobalRect().End.Y<=_pageCaption.GetGlobalRect().Position.Y &&
             Mathf.IsEqualApprox(_quickCard.GetGlobalRect().GetCenter().X,_pageCaption.GetGlobalRect().GetCenter().X)) &&
         _previousPage.GetGlobalRect().End.X<=_pageCaption.GetGlobalRect().Position.X &&
@@ -134,12 +136,13 @@ public partial class LoadSaveMenu
         _previousPage.Size=_nextPage.Size=new Vector2(44,44);
         _pageCaption.Position=nav.Position+new Vector2(48,0);
         _pageCaption.Size=new Vector2(nav.Size.X-96,44);
-        // On load, give the quick slot its own centered row; save uses this
-        // space for numbered slots. The arrows keep the same anchor either way.
+        // An occupied quick save can also be managed from Save.
         var quick=CenterPageControls(content,_saveViewport.X/2,navY-44,Math.Min(228,_saveScroll.Size.X));
         _quickCard.Position=quick.Position;
         _quickCard.Size=quick.Size;
-        float bottom=_mode==DataMode.Load?quick.Position.Y-6:navY-2;
+        float footerTop=_quickCard.Visible?quick.Position.Y:navY;
+        float gap=_quickCard.Disabled?DataSlots.GetThemeConstant("v_separation"):6;
+        float bottom=footerTop-gap;
         _saveScroll.Size=new Vector2(_saveScroll.Size.X,Math.Max(44,bottom-_saveScroll.Position.Y));
         _saveTrack.Position=new Vector2(_saveScroll.Position.X+_saveScroll.Size.X,_saveScroll.Position.Y);
         _saveTrack.Size=new Vector2(44,_saveScroll.Size.Y);
@@ -164,6 +167,8 @@ public partial class LoadSaveMenu
     private void RefreshMobileSavePage()
     {
         if(_saveScroll==null)return;
+        _quickCard.Refresh(_engine,_mode==DataMode.Save);
+        _quickCard.Visible=_mode==DataMode.Load || !_quickCard.Disabled;
         LayoutMobileSaveFooter();
         // The numbered layout reads down each original column.
         for(int i=0;i<_slots.Length;i++)
@@ -174,8 +179,6 @@ public partial class LoadSaveMenu
         MobileFrame.Header=PageTop.Texture;MobileFrame.QueueRedraw();
         GetNode<TextureRect>("MobileTitleBackdrop").Hide();
         _pageCaption.Texture=new AtlasTexture {Atlas=Wa2Resource.GetTgaImage("sys_01022.tga"),Region=new Rect2(144,_mode==DataMode.Save?0:40,288,40)};
-        _quickCard.Visible=_mode==DataMode.Load;
-        if(_quickCard.Visible)_quickCard.Refresh(_engine);
         NewDataTexture.Hide(); // New Data is placed inside its actual card below.
         var outline=Wa2Resource.GetTgaImage(_mode==DataMode.Save?"sys_01011.tga":"sys_02011.tga");
         foreach(DataSlot slot in DataSlots.GetChildren())
@@ -195,7 +198,12 @@ public partial class LoadSaveMenu
     }
     private void OpenQuickSave()
     {
-        if(!CanInteractWithSlots() || _mode!=DataMode.Load || _quickCard.Disabled)return;
+        if(!CanInteractWithSlots() || _quickCard.Disabled)return;
+        if(_mode==DataMode.Save)
+        {
+            if(_engine.CanSavePassage)_engine.UiMgr.OpenConfirm("Overwrite quick save?","File Saved",true,()=>SaveData(null));
+            return;
+        }
         _engine.UiMgr.OpenConfirm("Load Quicksave?","",_engine.Prefs.GetConfig("yes_no")==1,
             ()=>LoadSelected(_engine.GameSav.LoadQuickSave));
     }

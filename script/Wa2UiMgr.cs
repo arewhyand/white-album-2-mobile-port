@@ -185,7 +185,12 @@ public partial class Wa2UiMgr : Control
 		_engine.Reset();
 		_engine.SubViewport.Hide();
 
-		if (SpecialCatalog != null) { SpecialCatalog.ShowTitle(); JumpScene(SpecialCatalog); }
+		if (SpecialCatalog != null)
+		{
+			SpecialCatalog.ShowTitle();
+			JumpScene(SpecialCatalog);
+			_engine.SoundMgr.SetSpecialMenuMusic(true);
+		}
 		else if (_engine.ReplayMode > 0 && TitleMenu.UsesSharedMobileLayout)
 		{
 			SceneReplayMenu.PrepareReplayReturn(_engine.ReplayMode);

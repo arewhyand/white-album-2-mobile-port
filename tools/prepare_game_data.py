@@ -30,10 +30,16 @@ def prepare(source, destination, subtitles=None, chapter_progress=None):
         relative = path.relative_to(source)
         top, suffix = relative.parts[0].lower(), path.suffix.lower()
         english_subtitles = relative.as_posix().lower() == "todokanai/subtitles"
-        edition_pdf = (len(relative.parts)==2 and top=="digital novel" and path.name.lower() in {
+        edition_document = (len(relative.parts) == 2 and top == "digital novel" and path.name.lower() in {
+            "his god, her savior.html", "after the festival - setsuna's 30 minutes.html",
+            "twinkle snow - delusions.html", "the ordeals of princess setsuna.html",
+            "sunny spring after the typhoon.html", "it's no longer the season of white album.html", "todokanai koi.html",
             "the snow melts and until it falls again.pdf", "the idol who forgot how to sing.pdf"})
         drama_captions = relative.as_posix().lower()=="subtitles/special.en.json"
-        if edition_pdf or drama_captions or (suffix == ".pak" and (len(relative.parts) == 1 or top == "ic")) or (top == "grp" and suffix == ".tga") or (top == "languages" and suffix == ".cfg") or (top == "subtitles" and suffix == ".yaml") or english_subtitles:
+        alternate_patch = (len(relative.parts) == 3 and top == "translations"
+                           and relative.parts[1].lower() in {"mao", "todokanai"}
+                           and path.name.lower() in {"en.pak", "subtitles", "special.en.json"})
+        if edition_document or alternate_patch or drama_captions or (suffix == ".pak" and (len(relative.parts) == 1 or top == "ic")) or (top == "grp" and suffix == ".tga") or (top == "languages" and suffix == ".cfg") or (top == "subtitles" and suffix == ".yaml") or english_subtitles:
             resources.append(path)
     if not resources:
         raise ValueError("No game archives were found in " + str(source))

@@ -154,6 +154,19 @@ public partial class Wa2EngineMain
             new() {Name="",Text="Current passage",Segment=0}
         };
         string jpPage=Wa2PhoneUi.BuildReadingPrefix(japanese);
+        checks["full_page_recognizes_unfinished_translated_clauses"] =
+            Wa2AdvMain.IsSplitReadingSentence("after dark~", " or went") &&
+            Wa2AdvMain.IsSplitReadingSentence("after dark,", "^or went") &&
+            Wa2AdvMain.IsSplitReadingSentence("I breathed", " the air");
+        checks["full_page_keeps_scripted_and_sentence_boundaries"] =
+            !Wa2AdvMain.IsSplitReadingSentence("What do I do?", "If I lose") &&
+            !Wa2AdvMain.IsSplitReadingSentence("Wait...", "before you") &&
+            !Wa2AdvMain.IsSplitReadingSentence("I thought--", "perhaps") &&
+            !Wa2AdvMain.IsSplitReadingSentence("finished.\"", "she said") &&
+            !Wa2AdvMain.IsSplitReadingSentence("the bell\\k", " rang") &&
+            !Wa2AdvMain.IsSplitReadingSentence("the bell", "\\k rang") &&
+            !Wa2AdvMain.IsSplitReadingSentence("the bell", "\nrang") &&
+            !Wa2AdvMain.IsSplitReadingSentence("ベルが", "鳴った。");
         checks["book_groups_unicode_names_and_resets_after_narration"] =
             jpPage=="春希:\nこんにちは。\n\n行こう。\n\n雪菜:\n待って。\n\n春希:\nうん。\n\nNarration\n\n春希:\n分かった。\n\n";
         using (var label = new Wa2Label()) {
@@ -196,6 +209,35 @@ public partial class Wa2EngineMain
                     .GroupBy(glyph=>glyph["y"].AsInt32()).Select(row=>row.First()["x"].AsInt32());
                 checks["full_page_removes_pc_padding_but_preserves_paragraphs"] =
                     starts.SequenceEqual(new[]{0,0}) && label.VisiblePlainText=="First paragraph. Second paragraph.";
+                // Separate script entries share a line in the full-page reader.
+                // The second entry can include PC padding in its reveal stream.
+                label.SetText("I breathed");
+                bool hasJoin=label.TryGetReadingContinuation(out var join);
+                int space=Wa2EnglishText.Advance(' ',label.FontSize,label.LineSpacing);
+                label.FirstLineIndent=(int)join.X;
+                var plainJoin=label.InspectLayout("the air",-1,0);
+                var paddedJoin=label.InspectLayout(" ^the air",-1,0);
+                var firstGlyph=paddedJoin["glyphs"].AsGodotArray()[0].AsGodotDictionary();
+                checks["full_page_join_uses_one_separator_with_or_without_source_padding"] =
+                    hasJoin && firstGlyph["character"].AsString()=="t" && firstGlyph["x"].AsInt32()==(int)join.X &&
+                    plainJoin["end"].AsVector2()==paddedJoin["end"].AsVector2() && label.VisiblePlainText=="the air";
+                label.PixelWidth=(int)join.X+3*space;
+                var exactFit=label.InspectLayout(" the",-1,0)["glyphs"].AsGodotArray()[0].AsGodotDictionary();
+                label.PixelWidth--;
+                var wrapped=label.InspectLayout(" the",-1,0)["glyphs"].AsGodotArray()[0].AsGodotDictionary();
+                checks["joined_word_uses_remaining_width_and_wraps_at_left_margin"] =
+                    exactFit["x"].AsInt32()==(int)join.X && exactFit["y"].AsInt32()==0 &&
+                    wrapped["x"].AsInt32()==0 && wrapped["y"].AsInt32()>0;
+                var joinedHistory=new List<BacklogEntry> {
+                    new() {Text="I breathed",Segment=0,JoinsNextInBook=true},
+                    new() {Text=" ^the air.",Segment=0}, new() {Text="Next passage.",Segment=0}
+                };
+                checks["native_history_uses_one_separator_after_live_entry_advances"] =
+                    Wa2PhoneUi.BuildReadingPrefix(joinedHistory)=="I breathed the air.\n\n";
+                label.FirstLineIndent=0;
+                label.ReflowPageProse=false;
+                label.SetText(" the");
+                checks["normal_dialogue_retains_source_prefix"]=label.VisiblePlainText==" the";
             }
             else
             {
@@ -296,14 +338,19 @@ public partial class Wa2EngineMain
                 dockRoundtrip.GetValue("DEFAULT","dock_style").AsInt32() == (int)Wa2DockStyle.Immersive;
             fixture.EraseSectionKey("DEFAULT", "reader_next_swipe");
             fixture.EraseSectionKey("DEFAULT", "reader_backlog_swipe");
+            fixture.EraseSectionKey("DEFAULT","reader_tap_anywhere");
             Prefs.EnsureConfigDefaults();
             result["older_settings_have_no_swipe_bindings"] = Prefs.GetConfig("reader_next_swipe")==0 &&
                 Prefs.GetConfig("reader_backlog_swipe")==0;
+            result["background_tap_is_opt_in"]=Prefs.GetConfig("reader_tap_anywhere")==0 &&
+                !Wa2PhoneOptions.TrySet(Prefs,"reader_tap_anywhere",2);
+            Wa2PhoneOptions.TrySet(Prefs,"reader_tap_anywhere",1);
             result["swipe_bindings_validate_range_and_conflicts"] = Wa2PhoneOptions.TrySet(Prefs,"reader_next_swipe",1) &&
                 !Wa2PhoneOptions.TrySet(Prefs,"reader_backlog_swipe",1) &&
                 !Wa2PhoneOptions.TrySet(Prefs,"reader_backlog_swipe",3) && Prefs.GetConfig("reader_backlog_swipe")==0 &&
                 Wa2PhoneOptions.TrySet(Prefs,"reader_backlog_swipe",2);
             using var swipeRoundtrip = new ConfigFile(); swipeRoundtrip.Parse(fixture.EncodeToText());
+            result["background_tap_survives_settings_roundtrip"]=swipeRoundtrip.GetValue("DEFAULT","reader_tap_anywhere").AsInt32()==1;
             result["swipe_bindings_survive_settings_roundtrip"] = swipeRoundtrip.GetValue("DEFAULT","reader_next_swipe").AsInt32()==1 &&
                 swipeRoundtrip.GetValue("DEFAULT","reader_backlog_swipe").AsInt32()==2;
             fixture.EraseSectionKey("DEFAULT","hide_save_previews");

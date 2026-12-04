@@ -1,6 +1,6 @@
 {
   "version": "0.4.0",
-  "build": 61,
+  "build": 62,
   "package_id": "org.wa2player.english",
   "chapter_index_sha256": "e80c8656d8d4c370ffda5ca1cc05f5e0db4a3f5e8e2de3de5db380c0bf5c1375",
   "ffmpeg_source": "ffmpeg-7.1.5.tar.xz",

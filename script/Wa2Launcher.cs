@@ -19,7 +19,8 @@ public partial class Wa2Launcher : Control
     public string PhoneResourceDirectory => _directory?.Text ?? "";
     public string PhoneLanguage => _language == null ? "en" : _languages[_language.Selected];
     private string InstalledLanguage =>
-        System.IO.File.Exists(Path.Combine(PhoneResourceDirectory,"en.pak")) ? "en" : "ja";
+        System.IO.File.Exists(Path.Combine(PhoneResourceDirectory,"en.pak")) ||
+        Wa2TranslationProfiles.IsSpecialFolder(PhoneResourceDirectory) && Wa2TranslationProfiles.List(PhoneResourceDirectory).Count > 0 ? "en" : "ja";
     public void PhonePlay() => Play();
     internal void PhoneOpenSavedGame() => PlayGame(directToTitle:true);
     public bool IsReloading { get; private set; }

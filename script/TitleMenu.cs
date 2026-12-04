@@ -232,11 +232,7 @@ public partial class TitleMenu : Control
 	private void RefreshProgression()
 	{
 		bool specials = _engine.SpecialsUnlocked;
-		if (SpecialButton.Visible != specials)
-		{
-			SpecialButton.Visible = specials;
-			if (UsesSharedMobileLayout) LayoutTitleRows(MenuBttons);
-		}
+		SpecialButton.Visible = specials;
 
 		SetChapterAvailability(ICButton, true, "");
 		SetChapterAvailability(CcButton, CanStart("2001"), "Complete Introductory Chapter to unlock.");
