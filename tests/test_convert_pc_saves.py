@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import importlib.util
+import hashlib
 from pathlib import Path
 import struct
 import unittest
@@ -100,5 +101,18 @@ class ConversionTests(unittest.TestCase):
         data = bytearray(348112)
         for i in range(128 * 128): data[0x58+i*4:0x5c+i*4] = bytes([3, 2, 1, 255])
         self.assertEqual(self.converter.thumbnail(data), bytes([1, 2, 3]) * (256 * 144))
+
+    def test_portable_transfer_binds_profile_code_text_and_payload(self):
+        class Scripts:
+            def read(self, name):
+                return {'2001.bnr': b'code', '2001.txt': b'dialogue'}[name]
+
+        payload = b'converted save'
+        transfer = self.converter.portable_save(payload, '2001', 'en', Scripts())
+        digest = lambda data: hashlib.sha256(data).digest()
+        self.assertEqual(transfer[:11], b'WA2SLOT1\x02en')
+        self.assertEqual(transfer[11:43], digest(b'2001\0' + digest(b'code') + digest(b'dialogue')))
+        self.assertEqual(transfer[43:75], digest(payload))
+        self.assertEqual(transfer[75:], payload)
 
 if __name__ == '__main__': unittest.main()

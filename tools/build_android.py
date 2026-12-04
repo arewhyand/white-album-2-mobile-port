@@ -98,10 +98,10 @@ def verify_apk(apk, abi, sdk, *, release=False):
 
 
 def parse_identity(badging):
-    package = re.search(r"^package: name='([^']+)' versionCode='(\d+)'", badging, re.MULTILINE)
+    package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']*)'", badging, re.MULTILINE)
     if package is None:
         raise RuntimeError('Could not read the APK identity.')
-    return package[1], int(package[2])
+    return package[1], int(package[2]), package[3]
 
 
 def signing_certificates(apk, sdk, env):
@@ -116,10 +116,14 @@ def signing_certificates(apk, sdk, env):
 def verify_update(previous, identity, certificates, sdk, env):
     aapt = sdk / 'build-tools/35.0.0' / ('aapt.exe' if os.name == 'nt' else 'aapt')
     details = subprocess.check_output([aapt, 'dump', 'badging', previous], text=True, encoding='utf-8')
-    old_package, old_version = parse_identity(details)
-    package, version = identity
-    if old_package != package or version <= old_version:
-        raise RuntimeError('An update must keep the application ID and increase the previous version code.')
+    old_package, old_build, old_name = parse_identity(details)
+    package, build, name = identity
+    version_pattern = r'([0-9]+\.[0-9]+)\.([0-9]+)'
+    old_patch, patch = re.fullmatch(version_pattern, old_name), re.fullmatch(version_pattern, name)
+    newer_patch = (build == old_build and old_patch and patch and patch[1] == old_patch[1]
+                   and int(patch[2]) > int(old_patch[2]))
+    if old_package != package or not (build > old_build or newer_patch):
+        raise RuntimeError('An update must keep the application ID and increase the build or patch version.')
     if certificates != signing_certificates(previous, sdk, env):
         raise RuntimeError('The signing certificate differs from the previous APK.')
 
