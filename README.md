@@ -8,7 +8,7 @@ An unofficial mobile port of the Windows visual novel WHITE ALBUM 2 for Android 
 
 ## Features
 
-- **Mobile reading.** Read in portrait or landscape with adjustable dialogue and full-page text, customizable layouts, and optional tap-anywhere advance.
+- **Mobile reading.** Read in portrait or landscape with adjustable dialogue and full-page text, customizable layouts, and touch controls.
 - **Resume on launch.** Pick up from your last reading position when automatic resume is enabled.
 - **Story haptics.** Optional vibration feedback on supported devices.
 - **Game setup and translations.** Check your game files and import supported English patches.
