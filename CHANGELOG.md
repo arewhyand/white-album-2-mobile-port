@@ -12,6 +12,7 @@
 ### Reading and settings
 
 - Added **Tap anywhere to advance** and **Allow other audio**. The audio option lets music or podcasts from other apps continue alongside WA2.
+- Expanded optional story haptics for incoming calls and texts, and added three timed impact cues across the main chapters.
 - Fixed extra spaces and unwanted line breaks in the full-page reader, including split sentences in verified English patches.
 - **Menu Animations → Off** hides snowfall on the title and Special Contents menus. Story snowfall still plays.
 

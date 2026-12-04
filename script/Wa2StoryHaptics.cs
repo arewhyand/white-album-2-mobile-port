@@ -26,30 +26,76 @@ internal static class Wa2StoryHaptics
         new(.68f, .24f, .105f, .375f, .012f, .014f)
     ];
 
+    private static readonly Pulse[] TextAlert = [new(.37f, .48f, .035f, Release: .010f)];
+    private static readonly Pulse[] KazusaPunch = [new(.67f, .72f, Time: .035f)];
+    private static readonly Pulse[] TableBump = [new(.52f, .22f, .062f, .045f, Release: .018f)];
+    private static readonly Pulse[] FistOnTable = [
+        new(.68f, .46f, Time: .045f), new(.38f, .18f, .062f, .053f, Release: .020f)
+    ];
+
     [DllImport("__Internal")]
     private static extern void wa2_phone_haptic([In] byte[] pattern, int length);
 
-    // VM position immediately after the sound instruction, for the original and both
-    // verified English bytecode layouts. Restore and menu previews bypass the script.
-    internal static void Play(Wa2EngineMain game, int sound)
+    private static bool Enabled(Wa2EngineMain game) =>
+        game.Script != null && game.Prefs.GetConfig(Preference) == 1 && !game.CanSkip();
+
+    // The common phone sounds retain the same meaning across the base and
+    // localized banks. Shared landline/ringback sounds need scene context.
+    private static Pulse[] PhoneSound(string script, int sound, uint position, bool looping) => (script, sound, position) switch {
+        // One incoming call starts the same non-looping sample twice in succession.
+        ("1011", 8193, 67784 or 68224) => null,
+        (_, 8193, _) => PhoneRing,
+        (_, 8459 or 8236, _) => TextAlert,
+        ("2513", 2206, _) when looping => PhoneRing,
+        ("7200", 2206, _) when !looping => TextAlert,
+        ("2020" or "2306" or "2402" or "2502" or "2503" or "2513" or "3104" or "3207" or "3904" or "6102", 2201, _) => PhoneRing,
+        _ => null
+    };
+
+    // Some scenes present a new phone event without a dedicated phone sound.
+    // These are literal VM message IDs shared by the original and both English banks.
+    internal static void PlayPhoneMessage(Wa2EngineMain game, int passage)
     {
-        if (game.Prefs.GetConfig(Preference) != 1 || game.CanSkip() ||
-            Wa2GameData.Current?.IsSpecialContents != false || game.Script == null) return;
-        var script = game.Script;
+        if(!Enabled(game))return;
+        var script=game.Script;
+        Pulse[] pulses=(script.ScriptName,passage) switch {
+            ("2028",150) or ("2029",612) => PhoneRing,
+            ("2321",182) => TextAlert,
+            _ => null
+        };
+        PlayPattern(script,-1,pulses);
+    }
+
+    // Positions follow the sound opcode in the original and verified localized
+    // bytecode. Anchoring to the authored sound preserves its timing and avoids
+    // triggering when the engine draws an existing line after a load.
+    internal static void Play(Wa2EngineMain game, int sound, bool looping = false)
+    {
+        if(!Enabled(game))return;
+        var script=game.Script;
+        var phone=PhoneSound(script.ScriptName,sound,script.ScriptPos,looping);
+        if(phone!=null)
+        {
+            PlayPattern(script,sound,phone);
+            return;
+        }
+        if(Wa2GameData.Current?.IsSpecialContents!=false)return;
         Pulse[] pulses = (script.ScriptName, sound, script.ScriptPos) switch {
             ("1004", 504, 42760 or 42920) => [new(.65f, .48f, Time: .010f), new(.45f, .17f, .085f, .040f, .028f, .020f)], // 190. Door strike and the frame shuddering.
+            ("1005", 7, 34528 or 34808) => KazusaPunch, // keyboardist introduction
             ("1005", 9, 195416 or 196616) => ShinKick, // passage 906
             ("1007", 8113, 81344 or 81944) => [new(.49f, .65f, Time: .015f)], // 396. Startled awake.
             ("1010", 8007, 1804 or 1964) => [new(.35f, .48f, Time: .040f)], // 7. Light study-session tap.
             ("2005", 8007, 50560 or 51240) => [new(.46f, .65f, Time: .040f)], // 230. First kitchen impact.
             ("2005", 8268, 51188 or 51868) => [new(.63f, .31f, .068f, .130f, Release: .018f)], // 233. The heavier contact follows the sound's lead-in.
+            ("2007", 4, 32364 or 33084) => TableBump, // Izumi bumps her head
             ("2007", 23, 46792 or 47552) => [new(.62f, .32f, Time: .045f), new(.36f, .16f, .060f, .055f, Release: .018f)], // 241. Dull bump after slipping.
             ("2019", 13, 160464 or 162304) => [new(.35f, .66f, Time: .030f)], // 759. Hand pushed aside.
             ("2019", 13, 168248 or 170128) => [new(.54f, .72f, Time: .030f)], // 809. The repeated gesture is more forceful.
             ("2024", 8152, 66644 or 67244) => [new(.51f, .25f, .085f, .055f, .010f, .018f), new(.33f, .33f, Time: .515f)], // 304. Two opening jostles in the longer commotion.
-            ("2027", 8193, 144900 or 145700) => PhoneRing, // passage 579
             ("2313", 8070, 28316 or 28436) => [new(.57f, .22f, .105f, .168f, .025f, .026f)], // 81. Rounded body contact as the sound swells.
             ("2313", 205, 256276 or 204004) => [new(.34f, .76f, Time: .015f)], // 1246. Box corner taps the head.
+            ("3008", 9, 2764) => FistOnTable, // conference room
             ("3009", 8064, 36732 or 36812) => [new(.48f, .52f, Time: .080f)], // 134. Hand pulled away.
             ("3013", 8420, 172236 or 173316) => [new(.31f, .10f, .072f, .100f, .018f, .015f)], // 762. Gentle fingertip contact.
             ("3016", 7, 63192 or 63792) => [new(.68f, .78f, Time: .075f)], // 338. Sudden cheek impact.
@@ -59,6 +105,11 @@ internal static class Wa2StoryHaptics
             ("1010_050", 8113, 404) => [new(.56f, .63f, Time: .015f)], // 1. Sudden wake-up tap.
             _ => default
         };
+        PlayPattern(script,sound,pulses);
+    }
+
+    private static void PlayPattern(Wa2Script script, int sound, Pulse[] pulses)
+    {
         if (pulses is not { Length: > 0 }) return;
         if (OS.GetName() == "Android" && Engine.HasSingleton("Wa2Android"))
             PlayAndroid(pulses, Engine.GetSingleton("Wa2Android"));

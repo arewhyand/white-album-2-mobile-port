@@ -188,7 +188,9 @@ public class Wa2Func
         // the script itself. This also resumes old saves at such boundaries.
         int start = args.Count - 3;
         if (start < 0) throw new InvalidOperationException("Message call requires three operands.");
-        SetMessageEx(args[start].Get(), args[start+1].Get(), args[start+2].Get(), mode, args[start]);
+        int passage=args[start+1].Get();
+        SetMessageEx(args[start].Get(), passage, args[start+2].Get(), mode, args[start]);
+        Wa2StoryHaptics.PlayPhoneMessage(_engine,passage);
     }
 	public void SetMessageEx(string text, int idx, int v3, int v4, Wa2Var textArgument = null)
 	{
@@ -598,7 +600,7 @@ public class Wa2Func
 	}
 	public bool SEP(List<Wa2Var> args)
 	{
-		Wa2StoryHaptics.Play(_engine, args[1].Get());
+		Wa2StoryHaptics.Play(_engine, args[1].Get(), args[3].Get() != 0);
 		// GD.Print(args.Count);
 		// GD.Print("循环播放:", args[3].Get());
 		// GD.Print("id:", args[1].Get());
