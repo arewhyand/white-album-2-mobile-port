@@ -27,7 +27,7 @@ An unofficial mobile port of the Windows visual novel WHITE ALBUM 2 for Android 
 
 ### iOS devices
 
-Download [iOS IPA for 0.4.2 Build 62][wa2-ios]. This public preview is unsigned and requires signing during installation. [SHA-256 checksums][wa2-checksums]
+Download [iOS IPA for 0.4.3 Build 62][wa2-ios]. This public preview is unsigned and requires signing during installation. [SHA-256 checksums][wa2-checksums]
 
 1. Install [Sideloadly](https://sideloadly.io/) on a Mac or Windows PC. On Windows, follow the prerequisites on the download page.
 2. Connect your iOS device by USB, unlock it, and accept the computer trust prompt if shown.
@@ -36,7 +36,7 @@ Download [iOS IPA for 0.4.2 Build 62][wa2-ios]. This public preview is unsigned 
 
 ### Android
 
-**Android 0.4.2 Build 62** is available as a public preview for compatible ARM64 phones and tablets running Android 7.0 or later with Vulkan. [Download the Android APK][wa2-android]
+**Android 0.4.3 Build 62** is available as a public preview for compatible ARM64 phones and tablets running Android 7.0 or later with Vulkan. [Download the Android APK][wa2-android]
 
 [Android release notes][wa2-release] · [SHA-256 checksums][wa2-checksums]
 
@@ -69,6 +69,8 @@ Open imported Todokanai PDFs and supported local text from **Digital Novel** in 
 2. Open the main game with matching game files and translation. Go to **Options → Mobile → System → Save transfers → Import a save → Browse** and select the `.sav`.
 3. Choose an empty slot and open it in **Load**.
 
+Starting in 0.4.3, you can also bring over gallery unlocks and completed endings. Copy the Windows main game's `Sys.sav` and choose **Import Sys.sav** from the same **Save transfers** screen. Review the additions before merging them with your existing mobile progress.
+
 [Full tutorial and supported Windows save formats](PC_SAVE_IMPORT.md).
 
 ## Troubleshooting and updates
@@ -86,8 +88,8 @@ The iOS app uses FFmpeg 7.1.5 under the GNU LGPL version 2.1 or later. [FFmpeg s
 
 OpenAI Codex was used in the development of this application.
 
-[wa2-ios]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.2-build.62/WA2-Mobile-0.4.2-build62.ipa
-[wa2-android]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.2-build.62/WA2-Mobile-0.4.2-build62.apk
-[wa2-release]: https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.2-build.62
-[wa2-checksums]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.2-build.62/SHA256SUMS.txt
-[wa2-ffmpeg]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.2-build.62/ffmpeg-7.1.5.tar.xz
+[wa2-ios]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.3-build.62/WA2-Mobile-0.4.3-build62.ipa
+[wa2-android]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.3-build.62/WA2-Mobile-0.4.3-build62.apk
+[wa2-release]: https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.3-build.62
+[wa2-checksums]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.3-build.62/SHA256SUMS.txt
+[wa2-ffmpeg]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.3-build.62/ffmpeg-7.1.5.tar.xz

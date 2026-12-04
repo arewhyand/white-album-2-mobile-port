@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Buffers.Binary;
 
 static class GlobalProgressChecks
 {
@@ -47,6 +48,74 @@ static class GlobalProgressChecks
             Check(File.ReadAllBytes(path).Length == 1 && File.ReadAllBytes(path + ".previous").Length == 2);
             string fresh = Path.Combine(root, "fresh.sav");
             Check(!new Wa2GlobalProgress(fresh).Dirty && ReaderSaveStore.IsValid(fresh, Wa2GlobalProgress.Validate));
+
+            int gallery = Wa2GlobalProgress.CgOffset;
+            int Flag(int id) => Wa2GlobalProgress.FlagOffset + 4 * id;
+            var progress = new Wa2GlobalProgress(fresh);
+            var transfer = new Wa2ProgressTransfer(new[] { 100100, 100200 }, new[] { 4 }, new[] { 300 });
+            progress.WriteByte(2, 0x40); // Existing read history.
+            progress.WriteByte(gallery + 100100, 1);
+            progress.WriteInt(Flag(1), 1);
+            progress.WriteInt(Flag(900), 73); // Unrelated, non-boolean data.
+            progress.Flush();
+            string incomingPath = Path.Combine(root, "Windows.sav"), exportedPath = Path.Combine(root, "PC-export.sav");
+            var windows = new byte[Wa2ProgressTransfer.WindowsSize];
+            windows[3] = 0xff;
+            windows[gallery + 100200] = 1;
+            foreach (int f in new[] { 21, 104, 300, 900 }) BinaryPrimitives.WriteInt32LittleEndian(windows.AsSpan(Flag(f)), 1);
+            File.WriteAllBytes(incomingPath, windows);
+            byte[] incoming = transfer.ReadWindowsFile(incomingPath);
+            var originalProgress = File.ReadAllBytes(fresh);
+            Check(transfer.Review(progress, incoming) == new Wa2ProgressTransfer.Changes(3, 1));
+            Check(File.ReadAllBytes(fresh).SequenceEqual(originalProgress));
+            Check(transfer.Merge(progress, incoming) == new Wa2ProgressTransfer.Changes(3, 1));
+            Check(progress.ReadByte(gallery + 100100) == 1 && progress.ReadInt(Flag(1)) == 1);
+            Check(progress.ReadByte(gallery + 100200) == 1 && progress.ReadInt(Flag(21)) == 1);
+            Check(progress.ReadByte(2) == 0x40 && progress.ReadByte(3) == 0 && progress.ReadInt(Flag(900)) == 73);
+            Check(File.ReadAllBytes(fresh + ".previous").SequenceEqual(originalProgress));
+            Check(!transfer.Merge(progress, incoming).Any);
+            Check(File.ReadAllBytes(incomingPath).SequenceEqual(windows));
+            transfer.Export(progress, exportedPath);
+            var export = transfer.ReadWindowsFile(exportedPath);
+            Check(export.Length == Wa2ProgressTransfer.WindowsSize && export[gallery + 100200] == 1);
+            Check(export[2] == 0 && BinaryPrimitives.ReadInt32LittleEndian(export.AsSpan(Flag(900))) == 0);
+            transfer.Reset(progress);
+            progress = new Wa2GlobalProgress(fresh);
+            Check(progress.ReadByte(gallery + 100100) == 0 && progress.ReadInt(Flag(21)) == 0 && progress.ReadInt(Flag(104)) == 0);
+            Check(progress.ReadByte(2) == 0x40 && progress.ReadInt(Flag(900)) == 73);
+            Check(transfer.Review(progress, export) == new Wa2ProgressTransfer.Changes(4, 2));
+            Directory.CreateDirectory(fresh + ".pending");
+            try { transfer.Merge(progress, export); throw new Exception("Simulated write failure did not fail"); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            Check(progress.ReadByte(gallery + 100100) == 0 && new Wa2GlobalProgress(fresh).ReadInt(Flag(21)) == 0);
+            Directory.Delete(fresh + ".pending");
+            windows[gallery + 100200] = 2;
+            File.WriteAllBytes(incomingPath, windows);
+            Reject(() => transfer.ReadWindowsFile(incomingPath));
+            File.WriteAllBytes(incomingPath, new byte[348112]);
+            Reject(() => transfer.ReadWindowsFile(incomingPath));
+
+            string resetRoot=Path.Combine(root,"app");
+            string[] appData=["saves/en/sys.sav","saves/ja/SYSTEM.ini","saves/en/quick.sav",
+                "saves/special/en-mao/sav00.sav","saves/chapter-progress/progress.bin",
+                "saves/en/recovery/autosave.sav","launcher.cfg","translation.cfg.pending","android-mobile.cfg.previous"];
+            const string archive="Wa2Res/en.pak";
+            foreach(string relative in appData.Append(archive))
+            {
+                string file=Path.Combine(resetRoot,relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllText(file,relative);
+            }
+            Wa2FactoryReset.ClearShared(resetRoot);
+            Check(appData.All(file=>File.Exists(Path.Combine(resetRoot,file))));
+            Wa2FactoryReset.Begin(resetRoot);
+            Wa2FactoryReset.ClearShared(resetRoot);
+            Wa2FactoryReset.ClearShared(resetRoot);
+            Check(Wa2FactoryReset.Pending(resetRoot) && appData.All(file=>!File.Exists(Path.Combine(resetRoot,file))));
+            Check(File.ReadAllText(Path.Combine(resetRoot,archive))==archive);
+            Wa2FactoryReset.Finish(resetRoot);
+            Check(!Wa2FactoryReset.Pending(resetRoot));
+
             // Plain settings retain their external text format under the same
             // publication/backup algorithm used by sealed binary state.
             string settings = Path.Combine(root, "SYSTEM.ini");

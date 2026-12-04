@@ -12,8 +12,21 @@ Select a compatible original Windows `.sav` in the app. The app converts the sav
 ## Supported saves
 
 - The importer supports the verified main-game PC v2 layout with VM 1.00 (348,112 bytes), including stable dialogue and supported route choices. If a snapshot uses an unsupported script frame, make a new numbered save at a regular dialogue line on Windows.
-- The matching scene, reading position, choices, route variables, and thumbnail carry over. System-wide unlocks, settings, backlog, and transient effects stay with the original installation. Keep files such as `sys.sav` and `SYSTEM.ini` with the Windows game. Special Contents uses a separate save profile and is outside this Windows import workflow.
+- The matching scene, reading position, choices, route variables, and thumbnail carry over with a numbered save. Settings, backlog, and transient effects stay with the original installation. Special Contents uses a separate save profile and is outside this Windows import workflow.
 - If the saved passage or scene fails validation, check the game edition, revision, and translation in Game Setup. If an existing slot is selected, the app asks for confirmation before replacing it.
+
+## Transfer gallery and ending progress
+
+The separate Windows `Sys.sav` contains gallery and clear records. In the Windows Documents folder, look under `Leaf/WHITE ALBUM2`. Back up this file before copying it to your Android or iOS device.
+
+1. Open the main game in the mobile language profile you want to update. Choose **Options → Mobile → System → Save transfers** and find **Gallery & endings** below **Numbered saves**.
+2. Select **Import Sys.sav → Browse** and pick the Windows file. Review the additions, then choose **Merge**. Import adds missing gallery items and story records. Existing mobile unlocks, numbered saves, settings, and read history are preserved.
+3. Use **Export Sys.sav** to create a Windows-format copy of the profile's gallery unlocks and story records. The file covers CG variations, music, scene replays, chapter clears and endings. Export only writes the file you save through the picker. Back up any existing Windows file before replacing it, since the export carries only these supported records.
+4. Choose **Reset progress** and confirm to clear those same unlocks and records in the active mobile main-game profile. Chapter and replay access can lock again. Numbered saves, Quick Save, read history and settings stay in place.
+
+The supported Windows file is 2,528,384 bytes and comes from the main game. Choose the main-game file when transferring from an installation that also has Special Contents. Keep `SYSTEM.ini` with the Windows game.
+
+**Reset all app data** is a separate action under **All Profiles** on the same screen. After confirmation, it erases every mobile save profile, including saves, Quick Save, read history, gallery unlocks, ending records, and settings. The app returns to setup with imported game and translation files still available.
 
 ## Export and reimport a mobile save
 

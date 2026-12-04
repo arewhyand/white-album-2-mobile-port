@@ -49,6 +49,7 @@ public partial class Wa2PhoneUi : Node
     private GDict _theme;
     private bool _fullPhoneTheme;
     private bool _reloading;
+    private bool _factoryResetRequested;
     private bool _openSavedGameWhenReady;
     private ulong _nextUiBootstrap;
     private double _musicElapsed;
@@ -66,8 +67,8 @@ public partial class Wa2PhoneUi : Node
 
     public override void _Ready()
     {
-        if (OS.GetName() == "Android") { InitializeAndroid(); return; }
-        if (OS.GetName() != "iOS") return;
+        if (OS.GetName() == "Android") { InitializeAndroid(); CompleteFactoryReset(); return; }
+        if (OS.GetName() != "iOS") { CompleteFactoryReset(); return; }
         DisplayServer.ScreenSetOrientation(DisplayServer.ScreenOrientation.Sensor);
         wa2_phone_start();
     }
@@ -103,6 +104,7 @@ public partial class Wa2PhoneUi : Node
             if (now>=_nextUiBootstrap) { _nextUiBootstrap=now+250; wa2_phone_start(); }
             return;
         }
+        CompleteFactoryReset();
         var game = Wa2EngineMain.Engine;
         game?.TickRecovery(frameElapsed);
         GDict layout = _latestLayout;
@@ -549,6 +551,7 @@ public partial class Wa2PhoneUi : Node
         if (game.UiMgr.UiQueue.Count > 0 && game.UiMgr.UiQueue.Peek() == _modal) game.UiMgr.UiQueue.Pop();
         _modal.QueueFree(); _modal = null; SharedExtras=null;
         _incomingSave=null;_replaceSave=null;
+        _incomingProgress=null;_pendingProgressReset=null;_pendingFactoryReset=null;
     }
 
     public static string Clean(string text, int segment = -1, int firstSegment = 0)
@@ -616,6 +619,12 @@ public partial class Wa2PhoneUi : Node
             if (_noticeOwnsPause) Resume();
             _noticeOwnsPause = false;
             game?.SoundMgr.PlaySysSe(Wa2Resource.GetSeStream(9213));
+            return;
+        }
+        if(command=="phone_factory_reset_done")
+        {
+            _phonePreferences.Clear();
+            _launcher.ReportFactoryReset(true);
             return;
         }
         if(command=="phone_mobile_defaults_restored")
@@ -914,22 +923,46 @@ public partial class Wa2PhoneUi : Node
         if(_screen.X>0)game.UiMgr.UIConfirm.ConfigureMobileViewport(_screen,_safeArea);
     }
 
-    private async System.Threading.Tasks.Task ReturnToGameSetup(Wa2EngineMain game)
+    private async System.Threading.Tasks.Task ReturnToGameSetup(Wa2EngineMain game,bool factoryReset=false)
     {
         if(_reloading)return;
         _reloading=true;
         try
         {
-            game.TickRecovery(0,true);
-            game.Prefs.Save();
+            if(factoryReset)
+            {
+                Wa2FactoryReset.Begin(_launcher.FactoryResetRoot);
+                _factoryResetRequested=false;
+            }
+            else
+            {
+                game.TickRecovery(0,true);
+                game.Prefs.Save();
+            }
             Resume();Dismiss();
             if(_stage!=null){RemoveChild(_stage);_stage.QueueFree();_stage=null;}
             _theme=null;_hidden=false;_legacyUi=false;
             SharedDock=null;SharedReader=null;SharedCaption=null;SharedChoices=null;SharedMovieSkip=null;
-            await _launcher.ReturnToPhoneSetup(game);
+            await _launcher.ReturnToPhoneSetup(game,factoryReset);
+            if(factoryReset)CompleteFactoryReset();
         }
         catch(Exception ex) { Present("Game setup",new GArray(),ex.Message); }
         finally { _reloading=false; }
+    }
+
+    private void CompleteFactoryReset()
+    {
+        if(_factoryResetRequested || _launcher?.FactoryResetReady!=true ||
+            !Wa2FactoryReset.Pending(_launcher.FactoryResetRoot))return;
+        _factoryResetRequested=true;
+        if(OS.GetName()=="iOS")
+        {
+            PlatformRequest(new GDict {["platformAction"]="native_factory_reset"});
+            return;
+        }
+        bool done=OS.GetName()!="Android" || ResetAndroidAppPreferences();
+        if(done)_phonePreferences.Clear();
+        _launcher.ReportFactoryReset(done);
     }
 
     internal static void PreviewLocalDocument(string path,string title)
@@ -1110,7 +1143,7 @@ public partial class Wa2PhoneUi : Node
         rows.Add(languageRow);
         var notices = Row("Restore dismissed notices", "restore_notices", "Show translation information again"); notices["page"] = 3;
         rows.Add(notices);
-        var transfer=Row("Save transfers","save_transfers","Import or export a numbered save using Files.");transfer["page"]=3;
+        var transfer=Row("Save transfers","save_transfers","Move numbered saves, gallery unlocks and ending progress using Files.");transfer["page"]=3;
         rows.Add(transfer);
         var setup=Row("Game setup","game_setup","Return to the launcher to select a translation, edition or game folder.");setup["page"]=3;
         rows.Add(setup);

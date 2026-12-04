@@ -29,6 +29,7 @@ public partial class Wa2MobileExtrasMenu : BasePage
     private readonly List<(string Action,int Top)> _rowAnchors=new();
     private readonly List<Wa2Button> _buttons=new();
     private Texture2D _sectionAtlas,_sectionInk;
+    private Wa2MenuSmallCaps _transferHeading;
     private Action<GDict> _activate;
     private Action _closed;
     private string _activatingRow;
@@ -80,6 +81,8 @@ public partial class Wa2MobileExtrasMenu : BasePage
             StretchMode=TextureRect.StretchModeEnum.KeepAspectCovered,MouseFilter=MouseFilterEnum.Ignore};
         AddChild(_backdrop);MoveChild(_backdrop,0);
         _heading=Serif("",20);AddChild(_heading);
+        _transferHeading=new Wa2MenuSmallCaps {Text=Wa2PhoneUi.TransferTitle,FontSize=20,Visible=false};
+        AddChild(_transferHeading);
         _back=new Wa2Button {Name="BackToMobileSettings",IgnoreTextureSize=true,AccessibilityName="Back",ZIndex=6,
             ClickStream=Wa2Resource.GetSeStream(9213)};
         AddChild(_back);
@@ -244,6 +247,7 @@ public partial class Wa2MobileExtrasMenu : BasePage
         // The mobile scrollbar belongs to the page, not its stationary frame.
         _scroll.Modulate=_track.Modulate=new Color(1,1,1,alpha);
         _heading.Modulate=new Color(1,1,1,alpha);
+        _transferHeading.Modulate=_heading.Modulate;
         if(GodotObject.IsInstanceValid(_settingsDetails))_settingsDetails.Modulate=_fadePageChrome?Colors.White:_scroll.Modulate;
         if(_fadePageChrome && GodotObject.IsInstanceValid(_settingsChrome))_settingsChrome.Modulate=new Color(1,1,1,alpha);
     }
@@ -302,6 +306,8 @@ public partial class Wa2MobileExtrasMenu : BasePage
         bool portrait=viewport.Y>viewport.X;
         _heading.Position=new Vector2(content.Position.X+(portrait?16:216),MobileFrame.BodyTop+(portrait?70:18));
         _heading.Size=new Vector2(content.Size.X-(portrait?122:330),30);
+        _transferHeading.Position=_heading.Position;
+        _transferHeading.Size=_heading.Size;
         _back.Position=new Vector2(content.End.X-100,_heading.Position.Y-7);
         _back.Size=new Vector2(88,44);
         float width=content.Size.X-96,x=content.GetCenter().X-width/2;
@@ -326,8 +332,9 @@ public partial class Wa2MobileExtrasMenu : BasePage
         _documentBody=null;
         ConfigureSettingsChrome();
         _back.Visible=CanGoBack;
+        _transferHeading.Visible=!IsTabbed && PageTitle==Wa2PhoneUi.TransferTitle;
         if(IsTabbed)RebuildSettings();
-        else {_heading.Show();_heading.Text=PageTitle;RebuildServicePage();}
+        else {_heading.Visible=!_transferHeading.Visible;_heading.Text=PageTitle;RebuildServicePage();}
         _touchList.ResetForReplacedContent();
         // The positions and extent are measured by this layout. Publish the
         // same extent immediately so a reflow never clamps to the old list.

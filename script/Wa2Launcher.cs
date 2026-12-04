@@ -85,11 +85,49 @@ public partial class Wa2Launcher : Control
         finally { IsReloading = false; }
     }
 
-    public async Task ReturnToPhoneSetup(Wa2EngineMain game)
+    internal string FactoryResetRoot => Wa2UiInspection.Enabled
+        ? Path.GetDirectoryName(Wa2UiInspection.LauncherConfig) : ProjectSettings.GlobalizePath("user://");
+    internal bool FactoryResetReady { get; private set; }
+
+    public async Task ReturnToPhoneSetup(Wa2EngineMain game,bool factoryReset=false)
     {
         await RetireGame(game);
         if(ReferenceEquals(Wa2EngineMain.Engine,game))Wa2EngineMain.Engine=null;
         Show();
+        if(factoryReset)
+        {
+            PrepareFactoryReset();
+            if(UsesDocumentsEditions)_directory.Text=Path.Combine(FactoryResetRoot,"Wa2Res");
+            _hasLanguageChoice=false;
+            _language.Selected=Array.IndexOf(_languages,InstalledLanguage);
+            if(_showTouchMenu!=null)_showTouchMenu.ButtonPressed=true;
+        }
+        RefreshPhoneSetup();
+    }
+
+    private void PrepareFactoryReset()
+    {
+        try
+        {
+            Wa2FactoryReset.ClearShared(FactoryResetRoot);
+            FactoryResetReady=true;
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+        {
+            FactoryResetReady=false;
+            _phoneStorageWarning="Reset was interrupted. Close and reopen the app to finish.";
+            GD.PushError("Could not finish clearing WA2 data: "+ex.Message);
+        }
+    }
+
+    internal void ReportFactoryReset(bool done)
+    {
+        if(done)
+        {
+            Wa2FactoryReset.Finish(FactoryResetRoot);
+            _phoneStorageWarning="App data reset. Your imported game files are still available.";
+        }
+        else _phoneStorageWarning="Reset was interrupted. Close and reopen the app to finish.";
         RefreshPhoneSetup();
     }
 
@@ -178,8 +216,10 @@ public partial class Wa2Launcher : Control
             Wa2PhoneUi.RestoreAndroidEdition(defaultDirectory);
             Wa2PhoneUi.RestoreAndroidEdition(Path.Combine(documents, "Wa2SC"));
         }
+        bool pendingReset=(Wa2PhoneUi.IsNativeMobile || Wa2UiInspection.Enabled) && Wa2FactoryReset.Pending(FactoryResetRoot);
+        if(pendingReset)PrepareFactoryReset();
         var config = new ConfigFile();
-        bool hasLauncherConfig = config.Load(Wa2UiInspection.LauncherConfig) == Error.Ok;
+        bool hasLauncherConfig = !pendingReset && config.Load(Wa2UiInspection.LauncherConfig) == Error.Ok;
         if (hasLauncherConfig)
         {
             defaultDirectory = config.GetValue("game", "directory", defaultDirectory).AsString();
@@ -201,8 +241,8 @@ public partial class Wa2Launcher : Control
                 : "Choose your WHITE ALBUM 2 folder, including IC and todokanai. Your original game files stay unchanged.";
             if (Wa2TvStorage.IsEnabled) _status.Text += "\n使用 Mac 导入 Wa2Res／Wa2SC。方向键选择，Select 确认，Menu 打开游戏菜单。";
             if (storageWarning.Length > 0) _status.Text += "\n" + storageWarning;
-            _phoneStorageWarning=storageWarning;
-            if (_options.AutoStart) Callable.From(Play).CallDeferred();
+            if(!pendingReset)_phoneStorageWarning=storageWarning;
+            if (_options.AutoStart && !pendingReset) Callable.From(Play).CallDeferred();
         }
         catch (Exception ex) { _status.Text = ex.Message; }
         if (Wa2PhoneUi.IsEnabled)
@@ -239,7 +279,8 @@ public partial class Wa2Launcher : Control
     {
         // Multiple taps can be queued while the archives/scene are loading.
         // A second scene would retain the first singleton and play its own movie.
-        if (_starting || GodotObject.IsInstanceValid(Wa2EngineMain.Engine)) return;
+        if (_starting || GodotObject.IsInstanceValid(Wa2EngineMain.Engine) ||
+            (Wa2PhoneUi.IsNativeMobile || Wa2UiInspection.Enabled) && Wa2FactoryReset.Pending(FactoryResetRoot)) return;
         _starting = true;
         _phoneLaunchError="";
         Wa2EngineMain game = null;

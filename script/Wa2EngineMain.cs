@@ -412,11 +412,11 @@ public partial class Wa2EngineMain : Control
 	}
 	public byte GetCgFlag(int idx)
 	{
-		return SysSav.ReadByte(checked(idx + 0x80000));
+		return SysSav.ReadByte(checked(idx + Wa2GlobalProgress.CgOffset));
 	}
 	public void SetCgFlag(int idx, byte value)
 	{
-		SysSav.WriteByte(checked(idx + 0x80000), value);
+		SysSav.WriteByte(checked(idx + Wa2GlobalProgress.CgOffset), value);
 	}
 	public bool SpecialsUnlocked => SysSav!=null &&
 		Wa2Progression.HasFinishedIntroductoryChapter(ReadSysFlag);
@@ -424,11 +424,11 @@ public partial class Wa2EngineMain : Control
 	public int ReadSysFlag(int idx)
 	{
 
-		return SysSav.ReadInt(checked(idx * 4 + 0x268480));
+		return SysSav.ReadInt(checked(idx * 4 + Wa2GlobalProgress.FlagOffset));
 	}
 	public void WirtSysFlag(int idx, int value)
 	{
-		SysSav.WriteInt(checked(idx * 4 + 0x268480), value);
+		SysSav.WriteInt(checked(idx * 4 + Wa2GlobalProgress.FlagOffset), value);
 		// Chapter completion must survive closing the app before the next manual save.
 		if (idx is Wa2Progression.IntroductoryComplete or Wa2Progression.ClosingComplete)
 		{

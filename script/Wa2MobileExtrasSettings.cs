@@ -156,12 +156,13 @@ public partial class Wa2MobileExtrasMenu
     private void RebuildServicePage()
     {
         float width=_scroll.Size.X,y=0;bool portrait=_viewport.Y>_viewport.X;
+        bool transfer=PageTitle==Wa2PhoneUi.TransferTitle;
         string body=_model.TryGetValue("message",out var message)?message.AsString():_model.TryGetValue("body",out var document)?document.AsString():"";
         Label ServiceParagraph(string text,int font)
         {
             var label=Serif(text,font,measure:false);
             label.Name="ServiceParagraph"+_content.GetChildCount();
-            label.AddThemeFontOverride("font",BodySerif);
+            if(!transfer)label.AddThemeFontOverride("font",BodySerif);
             return label;
         }
         float Paragraph(string text,float x,float top,float available,int font)
@@ -179,7 +180,8 @@ public partial class Wa2MobileExtrasMenu
         foreach(var item in rows){
             var row=item.AsGodotDictionary();string action=row["action"].AsString(),title=row["title"].AsString();
             bool profile=action.StartsWith("translation:")||action.StartsWith("language:");
-            string nextGroup=profile?"INSTALLED LANGUAGES":action=="apply_translation"?"APPLY SELECTION":"ACTIONS";
+            string nextGroup=row.TryGetValue("group",out var rowGroup)?rowGroup.AsString():
+                profile?"INSTALLED LANGUAGES":action=="apply_translation"?"APPLY SELECTION":"ACTIONS";
             if(nextGroup!=group){
                 if(panel!=null)panel.Size=new Vector2(width,y-start-8);
                 group=nextGroup;start=y;panel=new Wa2MobileOptionsGroup {Atlas=_sectionAtlas,Position=new Vector2(0,y),MouseFilter=MouseFilterEnum.Ignore};_content.AddChild(panel);
@@ -197,9 +199,19 @@ public partial class Wa2MobileExtrasMenu
             bool sideBySideDetail=!primary && _viewport.X>_viewport.Y && detail.Length>0;
             float rowHeight=44;
             if(!primary){
-                var label=Serif(title,17);
-                if(selected)label.AddThemeColorOverride("font_color",new Color(1,.9f,.38f));
-                float titleHeight=PlaceWrappedText(label,new Vector2(16,y+5),buttonX-26);
+                float titleHeight;
+                if(transfer)
+                {
+                    titleHeight=26;
+                    _content.AddChild(new Wa2MenuSmallCaps {Text=title,FontSize=17,
+                        Position=new Vector2(16,y+5),Size=new Vector2(buttonX-26,titleHeight)});
+                }
+                else
+                {
+                    var label=Serif(title,17);
+                    if(selected)label.AddThemeColorOverride("font_color",new Color(1,.9f,.38f));
+                    titleHeight=PlaceWrappedText(label,new Vector2(16,y+5),buttonX-26);
+                }
                 rowHeight=Math.Max(rowHeight,titleHeight+10);
                 if(sideBySideDetail)
                     rowHeight=Math.Max(rowHeight,5+titleHeight+Paragraph(detail,16,y+5+titleHeight,buttonX-26,14));

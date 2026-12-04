@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.3 build 62
+
+- Import and export Windows `Sys.sav` under **Save transfers**. Import adds gallery unlocks and completed endings to the existing mobile profile.
+- Added a gallery and ending reset for the current profile and a separate **Reset all app data** option for all saves, progress, and settings. Both ask for confirmation.
+
 ## 0.4.2 build 62
 
 - Save transfers now export `.sav` files that can be imported on Android and iOS. Older backups remain compatible.

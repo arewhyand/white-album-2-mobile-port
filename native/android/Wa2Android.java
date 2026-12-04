@@ -129,6 +129,15 @@ public final class Wa2Android extends GodotPlugin {
         activity.runOnUiThread(this::updateAudioFocus);
     }
 
+    @UsedByGodot public boolean resetProgressPreferences() {
+        Activity activity = getActivity();
+        if (activity == null) return false;
+        boolean audioCleared = activity.getSharedPreferences("wa2_audio", Context.MODE_PRIVATE).edit().clear().commit();
+        boolean pdfCleared = activity.getSharedPreferences("wa2-pdf", Context.MODE_PRIVATE).edit().clear().commit();
+        activity.runOnUiThread(this::updateAudioFocus);
+        return audioCleared && pdfCleared;
+    }
+
     private void updateAudioFocus() {
         if (audio == null) return;
         if (mixesOtherAudio()) {

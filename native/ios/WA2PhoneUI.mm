@@ -1135,7 +1135,15 @@ static NSDictionary *WA2PhonePreferences(void) {
     }
     NSString *platformAction=model[@"platformAction"];
     if(platformAction){
-        if([platformAction isEqual:@"native_restore_mobile_defaults"]){
+        if([platformAction isEqual:@"native_factory_reset"]){
+            NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
+            for(NSString *key in prefs.dictionaryRepresentation)
+                if([key hasPrefix:@"WA2"])[prefs removeObjectForKey:key];
+            WA2ApplyAudioMix(NO);
+            [self refreshFonts];[self requestOrientation];[self refreshPowerPresentation];
+            WA2Enqueue(@"orientation:auto");
+            WA2Enqueue(@"phone_factory_reset_done");
+        } else if([platformAction isEqual:@"native_restore_mobile_defaults"]){
             NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
             if(!WA2ApplyAudioMix(NO)) { WA2Enqueue(@"phone_audio_reset_failed"); return; }
             for(NSString *key in @[@"WA2Orientation",@"WA2ReaderSize",@"WA2FullScreenText",@"WA2PortraitReflow",

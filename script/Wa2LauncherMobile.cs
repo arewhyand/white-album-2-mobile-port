@@ -253,7 +253,8 @@ public partial class Wa2Launcher
             string.Join("\n\n",new[]{_phoneLaunchError,detail}.Where(s=>s.Length>0));
         _fileDiagnostics.Text=string.Join("\n\n",new[]{missingDetails,_phoneStorageWarning}.Where(s=>s.Length>0));
         _fileDiagnostics.Visible=_fileDiagnostics.Text.Length>0;
-        _phonePlay.Disabled=!ready || _androidImportBusy;
+        _phonePlay.Disabled=!ready || _androidImportBusy ||
+            (Wa2PhoneUi.IsNativeMobile || Wa2UiInspection.Enabled) && Wa2FactoryReset.Pending(FactoryResetRoot);
         if (_androidImport != null)
         {
             _androidImport.Disabled=_chooseMain.Disabled=_chooseSpecial.Disabled=_androidImportBusy;

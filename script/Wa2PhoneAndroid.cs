@@ -278,6 +278,16 @@ public partial class Wa2PhoneUi
         service.Call("openTree", staged);
     }
 
+    private bool ResetAndroidAppPreferences()
+    {
+        _androidPreferences.Clear();
+        var services=_androidServices;
+        if(services==null || !services.Call("resetProgressPreferences").AsBool())return false;
+        _phonePreferences.Clear();
+        ApplyAndroidOrientation();
+        return true;
+    }
+
     private void ReadAndroidResult()
     {
         if (_androidServices == null) return;

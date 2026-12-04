@@ -8,6 +8,8 @@ using System.Buffers.Binary;
 public sealed class Wa2GlobalProgress
 {
     public const int Size = 0x26A000;
+    internal const int CgOffset = 0x80000;
+    internal const int FlagOffset = 0x268480;
     private readonly string _path;
     private readonly byte[] _bytes;
     public bool Dirty { get; private set; }
@@ -49,6 +51,19 @@ public sealed class Wa2GlobalProgress
     {
         if (!Dirty) return;
         ReaderSaveStore.Write(_path, _bytes, Validate);
+        Dirty = false;
+    }
+
+    internal ReadOnlySpan<byte> Snapshot => _bytes;
+
+    internal void CommitProgress(byte[] updated)
+    {
+        Validate(updated);
+        if (Snapshot.SequenceEqual(updated)) return;
+        // Publish before changing the live flags. A failed write leaves the
+        // running game and the last readable file in their previous state.
+        ReaderSaveStore.Write(_path, updated, Validate);
+        updated.CopyTo(_bytes, 0);
         Dirty = false;
     }
     public void Close() => Flush();

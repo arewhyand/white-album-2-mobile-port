@@ -229,7 +229,7 @@ public partial class TitleMenu : Control
 	private bool CanStart(string script) => _engine.SysSav != null &&
 		Wa2Progression.CanStart(script, _engine.ReadSysFlag);
 
-	private void RefreshProgression()
+	internal void RefreshProgression()
 	{
 		bool specials = _engine.SpecialsUnlocked;
 		SpecialButton.Visible = specials;
