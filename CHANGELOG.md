@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 build 62
+
+- Import compatible original Windows `.sav` files straight from **Save transfers** on Android and iOS.
+- The optional Windows converter can write portable `.wa2save` files for either platform.
+
 ## 0.4.0 build 62
 
 ### Special Contents
@@ -42,7 +47,7 @@
 
 ## 0.4.0 build 60
 
-Initial public preview for iPhone and iPad.
+Initial public preview for iOS.
 
 - Added build and first-time setup instructions for an offline installation using player-supplied resources.
 - Validated resource indexes and bounded compressed assets. Game Setup reports missing and incompatible files.
@@ -51,7 +56,7 @@ Initial public preview for iPhone and iPad.
 - Made save import retryable after an interrupted write while retaining the prior valid copy.
 - Preserved the established reading layouts, centered the save navigation, aligned the Options and Mobile footers, and stabilized the Options-to-Mobile transition.
 - Kept the preview iOS bundle identity and advanced the build number. Signed physical-device acceptance remains pending.
-- Compiled the ARM64 device application with Xcode and validated the unsigned iPhone and iPad IPA.
+- Compiled the ARM64 device application with Xcode and validated the unsigned iOS IPA.
 
 ## Post-release roadmap
 

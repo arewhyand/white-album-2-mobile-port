@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert inspected WA2 PC v2 / VM 1.00 saves to the Apple port's native format.
+"""Convert supported WA2 PC v2 / VM 1.00 saves for the mobile port.
 
 Outputs go into a NEW directory. No originals, system progress or settings are changed.
 Only the observed single-script CK-GAL layout is supported; unknown layouts fail closed.
@@ -257,6 +257,29 @@ class Archive:
         return bytes(out)
 
 
+class ScriptBank:
+    def __init__(self, paths):
+        self.archives = [Archive(path) for path in paths if path.is_file()]
+
+    def read(self, name):
+        for archive in reversed(self.archives):
+            if name.lower() in archive.entries:
+                return archive.read(name)
+        raise ValueError(f'Missing script resource: {name}')
+
+
+def portable_save(payload, script, language, scripts):
+    """Wrap a converted, single-frame save in the existing WA2SLOT1 format."""
+    profile = language.encode('ascii')
+    code = scripts.read(script + '.bnr')
+    text = scripts.read(script + '.txt')
+    if not text:
+        raise ValueError('The target script has no dialogue bank')
+    stamp = hashlib.sha256(script.encode('ascii') + b'\0' + hashlib.sha256(code).digest()
+                           + hashlib.sha256(text).digest()).digest()
+    return b'WA2SLOT1' + bytes([len(profile)]) + profile + stamp + hashlib.sha256(payload).digest() + payload
+
+
 def convert(data, scripts):
     state = parse_pc(data)
     bnr = scripts.read(state['script'] + '.bnr')
@@ -266,7 +289,8 @@ def convert(data, scripts):
     if (u32(bnr, pos-8), u32(bnr, pos-4)) != (4, u32(data, 0x1c01c)):
         raise ValueError('Saved script position does not match the pending PC function')
     for jump in state['jumps']:
-        if u32(jump, 8) > len(bnr):
+        count = u32(jump, 4)
+        if count > 64 or u32(jump, 8) > len(bnr) or any(u32(jump, 16+i*4) > len(bnr) for i in range(count)):
             raise ValueError('Jump destination exceeds script size')
     s = lambda index: i32(data, STATE+index*4)
     out = bytearray(ints(*state['timestamp']))
@@ -289,7 +313,7 @@ def convert(data, scripts):
     out += ints(u32(data, 0x1c050) if u32(data, 0x1c01c) == 131 else 0)
     out += bytes(16)  # Transient transition effect is not part of the stable scene.
     out += ints(struct.unpack_from('<H', data, STATE+538)[0], 2) + b'\0'
-    loops = [(i, s(991+i), s(1023+i)) for i in range(16) if s(975+i) and s(1007+i)]
+    loops = [(i, s(991+i), s(1023+i)) for i in range(10) if s(975+i) and s(1007+i)]
     out += ints(len(loops))
     for channel, sound, volume in loops: out += ints(channel, sound, volume) + b'\1'
     out += bytes([s(409) != 0]) + ints(0) + bytes([s(956) != 0])
@@ -303,12 +327,31 @@ def main():
     parser.add_argument('--output', type=Path, required=True, help='Must not already exist')
     parser.add_argument('--resources', type=Path, required=True)
     parser.add_argument('--quick-slot', type=int, help='Optional empty slot 0..99 for save_Q.sav')
+    parser.add_argument('--portable', choices=('en', 'ja', 'zh-Hans'), metavar='LANGUAGE',
+                        help='Write .wa2save transfers for the selected mobile language')
+    parser.add_argument('--patch', type=Path, help='Exact mobile English en.pak, if different from the one in --resources')
     args = parser.parse_args()
     if args.output.exists() or args.output.resolve() == args.source.resolve():
         parser.error('Output must be a new directory distinct from source')
     if args.quick_slot is not None and not 0 <= args.quick_slot < 100:
         parser.error('Quick slot must be in 0..99')
-    scripts = Archive(args.resources / 'ck-gal.pak')
+    if args.patch and (args.portable != 'en' or not args.patch.is_file()):
+        parser.error('--patch requires --portable en and a readable en.pak')
+    pc_overlay = args.resources / 'ck-gal.pak'
+    main_banks = [args.resources / 'IC/script.pak', args.resources / 'script.pak']
+    if args.portable:
+        mobile_overlay = {'en': args.patch or args.resources / 'en.pak', 'zh-Hans': pc_overlay}.get(args.portable)
+        if mobile_overlay is not None and not mobile_overlay.is_file():
+            parser.error(f'Missing {mobile_overlay.name} for the selected mobile language')
+        mobile_scripts = ScriptBank(main_banks + ([mobile_overlay] if mobile_overlay else []))
+        windows_overlay = args.resources / 'en.pak' if args.portable == 'en' else mobile_overlay
+        # A legacy CK-GAL installation still needs its own executable scripts
+        # for validation. A separate target patch must use the same bytecode.
+        if pc_overlay.is_file():
+            windows_overlay = pc_overlay
+        scripts = ScriptBank(main_banks + ([windows_overlay] if windows_overlay else []))
+    else:
+        scripts = Archive(pc_overlay)
     image_names = set()
     for archive in ('bak.pak', 'grp.pak', 'IC/bak.pak', 'IC/grp.pak'):
         image_names.update(Archive(args.resources / archive).entries)
@@ -328,6 +371,12 @@ def main():
             output, state = convert(data, scripts)
             if state['bg_path'].lower() not in image_names:
                 raise ValueError('Saved background is absent from the selected resources')
+            if args.portable:
+                script = state['script']
+                if scripts.read(script + '.bnr') != mobile_scripts.read(script + '.bnr'):
+                    raise ValueError('Windows and mobile script revisions differ. Use the matching game and mobile translation.')
+                output = portable_save(output, script, args.portable, mobile_scripts)
+                name = Path(name).with_suffix('.wa2save').name
         except (ValueError, UnicodeError, KeyError, struct.error) as error:
             raise ValueError(f'{path.name}: {error}') from error
         outputs.append((name, output))

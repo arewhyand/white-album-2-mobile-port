@@ -12,5 +12,5 @@
   <ItemGroup><Compile Include="../../script/Wa2LruCache.cs" Link="Wa2LruCache.cs"/><Compile Include="../../script/Wa2TouchInput.cs" Link="Wa2TouchInput.cs"/></ItemGroup>
   <ItemGroup><Compile Include="../../script/ReaderSaveStore.cs" Link="ReaderSaveStore.cs"/><Compile Include="../../script/Wa2SaveFormat.cs" Link="Wa2SaveFormat.cs"/><Compile Include="SaveStorageChecks.cs"/></ItemGroup>
   <ItemGroup><Compile Include="../../script/ReaderSaveLabels.cs" Link="ReaderSaveLabels.cs"/></ItemGroup>
-  <ItemGroup><Compile Include="../../script/Wa2SaveTransfer.cs" Link="Wa2SaveTransfer.cs"/></ItemGroup>
+  <ItemGroup><Compile Include="../../script/Wa2SaveTransfer.cs" Link="Wa2SaveTransfer.cs"/><Compile Include="../../script/Wa2PcSaveImport.cs" Link="Wa2PcSaveImport.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../script/Wa2GlobalProgress.cs" Link="Wa2GlobalProgress.cs"/><Compile Include="GlobalProgressChecks.cs"/></ItemGroup><ItemGroup><Compile Include="../../script/ReaderRecoveryStore.cs" Link="ReaderRecoveryStore.cs"/></ItemGroup></Project>

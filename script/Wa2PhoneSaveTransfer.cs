@@ -30,7 +30,7 @@ public partial class Wa2PhoneUi
         _replaceSave=null;
         string details="Copy one numbered save using Files. Each file includes its scene image and passage. Gallery unlocks stay on this device.";
         ShowTransferPage(new GArray {
-            TransferRow("Import a save","save_transfer:pick","Browse","Choose a .wa2save file exported by this player."),
+            TransferRow("Import a save","save_transfer:pick","Browse","Choose a compatible Windows .sav or a .wa2save transfer."),
             TransferRow("Export a save","save_transfer:exports","Choose","Select an existing numbered slot.")
         },status.Length==0?details:status);
     }
@@ -43,7 +43,7 @@ public partial class Wa2PhoneUi
         rows.Add(TransferRow("Choose a numbered slot","save_transfer:pages","Choose"));
         rows.Add(TransferRow("Cancel import","save_transfers","Back"));
         ShowTransferPage(rows,"Saved "+TransferDate(_incomingSave.SavedAt)+
-            "\nThe game scripts match. Choose a slot to import this save.");
+            "\nChoose a slot to import this save.");
     }
     private void StartSaveTransfer(Wa2EngineMain game,int? exportSlot=null)
     {
@@ -96,7 +96,9 @@ public partial class Wa2PhoneUi
             }
             if(request.Import)
             {
-                _incomingSave=Wa2SaveTransfer.Review(request.File,Wa2GameData.Current.SaveProfile,Wa2Resource.LoadFileBuffer);
+                var data=Wa2GameData.Current;
+                _incomingSave=Wa2SaveTransfer.Review(request.File,data.SaveProfile,Wa2Resource.LoadFileBuffer,
+                    data.IsSpecialContents?null:name=>Wa2Resource.FileDic.ContainsKey(name.ToLowerInvariant()));
                 ShowTransferReview(game);
             }
             else

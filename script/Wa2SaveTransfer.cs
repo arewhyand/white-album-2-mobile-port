@@ -34,12 +34,22 @@ internal static class Wa2SaveTransfer
         file.Flush(true);
     }
 
-    public static Draft Review(string file,string profile,Func<string,byte[]> readResource)
+    public static Draft Review(string file,string profile,Func<string,byte[]> readResource,Func<string,bool> hasPcResource = null)
     {
         using var stream=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read);
         using var reader=new BinaryReader(stream);
-        if(stream.Length>FileLimit || !reader.ReadBytes(Magic.Length).AsSpan().SequenceEqual(Magic))
-            throw new InvalidDataException("Choose a .wa2save file exported by this player.");
+        if(stream.Length>FileLimit)throw new InvalidDataException("This save exceeds the transfer size limit.");
+        if(!reader.ReadBytes(Magic.Length).AsSpan().SequenceEqual(Magic))
+        {
+            if(stream.Length!=Wa2PcSaveImport.Size)
+                throw new InvalidDataException("Choose a compatible Windows .sav or a .wa2save transfer file.");
+            if(hasPcResource==null)
+                throw new InvalidDataException("Open the main game to import a Windows save.");
+            stream.Position=0;
+            byte[] windowsPayload=Wa2PcSaveImport.Convert(reader.ReadBytes(Wa2PcSaveImport.Size),readResource,hasPcResource);
+            Wa2SaveFormat.Validate(windowsPayload);
+            return CreateDraft(windowsPayload);
+        }
         int profileLength=reader.ReadByte();
         if(profileLength is 0 or >64 || !reader.ReadBytes(profileLength).AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(profile)))
             throw new InvalidDataException("Open the game edition and language used to export this save.");
@@ -52,6 +62,11 @@ internal static class Wa2SaveTransfer
             throw new InvalidDataException("The transfer file is damaged. Export the slot again.");
         if(!CryptographicOperations.FixedTimeEquals(stamp,Compatibility(payload,readResource)))
             throw new InvalidDataException("Select the game revision and translation used to export this save.");
+        return CreateDraft(payload);
+    }
+
+    private static Draft CreateDraft(byte[] payload)
+    {
         var header=payload.AsSpan();
         var time=new DateTime(BinaryPrimitives.ReadInt32LittleEndian(header),
             BinaryPrimitives.ReadInt32LittleEndian(header[4..]),BinaryPrimitives.ReadInt32LittleEndian(header[12..]),

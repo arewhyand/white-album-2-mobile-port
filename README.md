@@ -13,13 +13,13 @@ An unofficial mobile port of the Windows visual novel WHITE ALBUM 2 for Android 
 - **Story haptics.** Optional vibration feedback on supported devices.
 - **Game setup and translations.** Check your game files and import supported English patches.
 - **Special Contents.** Launch the companion edition from Game Setup.
-- **Save transfers.** Import and export saves, and convert supported Windows saves. [Windows save import](PC_SAVE_IMPORT.md)
+- **Save transfers.** Import supported Windows saves or move numbered saves between Android and iOS. [Windows save import](PC_SAVE_IMPORT.md)
 
 ## Compatibility
 
 | Item | Target |
 | --- | --- |
-| iOS devices | ARM64 devices running iOS or iPadOS 15 or later |
+| iOS devices | ARM64 devices running iOS 15 or later |
 | Android | ARM64 phones and tablets running Android 7.0 or later with Vulkan |
 | Orientation | Portrait, landscape left, and landscape right |
 
@@ -27,7 +27,7 @@ An unofficial mobile port of the Windows visual novel WHITE ALBUM 2 for Android 
 
 ### iOS devices
 
-Download [iOS IPA for 0.4.0 Build 62][wa2-ios]. This public preview is unsigned and requires signing during installation. [SHA-256 checksums][wa2-checksums]
+Download [iOS IPA for 0.4.1 Build 62][wa2-ios]. This public preview is unsigned and requires signing during installation. [SHA-256 checksums][wa2-checksums]
 
 1. Install [Sideloadly](https://sideloadly.io/) on a Mac or Windows PC. On Windows, follow the prerequisites on the download page.
 2. Connect your iOS device by USB, unlock it, and accept the computer trust prompt if shown.
@@ -36,7 +36,7 @@ Download [iOS IPA for 0.4.0 Build 62][wa2-ios]. This public preview is unsigned 
 
 ### Android
 
-**Android 0.4.0 Build 62** is available as a public preview for compatible ARM64 phones and tablets running Android 7.0 or later with Vulkan. [Download the Android APK][wa2-android]
+**Android 0.4.1 Build 62** is available as a public preview for compatible ARM64 phones and tablets running Android 7.0 or later with Vulkan. [Download the Android APK][wa2-android]
 
 [Android release notes][wa2-release] · [SHA-256 checksums][wa2-checksums]
 
@@ -46,7 +46,7 @@ Open the APK on your device and follow the Android installer. Uninstalling remov
 
 Create a folder named `Wa2Res`. Copy the top-level `.pak` files, including the movie archives, and the entire `IC` directory from the Windows installation. Preserve the original folder structure. If you own Special Contents, prepare a separate `Wa2SC` folder for its game files.
 
-On your iOS device, transfer the folder to **WHITE ALBUM 2** using Finder or Apple Devices. You can transfer a ZIP and extract it in Files if your transfer tool accepts files only. The final layout is **On My iPhone** or **On My iPad** → **WHITE ALBUM 2** → `Wa2Res` or `Wa2SC`. [Finder File Sharing](https://support.apple.com/en-us/119585) · [Apple Devices for Windows](https://support.apple.com/en-us/120402)
+On your iOS device, transfer the folder to **WHITE ALBUM 2** using Finder or Apple Devices. You can transfer a ZIP and extract it in Files if your transfer tool accepts files only. Place `Wa2Res` or `Wa2SC` directly inside the app’s **WHITE ALBUM 2** folder in Files. [Finder File Sharing](https://support.apple.com/en-us/119585) · [Apple Devices for Windows](https://support.apple.com/en-us/120402)
 
 On Android, copy the prepared folder to a location available in Android Files. Open **Game Setup**, select an edition, and choose **Import game folder**. Keep enough space for an app-private copy of the archives in addition to the source folder.
 
@@ -65,11 +65,11 @@ Open imported Todokanai PDFs and supported local text from **Digital Novel** in 
 
 ## Import Windows saves
 
-1. **On Windows**, run the included converter on a backup of your PC saves. It creates numbered mobile `.sav` files.
-2. **On iPhone or iPad**, copy the converted files to **Files → WHITE ALBUM 2 → saves → en** or **ja** for the matching main-game profile. Use an empty slot and verify it in **Load**.
-3. **On Android**, import a matching `.wa2save` through **Options → Mobile → System → Save transfers → Import a save**. For a Windows save, export the converted slot from iOS first to create that portable file.
+1. Copy an original Windows `.sav` file to your Android or iOS device.
+2. Open the main game with matching game files and translation. Go to **Options → Mobile → System → Save transfers → Import a save → Browse** and select the `.sav`.
+3. Choose an empty slot and open it in **Load**.
 
-[Full tutorial with the converter command, file locations, and compatibility details](PC_SAVE_IMPORT.md).
+[Full tutorial and supported Windows save formats](PC_SAVE_IMPORT.md).
 
 ## Troubleshooting and updates
 
@@ -86,8 +86,8 @@ The iOS app uses FFmpeg 7.1.5 under the GNU LGPL version 2.1 or later. [FFmpeg s
 
 OpenAI Codex was used in the development of this application.
 
-[wa2-ios]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.62/WA2-Mobile-0.4.0-build62.ipa
-[wa2-android]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.62/WA2-Mobile-0.4.0-build62.apk
-[wa2-release]: https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.0-build.62
-[wa2-checksums]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.62/SHA256SUMS.txt
-[wa2-ffmpeg]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.62/ffmpeg-7.1.5.tar.xz
+[wa2-ios]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.1-build.62/WA2-Mobile-0.4.1-build62.ipa
+[wa2-android]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.1-build.62/WA2-Mobile-0.4.1-build62.apk
+[wa2-release]: https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.1-build.62
+[wa2-checksums]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.1-build.62/SHA256SUMS.txt
+[wa2-ffmpeg]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.1-build.62/ffmpeg-7.1.5.tar.xz
