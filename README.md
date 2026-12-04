@@ -27,7 +27,7 @@ An unofficial mobile port of the Windows visual novel WHITE ALBUM 2 for Android 
 
 ### iOS devices
 
-Download [WA2-Mobile.ipa for 0.4.0 Build 61](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/WA2-Mobile.ipa). This public preview is unsigned and requires signing during installation. [SHA-256 checksums](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/SHA256SUMS.txt)
+Download [iOS IPA for 0.4.0 Build 61][wa2-ios]. This public preview is unsigned and requires signing during installation. [SHA-256 checksums][wa2-checksums]
 
 1. Install [Sideloadly](https://sideloadly.io/) on a Mac or Windows PC. On Windows, follow the prerequisites on the download page.
 2. Connect your iOS device by USB, unlock it, and accept the computer trust prompt if shown.
@@ -36,9 +36,9 @@ Download [WA2-Mobile.ipa for 0.4.0 Build 61](https://github.com/arewhyand/white-
 
 ### Android
 
-**Android 0.4.0 Build 61** is available as a public preview for compatible ARM64 phones and tablets running Android 7.0 or later with Vulkan. [Download the Android APK](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61-android/WA2-Mobile-0.4.0-build61-Android-arm64.apk)
+**Android 0.4.0 Build 61** is available as a public preview for compatible ARM64 phones and tablets running Android 7.0 or later with Vulkan. [Download the Android APK][wa2-android]
 
-[Android release notes](https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.0-build.61-android) · [SHA-256 checksums](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61-android/SHA256SUMS.txt)
+[Android release notes][wa2-release] · [SHA-256 checksums][wa2-checksums]
 
 Open the APK on your device and follow the Android installer. Uninstalling removes the app’s private data.
 
@@ -74,6 +74,12 @@ Supplementary captions depend on your edition and media files. [Subtitle setup](
 
 Based on the [Apple port by galhack](https://github.com/galhack/WhiteAlbum2_iOS) and the [Godot port by dorakyuraduang](https://github.com/dorakyuraduang/wa2-godot). Translation and caption credits include the Todokanai, MAO TL, and nxs7 contributors. **WHITE ALBUM 2** is a Leaf / AQUAPLUS title. [License scope](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Asset policy](ASSET_POLICY.md)
 
-The iOS app uses FFmpeg 7.1.5 under the GNU LGPL version 2.1 or later. [FFmpeg source](https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/ffmpeg-7.1.5.tar.xz) · [Relinking instructions](APPLE_PORT.md#ffmpeg-and-relinking)
+The iOS app uses FFmpeg 7.1.5 under the GNU LGPL version 2.1 or later. [FFmpeg source][wa2-ffmpeg] · [Relinking instructions](APPLE_PORT.md#ffmpeg-and-relinking)
 
 OpenAI Codex was used in the development of this application.
+
+[wa2-ios]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/WA2-Mobile-0.4.0-build61.ipa
+[wa2-android]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/WA2-Mobile-0.4.0-build61.apk
+[wa2-release]: https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.0-build.61
+[wa2-checksums]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/SHA256SUMS.txt
+[wa2-ffmpeg]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.0-build.61/ffmpeg-7.1.5.tar.xz

@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -88,11 +89,17 @@ class MobileReleaseTests(unittest.TestCase):
             mobile_release.input_package(self.root, 'android', inputs)
 
     def test_assembly_stages_only_phone_packages_and_publishable_support_files(self):
+        def git(*args):
+            return subprocess.check_output(['git', *args], cwd=self.root, text=True).strip()
+        git('init', '--quiet')
+        git('add', 'tools/mobile_release.json', 'export_presets.cfg')
+        git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture')
+        revision = git('rev-parse', 'HEAD')
         source = self.root / 'ffmpeg.tar.xz'
         signature = self.root / 'ffmpeg.tar.xz.asc'
         source.write_bytes(b'FFmpeg source fixture')
         signature.write_bytes(b'FFmpeg signature fixture')
-        inputs = dict(mobile_release.read_manifest(self.root), revision='a' * 40,
+        inputs = dict(mobile_release.read_manifest(self.root), revision=revision,
                       ffmpeg_sha256=mobile_release.sha256(source),
                       ffmpeg_signature_sha256=mobile_release.sha256(signature))
         for platform in ('ios', 'android'):
@@ -107,11 +114,28 @@ class MobileReleaseTests(unittest.TestCase):
         output = self.root / 'public'
         args = SimpleNamespace(ios=self.root / 'ios', android=self.root / 'android', output=output,
                                ffmpeg_source=source, ffmpeg_signature=signature)
-        with patch.object(mobile_release, 'shared_inputs', return_value=(inputs, inputs)):
+        with patch.object(mobile_release, 'shared_inputs', return_value=(inputs, inputs)), patch.object(mobile_release, 'ROOT', self.root):
             mobile_release.assemble(args)
-        expected = {'WA2-Mobile.ipa', mobile_release.artifact_name('android', inputs), 'SHA256SUMS.txt',
-                    inputs['ffmpeg_source'], inputs['ffmpeg_source'] + '.asc'}
+        expected = {mobile_release.public_artifact_name(platform, inputs) for platform in ('ios', 'android', 'source')}
+        expected.update({'SHA256SUMS.txt', inputs['ffmpeg_source'], inputs['ffmpeg_source'] + '.asc'})
         self.assertEqual({path.name for path in output.iterdir()}, expected)
+        args.assets = output
+        archive = output / mobile_release.public_artifact_name('source', inputs)
+        with zipfile.ZipFile(archive) as z:
+            self.assertEqual(z.comment.decode(), revision)
+            entries = [name for name in z.namelist() if not name.endswith('/')]
+            self.assertEqual(len(entries), 2, entries)  # no untracked inputs or receipts
+        with patch.object(mobile_release, 'ROOT', self.root):
+            self.assertEqual(set(mobile_release.verify_public_files(args, inputs, revision)), expected)
+            extra = output / mobile_release.RECEIPT
+            extra.write_text('{}')
+            with self.assertRaisesRegex(ValueError, 'exactly the six'):
+                mobile_release.verify_public_files(args, inputs, revision)
+            extra.unlink()
+            with zipfile.ZipFile(archive, 'a') as z:
+                z.writestr('local-private-file', b'extra')
+            with self.assertRaisesRegex(ValueError, 'Source archive'):
+                mobile_release.verify_public_files(args, inputs, revision)
 
 
 if __name__ == '__main__':

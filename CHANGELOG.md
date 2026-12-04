@@ -11,7 +11,7 @@
 
 ### Android
 
-- Published the first public Android release for compatible phones and tablets. [Android release and checksums](https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.0-build.61-android)
+- Published the first public Android release for compatible phones and tablets. [Android release and checksums](https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.0-build.61)
 - Added Android Files integration for game folders, translation patches, and numbered save transfers.
 - Added Android orientation, system Back, battery mode and audio-focus handling, plus local PDF reading for Special Contents.
 - Added optional Android vibration for the shared story cues and integrated Android Back with the layout editor's discard prompt.

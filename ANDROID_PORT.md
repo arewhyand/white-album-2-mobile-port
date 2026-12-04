@@ -69,7 +69,7 @@ adb devices
 python tools/android_smoke.py build/WA2-Mobile-Emulator.apk --serial emulator-5554 --output ../android-evidence
 ```
 
-The smoke test installs the debug APK, waits for a rendered WA2 frame, checks same-process foreground resume, captures both states, and records the app log. Use isolated main and Special Contents fixtures to exercise the [parity matrix](docs/ANDROID_PARITY.md). Copy iOS save fixtures before transfer testing. Use `tools/check_local.py` for shared regression checks.
+The smoke test installs the debug APK, waits for a rendered WA2 frame, checks same-process foreground resume, captures both states, and records the app log. Exercise reading, saving and foreground recovery with isolated main-game and Special Contents fixtures. Copy iOS save fixtures before transfer testing. Use `tools/check_local.py` for shared regression checks.
 
 Install `system-images;android-24;google_apis;x86_64` and create a separate Pixel 2 AVD for the minimum API check. Start it with host graphics and `-feature GLESDynamicVersion`, then pass its serial to the same smoke command. Use ADB display overrides on a dedicated AVD for compact and tablet screen sizes. Record the actual dimensions and density with the screenshots.
 
@@ -83,7 +83,7 @@ For the chapter progress display, the Build 61 APK uses the same numeric table a
 
 ### Shared mobile releases
 
-Make shared player changes on branches from `main` and integrate them there once. For a new release, update `tools/mobile_release.json`, run `python tools/mobile_release.py sync`, and commit the manifest and preset changes together. Both platform hosts check out the same commit and use the same FFmpeg source archive and chapter index. Platform adapters, app identifiers, minimum operating-system versions, and signing remain in their existing platform workflows.
+Make shared player changes on branches from `main` and integrate them there once. For a new release, update `tools/mobile_release.json`, run `python tools/mobile_release.py sync`, and commit the manifest and export presets. Both platform hosts build the same committed revision with the same FFmpeg source archive and chapter index. Keep the README downloads on the current public release until its successor is available.
 
 After preparing the native Android libraries, run the common command with the previous public phone APK so the Android exporter checks its signing certificate and version continuity.
 
@@ -94,13 +94,22 @@ python tools/mobile_release.py android --revision $revision --godot $godot `
   --output build/mobile/android
 ```
 
-Bring the two output folders together on either host. The assembly command verifies that both packages came from the same commit and inputs. It stages the iOS IPA, Android phone APK, FFmpeg source and signature, and checksums. Keep the build receipts and emulator builds with local verification data. [Apple build command](APPLE_PORT.md#reproduce-the-iphoneipad-package)
+Bring the two output folders and their receipts together on either host. Assembly checks both packages against the same commit and inputs. It stages the IPA, phone APK, shared source ZIP, FFmpeg source and signature, and checksums. [Apple build command](APPLE_PORT.md#reproduce-the-iphoneipad-package)
 
 ```powershell
 python tools/mobile_release.py assemble --revision $revision --ios build/mobile/ios `
   --android build/mobile/android --ffmpeg-source $ffmpegSource --ffmpeg-signature $ffmpegSignature `
   --output build/mobile/public
 ```
+
+Point `$notes` at the release notes. Rehearse publication with the following command. It verifies the staged files against the build receipts and committed source locally. To publish an approved update, run it again without `--dry-run` using an authenticated GitHub CLI. Publication verifies the uploaded files before making the draft public.
+
+```powershell
+python tools/mobile_release.py publish --revision $revision --ios build/mobile/ios `
+  --android build/mobile/android --assets build/mobile/public --notes $notes --dry-run
+```
+
+After publication, run `python tools/release_links.py sync` and `python tools/release_links.py check`. Review and commit the README download changes to `main`.
 
 ## Local development dashboard
 
