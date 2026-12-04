@@ -4,7 +4,7 @@ An unofficial mobile port of the Windows visual novel WHITE ALBUM 2 for Android 
 
 [See the port running on iOS devices](https://imgur.com/a/2c0snzY)
 
-[Compatibility](#compatibility) · [iOS devices](#ios-devices) · [Android](#android) · [Translations and Special Contents](#translations-and-special-contents) · [Troubleshooting](#troubleshooting-and-updates)
+[Compatibility](#compatibility) · [iOS devices](#ios-devices) · [Android](#android) · [Translations and Special Contents](#translations-and-special-contents) · [Import Windows saves](#import-windows-saves) · [Troubleshooting](#troubleshooting-and-updates)
 
 ## Features
 
@@ -62,6 +62,14 @@ In **Game Setup**, select **Main game** or **Special Contents**, select a langua
 Open **Translations** in Game Setup or **Options → Mobile → System**. Import the edition’s `en.pak` or a supported patch ZIP through Files. For the verified English main-game patches, **Apply & reload** restores the current passage under the selected translation. [Supported patch revisions and save compatibility](docs/TRANSLATION_PROFILES.txt)
 
 Open imported Todokanai PDFs and supported local text from **Digital Novel** in Special Contents. Supplementary captions depend on your edition and media files. [Subtitle setup](SUBTITLE_NOTICE.md)
+
+## Import Windows saves
+
+1. **On Windows**, run the included converter on a backup of your PC saves. It creates numbered mobile `.sav` files.
+2. **On iPhone or iPad**, copy the converted files to **Files → WHITE ALBUM 2 → saves → en** or **ja** for the matching main-game profile. Use an empty slot and verify it in **Load**.
+3. **On Android**, import a matching `.wa2save` through **Options → Mobile → System → Save transfers → Import a save**. For a Windows save, export the converted slot from iOS first to create that portable file.
+
+[Full tutorial with the converter command, file locations, and compatibility details](PC_SAVE_IMPORT.md).
 
 ## Troubleshooting and updates
 
