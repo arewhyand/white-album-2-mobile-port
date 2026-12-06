@@ -12,7 +12,7 @@ An unofficial native mobile port of the Windows visual novel WHITE ALBUM 2 for A
 - **Resume on launch.** Pick up from your last reading position when automatic resume is enabled.
 - **Controller support.** Use a gamepad to read, navigate menus, and customize the HUD. Configure hotkeys, icons, and vibration under **Options → Option 4 → Controller Configuration**.
 - **Story haptics.** Optional vibration feedback on supported devices.
-- **Game setup and translations.** Check your game files, import supported English patches, and switch between MAO TL and Todokanai while reading the main game.
+- **Game setup and translations.** Check your game files, import supported English patches, and switch between MAO TL and Todokanai while reading.
 - **Special Contents.** Launch the companion edition from Game Setup.
 - **Save transfers.** Import supported Windows saves or move numbered saves between Android and iOS. [Windows save import](PC_SAVE_IMPORT.md)
 
