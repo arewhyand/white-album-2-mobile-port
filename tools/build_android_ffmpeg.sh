@@ -3,7 +3,7 @@
 # Use MSYS2 Bash and GNU make on Windows, or Bash and GNU make on Linux.
 set -euo pipefail
 if [[ $# -ne 4 ]]; then
-    echo 'Usage: build_android_ffmpeg.sh FFMPEG_SOURCE NDK_ROOT OUTPUT_ROOT {x86_64|arm64-v8a}' >&2
+    echo 'Usage: build_android_ffmpeg.sh FFMPEG_SOURCE NDK_ROOT OUTPUT_ROOT {x86_64|arm64-v8a|armeabi-v7a}' >&2
     exit 2
 fi
 source_dir=$(cd "$1" && pwd)
@@ -14,6 +14,7 @@ abi=$4
 case "$abi" in
     x86_64) arch=x86_64; triple=x86_64-linux-android; asm=(--disable-x86asm) ;;
     arm64-v8a) arch=aarch64; triple=aarch64-linux-android; asm=() ;;
+    armeabi-v7a) arch=arm; triple=armv7a-linux-androideabi; asm=(--cpu=armv7-a --enable-neon) ;;
     *) echo "Unsupported Android ABI: $abi" >&2; exit 2 ;;
 esac
 case "$(uname -s)" in

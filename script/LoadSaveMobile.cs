@@ -14,6 +14,13 @@ public partial class LoadSaveMenu
     private Wa2Button _previousPage,_nextPage;
     private TextureRect _pageCaption;
     private Wa2QuickSaveCard _quickCard;
+    internal Wa2SettingFocus ControllerNumbered {get;private set;}
+    internal Wa2SettingFocus ControllerQuick {get;private set;}
+    internal bool HasControllerSaveGroups=>ControllerNumbered!=null;
+    internal bool ControllerSaveBusy=>!CanInteractWithSlots();
+    internal string ControllerSavePageKey=>$"saves:{_mode}:{_pageNum}";
+    internal bool ControllerDeleteAvailable=>CanDeleteSave(GetViewport().GuiGetFocusOwner());
+    private bool _savePadFooter;
     public Rect2 MobileScrollRect=>_saveScroll?.GetGlobalRect() ?? default;
     public int MobileScrollPosition=>_saveScroll?.ScrollVertical ?? 0;
     public Rect2 MobileTabRect=>_tabScroll?.GetGlobalRect() ?? default;
@@ -21,7 +28,7 @@ public partial class LoadSaveMenu
 
     public override void ConfigureMobileViewport(Vector2 viewport,Rect2 safe)
     {
-        if(_saveScroll!=null && _saveViewport==viewport && _saveSafe==safe)
+        if(_saveScroll!=null && _saveViewport==viewport && _saveSafe==safe && _savePadFooter==UsesControllerFooter)
             return;
         CancelMobilePageInput(preserveRow:true);
         _saveViewport=viewport;_saveSafe=safe;
@@ -41,7 +48,7 @@ public partial class LoadSaveMenu
                 Buttons=()=>DataSlots.GetChildren().Cast<Wa2Button>().ToArray(),
                 Active=CanInteractWithSlots,
                 CanLongPress=button=>((DataSlot)button).HasMobileSave,
-                LongPress=button=>ConfirmDelete((DataSlot)button)};
+                LongPress=button=>ConfirmDelete((DataSlot)button),ScrollGestureChanged=_saveTrack.SetScrollInteraction};
             AddChild(_saveListInput);
             _saveTrack.UserInteraction=_saveListInput.CancelLayoutRestore;
             _tabScroll=new ScrollContainer {Name="MobileSavePages",HorizontalScrollMode=ScrollContainer.ScrollMode.ShowNever,
@@ -52,6 +59,12 @@ public partial class LoadSaveMenu
             Tabs.AddThemeConstantOverride("separation",0);
             foreach(Wa2Button tab in Tabs.GetChildren())
             {tab.IgnoreTextureSize=true;tab.StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered;tab.CustomMinimumSize=new Vector2(44,44);tab.ActionMode=BaseButton.ActionModeEnum.Release;tab.AddChild(new Wa2PageNumberArt {Button=tab});}
+            foreach(Wa2Button tab in Tabs.GetChildren())
+                if(tab.TextureNormal is AtlasTexture normal)
+                {
+                    tab.TextureHover=new AtlasTexture {Atlas=normal.Atlas,Region=new Rect2(normal.Region.Position.X,32,64,32)};
+                    tab.TexturePressed=new AtlasTexture {Atlas=normal.Atlas,Region=new Rect2(normal.Region.Position.X,0,64,32)};
+                }
             _saveTabInput=new Wa2MobileTouchList {Scroll=_tabScroll,Horizontal=true,Buttons=()=>Tabs.GetChildren().Cast<Wa2Button>().ToArray(),
                 Active=CanInteractWithSlots};
             AddChild(_saveTabInput);
@@ -61,19 +74,24 @@ public partial class LoadSaveMenu
                 int direction=n==0 ? -1 : 1;
                 var button=new Wa2Button {IgnoreTextureSize=true,StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered,
                     TextureNormal=new AtlasTexture {Atlas=arrows,Region=new Rect2(0,n*64,48,64)},
-                    TextureHover=new AtlasTexture {Atlas=arrows,Region=new Rect2(48,n*64,48,64)},
                     TexturePressed=new AtlasTexture {Atlas=arrows,Region=new Rect2(96,n*64,48,64)},ClickStream=Wa2Resource.GetSeStream(9212)};
+                button.TextureHover=button.TextureNormal;
                 AddChild(button);
                 button.Pressed+=()=>{
                     if(!CanInteractWithSlots())return;
-                    _pageNum=(_pageNum+direction+10)%10;
-                    UpdatePage();
+                    StepControllerPage(direction);
                 };
                 if(n==0)_previousPage=button;else _nextPage=button;
             }
             _pageCaption=new TextureRect {ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,MouseFilter=MouseFilterEnum.Ignore};AddChild(_pageCaption);
             _quickCard=new Wa2QuickSaveCard { Name="QuickSaveCard",ActionMode=BaseButton.ActionModeEnum.Release };
             AddChild(_quickCard);_quickCard.Pressed+=OpenQuickSave;
+            ControllerNumbered=Wa2SettingFocus.Add(this,new Wa2SettingFocus {Name="ControllerNumberedSaves",Key="numbered",
+                AccessibilityName="Numbered saves",FocusFrame=_saveScroll,Choices=_slots},_saveScroll.GetIndex()+1);
+            ControllerQuick=Wa2SettingFocus.Add(this,new Wa2SettingFocus {Name="ControllerQuickSave",Key="quick",
+                AccessibilityName="Quick Save Data",Choices=new Wa2Button[]{_quickCard}},_quickCard.GetIndex()+1);
+            Wa2ShoulderPrompt.Attach(_previousPage,ExitBtn,JoyButton.LeftShoulder);
+            Wa2ShoulderPrompt.Attach(_nextPage,ExitBtn,JoyButton.RightShoulder);
             var quickButtons=new Wa2Button[]{_quickCard};
             _quickSaveInput=new Wa2MobileTouchList {TouchSurface=_quickCard,Buttons=()=>quickButtons,
                 Active=CanInteractWithSlots,LongPress=_=>ConfirmDeleteQuickSave()};
@@ -86,6 +104,9 @@ public partial class LoadSaveMenu
         var titleBackdrop=GetNode<TextureRect>("MobileTitleBackdrop");titleBackdrop.Size=viewport;
         titleBackdrop.Hide(); // The actual title remains beneath the translucent menu.
         var content=MobileFrame.ContentArea;
+        _savePadFooter=UsesControllerFooter;
+        if(_savePadFooter)FitSettingsFooter(content,false);
+        else MobileFrame.SafeFooterDepth=Wa2MobileMenuFrame.FooterControlHeight;
         var logo=GetNode<TextureRect>("Logo");logo.Scale=Vector2.One*0.55f;logo.Position=new Vector2(content.Position.X+8,MobileFrame.BodyTop-8);
         bool portrait=viewport.X<viewport.Y;
         float width=Math.Min(900,content.Size.X-64),x=content.Position.X+12+(content.Size.X-64-width)/2;
@@ -148,6 +169,13 @@ public partial class LoadSaveMenu
         _saveTrack.Size=new Vector2(44,_saveScroll.Size.Y);
     }
 
+    internal void StepControllerPage(int direction)
+    {
+        if(!CanInteractWithSlots())return;
+        _pageNum=(_pageNum+direction+10)%10;
+        UpdatePage();
+    }
+
     private void CancelMobilePageInput(bool preserveRow=false)
     {
         if(_saveListInput==null)return;
@@ -194,7 +222,12 @@ public partial class LoadSaveMenu
         _saveListInput.CancelLayoutRestore();
         _saveScroll.ScrollVertical=0;
         RefreshMobileSavePage();
+        _saveTrack.ShowIdleIndicator();
         RevealSelectedSavePage();
+    }
+    internal void ClearMobilePointerHover()
+    {
+        foreach(var slot in _slots)slot.ClearMobileSlotPointerHover();
     }
     private void OpenQuickSave()
     {
@@ -206,6 +239,17 @@ public partial class LoadSaveMenu
         }
         _engine.UiMgr.OpenConfirm("Load Quicksave?","",_engine.Prefs.GetConfig("yes_no")==1,
             ()=>LoadSelected(_engine.GameSav.LoadQuickSave));
+    }
+
+    private bool CanDeleteSave(Control target) => CanInteractWithSlots() &&
+        (target==_quickCard && _quickCard is {Visible:true,Disabled:false} ||
+         target is DataSlot {HasMobileSave:true,Disabled:false} slot && DataSlots.IsAncestorOf(slot));
+
+    internal void DeleteControllerSelection(Wa2Button target)
+    {
+        if(!CanDeleteSave(target))return;
+        if(target is DataSlot slot)ConfirmDelete(slot);
+        else ConfirmDeleteQuickSave();
     }
 
 }
@@ -229,7 +273,7 @@ public partial class DataSlot
     public Rect2 MobileExcerptRect=>new Rect2(FirstSentenceLabel.Position,FirstSentenceLabel.TextBounds.Size);
     private TextureRect _mobileNew;
     private TextureRect _mobileSlotOutline;
-    private bool _mobileSlotSelected,_mobileSlotHovered,_mobileSlotHeld;
+    private bool _mobileSlotSelected,_mobileSlotHovered,_mobileSlotHeld,_mobileSlotControllerHover;
     private float _mobileCardWidth;
     private string _previewText="";
     internal bool HasMobileSave=>ExistData.Visible;
@@ -247,10 +291,16 @@ public partial class DataSlot
         _mobileSlotSelected=_mobileSlotHovered=_mobileSlotHeld=false;
         RefreshMobileSlotState();
     }
+    internal void ClearMobileSlotPointerHover()
+    {
+        if(!_mobileSlotHovered)return;
+        _mobileSlotHovered=false;
+        RefreshMobileSlotState();
+    }
     private void RefreshMobileSlotState()
     {
         if(_mobileSlotOutline!=null)_mobileSlotOutline.Visible=!Disabled &&
-            (_mobileSlotSelected || _mobileSlotHeld || _mobileSlotHovered);
+            (_mobileSlotSelected || _mobileSlotHeld || _mobileSlotHovered || _mobileSlotControllerHover);
     }
 
     public void ConfigureMobile(float width)
@@ -265,9 +315,10 @@ public partial class DataSlot
             _mobileSlotOutline=new TextureRect {Name="SlotSelection",Visible=false,ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,
                 StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,MouseFilter=MouseFilterEnum.Ignore};
             AddChild(_mobileSlotOutline);
+            ControllerHoverFeedback=hovered=>{_mobileSlotControllerHover=hovered;RefreshMobileSlotState();};
             ButtonDown+=()=>{_mobileSlotHeld=true;RefreshMobileSlotState();};
             ButtonUp+=()=>{_mobileSlotHeld=false;RefreshMobileSlotState();};
-            MouseExited+=()=>{_mobileSlotHovered=false;RefreshMobileSlotState();};
+            MouseExited+=ClearMobileSlotPointerHover;
             GuiInput+=input=>{
                 if(input is not InputEventMouseMotion {Device:not -1})return;
                 _mobileSlotHovered=true;RefreshMobileSlotState();
@@ -295,7 +346,7 @@ public partial class DataSlot
         SaveTexture.StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered;
         SaveTexture.TextureFilter=TextureFilterEnum.LinearWithMipmaps;
         SaveTexture.Position=new Vector2(54*s+gutterExtra,top+10*s);SaveTexture.Size=new Vector2(128*s,72*s);
-        float textX=(_previewHidden?54:192)*s+gutterExtra,textWidth=width-textX-12;
+        float textX=192*s+gutterExtra,textWidth=width-textX-12;
         _mobileDate.Position=new Vector2(textX,top+20*s);_mobileDate.Scale=Vector2.One*s;_mobileDate.Size=new Vector2(192,16);_mobileDate.Text=DateLabel.Text;_mobileDate.Visible=ExistData.Visible;
         // Roomier cards can keep the original date and chapter on the same
         // row. Leave a gutter between the complete timestamp and the chapter.
@@ -386,7 +437,7 @@ public partial class DataSlot
     }
     private void SetMobilePreview()
     {
-        if(_mobileCardWidth<=0 || _previewHidden)return;
+        if(_mobileCardWidth<=0)return;
         string text=Wa2PhoneUi.Clean(_previewText);
         // Measure the actual installed font. Long text never grows the card,
         // thumbnail or decoration and never spills into the neighbouring slot.

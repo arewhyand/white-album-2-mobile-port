@@ -26,6 +26,40 @@ public partial class NovelBackLogMenu
     public Wa2Button NextPage=>_next;
     public Rect2 PageReadingRect=>_pageClip.GetGlobalRect();
     public double PageScrollPosition=>_contentBar.Value;
+    internal Wa2Button ControllerVoice=>_pageReplay;
+    private double _controllerPageRemainder;
+
+    internal void ScrollWithController(double pages)
+    {
+        _contentTrack.FlashScrollIndicator();
+        var previous=_contentBar.Value;
+        _contentBar.Value+=pages*_contentBar.Page;
+        if(Math.Abs(previous-_contentBar.Value)>.01){_controllerPageRemainder=0;return;}
+        if(Math.Sign(_controllerPageRemainder)!=Math.Sign(pages))_controllerPageRemainder=0;
+        _controllerPageRemainder+=pages;
+        if(Math.Abs(_controllerPageRemainder)<.45)return;
+        StepControllerPage(Math.Sign(pages));
+    }
+
+    internal void StepControllerPage(int direction)
+    {
+        _controllerPageRemainder=0;
+        var page=ScrollBar.Value;
+        ScrollBar.Value+=direction;
+        if(direction<0 && page!=ScrollBar.Value)_contentBar.Value=_contentBar.MaxValue-_contentBar.Page;
+    }
+
+    internal bool StepControllerVoice(int direction,bool includeCurrent)
+    {
+        _controllerPageRemainder=0;
+        for(int page=(int)ScrollBar.Value+(includeCurrent?0:direction);page>=0 && page<DisplayedPageCount;page+=direction)
+        {
+            if(!_engine.UiMgr.BackLogMenu.CanReplay(EntryAt(page)?.VoiceInfos))continue;
+            ScrollBar.Value=page;
+            return _pageReplay.IsVisibleInTree() && !_pageReplay.Disabled;
+        }
+        return false;
+    }
     public override void ConfigureMobileViewport(Vector2 viewport,Rect2 safe)
     {
         int font=_engine.UiMgr.MobileReaderFontSize, spacing=_engine.UiMgr.MobileHistoryLineSpacing;
@@ -38,6 +72,7 @@ public partial class NovelBackLogMenu
         _mobileFont=font;_mobileSpacing=spacing;
         _keyboardTop=keyboardTop;
         base.ConfigureMobileViewport(viewport,safe);
+        var backing=GetNode<TextureRect>("NinePatchRect");
         if(_pageClip==null)
         {
             _pageClip=new Control {ClipContents=true,MouseFilter=MouseFilterEnum.Ignore};AddChild(_pageClip);
@@ -69,7 +104,8 @@ public partial class NovelBackLogMenu
             _pageReplay=new Wa2Button {
                 Name="ReplayPageVoice", AccessibilityName="Replay voice", Size=new Vector2(44,44),
                 IgnoreTextureSize=true, StretchMode=TextureButton.StretchModeEnum.KeepCentered,
-                TextureNormal=VoiceArt(28), TexturePressed=VoiceArt(56), TextureDisabled=VoiceArt(0),
+                TextureNormal=BackLogItem.CompactVoiceIcon(VoiceArt(28)), TexturePressed=BackLogItem.CompactVoiceIcon(VoiceArt(56)),
+                TextureDisabled=BackLogItem.CompactVoiceIcon(VoiceArt(0)),
                 ActionMode=BaseButton.ActionModeEnum.Release
             };
             AddChild(_pageReplay);
@@ -88,23 +124,23 @@ public partial class NovelBackLogMenu
             }
             _contentTrack.Active=Active;
             _pageInput=new Wa2MobileTouchList {TouchSurface=_pageClip,
-                Move=amount=>_contentBar.Value+=amount,
+                ScrollRange=_contentBar,
                 Buttons=()=>new[]{_previous,_next,_pageReplay},
-                Active=Active};
+                Active=Active,ScrollGestureChanged=_contentTrack.SetScrollInteraction};
             AddChild(_pageInput);
             ScrollBar.Hide();
         }
         var content=MobileFrame.ContentArea;
-        float width=viewport.X>viewport.Y?Math.Min(900,content.Size.X):content.Size.X;
-        float left=content.GetCenter().X-width/2,top=MobileFrame.BodyTop;
-        float bottom=viewport.Y-MobileFrame.FooterHeight-48;
+        var panel=FitBacklogPanel(viewport,900);
+        float left=panel.Position.X,width=panel.Size.X,top=MobileFrame.BodyTop;
+        float bottom=panel.End.Y-48;
         _search?.Layout(new Rect2(left+12,top+4,width-24,Wa2HistorySearchBar.Height),keyboardTop.HasValue);
         float readingTop=top+(_search==null?0:Wa2HistorySearchBar.Height)+10;
         float availableBottom=keyboardTop.HasValue?Math.Min(bottom+48,keyboardTop.Value-6):bottom+48;
         bool showPageNavigation=!keyboardTop.HasValue || availableBottom-readingTop>=104;
         float pageBottom=availableBottom-(showPageNavigation?48:0);
-        var backing=GetNode<TextureRect>("NinePatchRect");backing.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
-        backing.ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize;backing.Position=new Vector2(left,top);backing.Size=new Vector2(width,bottom-top+48);
+        backing.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
+        backing.ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize;backing.Position=panel.Position;backing.Size=panel.Size;
         _pageClip.Position=new Vector2(left+18,readingTop);_pageClip.Size=new Vector2(Math.Max(40,width-62),Math.Max(0,pageBottom-readingTop-10));
         _pageAvailableHeight=_pageClip.Size.Y;
         _contentTrack.Position=new Vector2(left+width-44,readingTop);_contentTrack.Size=new Vector2(44,_pageClip.Size.Y);

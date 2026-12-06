@@ -7,20 +7,28 @@ using System.Text;
 // Original quick-data plate with a validated preview, not a second save format.
 public partial class Wa2QuickSaveCard : Wa2Button
 {
+    // Trim of the occupied 312 × 48 plate cell in sys_00011. The shadow is
+    // outside this contour. Start on the straight top edge for a clean join.
+    private static readonly Vector2[] PlateTrim=[
+        new(156,2.2f),new(308.5f,2.2f),new(311.6f,5.2f),new(311.6f,40.3f),
+        new(304,47),new(6.2f,47),new(3,43.8f),new(3,10.4f),new(11.2f,2.2f),new(156,2.2f)
+    ];
     private TextureRect _plate,_preview;
-    private Control _art;
+    private Control _art,_outline;
     private Wa2SaveDigits _date;
     private Wa2Label _sentence;
     private TextureRect _caption;
-    private bool _previewHidden,_selected;
+    private bool _selected,_held,_controllerHover;
     private string _timestamp="";
     private string _excerpt="";
     private Wa2ChapterPercentage? _percentage;
     private Wa2SaveProgressInk _progress;
+    internal bool DockPreview {get;init;}
     public string ReadablePath {get;private set;}
     public override void _Ready()
     {
-        base._Ready();IgnoreTextureSize=true;FocusMode=FocusModeEnum.None;ClickStream=Wa2Resource.GetSeStream(9212);
+        base._Ready();IgnoreTextureSize=true;FocusMode=FocusModeEnum.None;
+        if(!DockPreview)ClickStream=Wa2Resource.GetSeStream(9212);
         _art=new Control {MouseFilter=MouseFilterEnum.Ignore};AddChild(_art);
         _plate=new TextureRect {ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,MouseFilter=MouseFilterEnum.Ignore};_art.AddChild(_plate);
         _preview=new TextureRect {ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,MouseFilter=MouseFilterEnum.Ignore};_art.AddChild(_preview);
@@ -32,29 +40,35 @@ public partial class Wa2QuickSaveCard : Wa2Button
         // The caption belongs to the 312-pixel source card, not the viewport.
         // Scaling it independently made it dominate the compact landscape card.
         _caption=new TextureRect {Texture=Wa2Resource.GetTgaImage("sys_02031.tga"),MouseFilter=MouseFilterEnum.Ignore,
-            ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered};_art.AddChild(_caption);
+            Visible=!DockPreview,ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered};_art.AddChild(_caption);
         _progress = new Wa2SaveProgressInk { Name = "QuickChapterProgress", Visible = false };
         _art.AddChild(_progress);
+        _outline=new Control {Name="QuickSaveSelection",Visible=false,MouseFilter=MouseFilterEnum.Ignore};
+        _art.AddChild(_outline);
+        _outline.Draw+=()=>_outline.DrawPolyline(PlateTrim,Color.Color8(34,219,239,238),1.55f,antialiased:true);
         Resized+=Layout;
-        ButtonDown+=()=>HighlightPlate(true);
-        ButtonUp+=()=>HighlightPlate(_selected);
+        ControllerHoverFeedback=hovered=>{_controllerHover=hovered;HighlightPlate();};
+        ButtonDown+=()=>{_held=true;HighlightPlate();};
+        ButtonUp+=()=>{_held=false;HighlightPlate();};
     }
 
     internal void SetSelected(bool selected)
     {
         _selected=selected;
-        HighlightPlate(selected);
+        HighlightPlate();
     }
 
-    private void HighlightPlate(bool highlighted) =>
-        _plate.Modulate=highlighted ? new Color(1.25f,1.25f,1.25f,1) : Colors.White;
+    private void HighlightPlate()
+    {
+        _plate.Modulate=!Disabled && (_held || _selected) ? new Color(1.25f,1.25f,1.25f,1) :
+            Colors.White;
+        _outline.Visible=!Disabled && _controllerHover && !DockPreview;
+    }
 
     public void Refresh(Wa2EngineMain game,bool saving=false)
     {
         ReadablePath=game.GameSav.GetReadableQuickSavePath();
-        _previewHidden=game.Prefs.HideSavePreviews;
         _preview.Texture=null;
-        _sentence.FontSize=_previewHidden?20:16;
         _sentence.SetText("");
         _excerpt="";
         _timestamp="";
@@ -67,8 +81,7 @@ public partial class Wa2QuickSaveCard : Wa2Button
                 int day=reader.ReadInt32(),hour=reader.ReadInt32(),minute=reader.ReadInt32();
                 reader.ReadInt32();reader.ReadInt32();
                 _timestamp=$"{year:D4} {month:D2}/{day:D2} {hour:D2}:{minute:D2}";
-                if(_previewHidden)_excerpt="Preview hidden";
-                else ReadPreview(reader);
+                ReadPreview(reader);
             }
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
             {
@@ -80,10 +93,12 @@ public partial class Wa2QuickSaveCard : Wa2Button
             }
         }
         Disabled=ReadablePath==null;
-        _percentage=Disabled ? null : Wa2ChapterProgress.DescribeSave(game,ReadablePath);
-        if(Disabled)SetSelected(false);
-        _plate.Texture=new AtlasTexture {Atlas=Wa2Resource.GetTgaImage("sys_00011.tga"),Region=new Rect2(0,Disabled?176:232,312,48)};
-        _preview.Visible=!Disabled && !_previewHidden;
+        _percentage=Disabled || DockPreview ? null : Wa2ChapterProgress.DescribeSave(game,ReadablePath);
+        if(Disabled)_selected=false;
+        var quickArt=Wa2Resource.GetTgaImage("sys_00011.tga");
+        HighlightPlate();
+        _plate.Texture=new AtlasTexture {Atlas=quickArt,Region=new Rect2(0,Disabled?176:232,312,48)};
+        _preview.Visible=!Disabled;
         _date.Visible=!Disabled;
         AccessibilityName=Disabled?"Quick save unavailable":$"{(saving?"Overwrite":"Load")} quick save, {_timestamp}";
         if(_percentage is {} percentage)AccessibilityName+=", "+percentage.Label;
@@ -103,11 +118,14 @@ public partial class Wa2QuickSaveCard : Wa2Button
     private void Layout()
     {
         if(_plate==null || Size.X<=0)return;
-        float scale=Math.Min(Size.X/312,33f/48),left=(Size.X-312*scale)/2,top=11+(33-48*scale)/2;
+        float height=DockPreview?Size.Y:33;
+        float scale=Math.Min(Size.X/312,height/48),left=(Size.X-312*scale)/2;
+        float top=(DockPreview?0:11)+(height-48*scale)/2;
         _art.Position=new Vector2(left,top);_art.Scale=Vector2.One*scale;
         _plate.Position=Vector2.Zero;_plate.Size=new Vector2(312,48);
+        _outline.Size=_plate.Size;
         _preview.Position=new Vector2(24,6);_preview.Size=new Vector2(64,36);
-        float textX=_previewHidden?24:96;
+        const float textX=96;
         float dateWidth=312-textX-14,inkScale=Math.Max(scale,.68f);
         const float progressWidth = 49;
         string date=_timestamp;
@@ -149,8 +167,6 @@ public partial class Wa2QuickSaveCard : Wa2Button
         return image?.GetSize()==new Vector2I(256,144) && image.HasMipmaps() &&
             _preview.TextureFilter==TextureFilterEnum.LinearWithMipmaps;
     }
-    public bool InspectHiddenPreview() => !_preview.Visible && _preview.Texture==null &&
-        _sentence.VisiblePlainText=="Preview hidden" && _date.Visible && !Disabled;
     public bool InspectArtworkVisible() => _preview.Visible && _preview.Texture!=null;
     public bool InspectTimestampFits() => _plate.GetGlobalRect().Encloses(_date.GetGlobalRect()) &&
         (!_sentence.Visible || _sentence.Position.Y>=_date.Position.Y+16*_date.Scale.Y-1);

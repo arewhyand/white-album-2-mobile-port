@@ -8,6 +8,8 @@ public partial class Wa2SoundMgr : Node
 	const int MAX_VOICE_CHANNELS = 10;
 	private Wa2BgmAudio _bgmAudio = new();
 	private AudioStreamPlayer _sysSeAudio = new();
+	private long _activeMenuCue = -1, _fadingMenuCue = -1;
+	private Tween _menuCueFade;
 	private Wa2VoiceAudio[] _voiceAudios;
 	internal IReadOnlyList<Wa2VoiceAudio> StoryVoicePlayers => _voiceAudios;
 	public Wa2SeAudio[] SeAudios { private set; get; }
@@ -262,14 +264,35 @@ public partial class Wa2SoundMgr : Node
 	}
 	public void PlaySysSe(AudioStream stream)
 	{
-		AudioStreamPlaybackPolyphonic playBack = (AudioStreamPlaybackPolyphonic)_sysSeAudio.GetStreamPlayback();
-		if (stream != null)
+		if (stream != null && _sysSeAudio.GetStreamPlayback() is AudioStreamPlaybackPolyphonic playback)
+			PlaySystemCue(playback, stream);
+	}
+	internal void PlayMenuCue(AudioStream stream)
+	{
+		if (stream == null || _sysSeAudio.GetStreamPlayback() is not AudioStreamPlaybackPolyphonic playback) return;
+
+		// A page cue can last longer than the transition. Retire its tail
+		// when the next interaction starts so repeated taps don't stack it.
+		_menuCueFade?.Kill();
+		if (_fadingMenuCue >= 0) playback.StopStream(_fadingMenuCue);
+		_fadingMenuCue = -1;
+		if (_activeMenuCue >= 0 && playback.IsStreamPlaying(_activeMenuCue))
 		{
-			playBack.PlayStream(stream);
-#if DEBUG
-			SystemSoundForInspection?.Invoke(stream);
-#endif
+			long tail = _fadingMenuCue = _activeMenuCue;
+			_menuCueFade = CreateTween().SetIgnoreTimeScale();
+			_menuCueFade.TweenMethod(Callable.From<float>(gain => playback.SetStreamVolume(tail, Mathf.LinearToDb(gain))),
+				1f, .001f, .035);
+			_menuCueFade.TweenCallback(Callable.From(() => { playback.StopStream(tail); _fadingMenuCue = -1; }));
 		}
+		_activeMenuCue = PlaySystemCue(playback, stream);
+	}
+	private long PlaySystemCue(AudioStreamPlaybackPolyphonic playback, AudioStream stream)
+	{
+		long id = playback.PlayStream(stream, bus: _sysSeAudio.Bus);
+#if DEBUG
+		if (id >= 0) SystemSoundForInspection?.Invoke(stream);
+#endif
+		return id;
 	}
 #if DEBUG
 	internal event Action<AudioStream> SystemSoundForInspection;

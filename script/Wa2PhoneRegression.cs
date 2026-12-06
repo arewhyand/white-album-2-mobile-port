@@ -342,26 +342,22 @@ public partial class Wa2EngineMain
             Prefs.EnsureConfigDefaults();
             result["older_settings_have_no_swipe_bindings"] = Prefs.GetConfig("reader_next_swipe")==0 &&
                 Prefs.GetConfig("reader_backlog_swipe")==0;
-            result["background_tap_is_opt_in"]=Prefs.GetConfig("reader_tap_anywhere")==0 &&
+            result["background_tap_defaults_to_on"]=Prefs.GetConfig("reader_tap_anywhere")==1 &&
                 !Wa2PhoneOptions.TrySet(Prefs,"reader_tap_anywhere",2);
-            Wa2PhoneOptions.TrySet(Prefs,"reader_tap_anywhere",1);
+            Wa2PhoneOptions.TrySet(Prefs,"reader_tap_anywhere",0);
+            Prefs.EnsureConfigDefaults();
             result["swipe_bindings_validate_range_and_conflicts"] = Wa2PhoneOptions.TrySet(Prefs,"reader_next_swipe",1) &&
                 !Wa2PhoneOptions.TrySet(Prefs,"reader_backlog_swipe",1) &&
                 !Wa2PhoneOptions.TrySet(Prefs,"reader_backlog_swipe",3) && Prefs.GetConfig("reader_backlog_swipe")==0 &&
                 Wa2PhoneOptions.TrySet(Prefs,"reader_backlog_swipe",2);
             using var swipeRoundtrip = new ConfigFile(); swipeRoundtrip.Parse(fixture.EncodeToText());
-            result["background_tap_survives_settings_roundtrip"]=swipeRoundtrip.GetValue("DEFAULT","reader_tap_anywhere").AsInt32()==1;
+            result["background_tap_off_survives_settings_roundtrip"]=swipeRoundtrip.GetValue("DEFAULT","reader_tap_anywhere").AsInt32()==0;
             result["swipe_bindings_survive_settings_roundtrip"] = swipeRoundtrip.GetValue("DEFAULT","reader_next_swipe").AsInt32()==1 &&
                 swipeRoundtrip.GetValue("DEFAULT","reader_backlog_swipe").AsInt32()==2;
-            fixture.EraseSectionKey("DEFAULT","hide_save_previews");
+            fixture.SetValue("DEFAULT","hide_save_previews",1);
             Prefs.EnsureConfigDefaults();
-            result["older_settings_keep_save_previews_visible"]=!Prefs.HideSavePreviews;
-            result["invalid_preview_setting_is_rejected"]=!Wa2PhoneOptions.TrySet(Prefs,"hide_save_previews",2);
-            Wa2PhoneOptions.TrySet(Prefs,"hide_save_previews",1);
-            using var previewRoundtrip=new ConfigFile();
-            previewRoundtrip.Parse(fixture.EncodeToText());
-            result["hidden_previews_survive_settings_roundtrip"]=Prefs.HideSavePreviews &&
-                previewRoundtrip.GetValue("DEFAULT","hide_save_previews").AsInt32()==1;
+            result["retired_save_preview_preference_is_removed"]=!fixture.HasSectionKey("DEFAULT","hide_save_previews") &&
+                !Wa2PhoneOptions.TrySet(Prefs,"hide_save_previews",1);
             fixture.EraseSectionKey("DEFAULT","background_dim");
             Prefs.EnsureConfigDefaults();
             result["older_settings_default_to_undimmed_background"]=Prefs.GetConfig("background_dim")==0;

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 // The Special Contents edition supplies its own title art and section strips.
 // Its story entries still launch through the same engine as the main title.
 public partial class Wa2SpecialMenu : Control
 {
+    private const float NavigationButtonHeight=54;
     private Wa2EngineMain _game;
     private ScrollContainer _scroll;
     private GridContainer _entries;
@@ -18,6 +20,8 @@ public partial class Wa2SpecialMenu : Control
     private Texture2D _glows, _sectionArt, _letters;
     private Texture2D _hintSheet;
     private Wa2Button _heldRow, _hoverRow, _focusRow, _hintRow, _touchHintRow;
+    private Wa2Button _coveredRow;
+    private Texture2D _coveredRowNormal;
     private Vector2 _hintTouchStart;
     private enum HintInput { Mouse, Touch, Focus }
     private HintInput _hintInput=HintInput.Mouse;
@@ -39,6 +43,18 @@ public partial class Wa2SpecialMenu : Control
     // Five titles in the original left column, then four on the right.
     private static readonly string[] NovelGridOrder={"5400","7300","5000","7000","5300","7100","5200","7200","5100"};
     public bool AtTitle => _section==0;
+    internal int ControllerSection=>_section;
+    internal bool ControllerBusy=>!CanInteract();
+    internal Control ControllerDocument=>_document;
+    internal Wa2SettingFocus ControllerList {get;private set;}
+    internal IEnumerable<BaseButton> ControllerRows()
+    {
+        if(ControllerList!=null)yield return ControllerList;
+        else foreach(var row in _entries.GetChildren().OfType<Wa2Button>())yield return row;
+        yield return _categoryContinue;
+        yield return _categoryOptions;
+        yield return _back;
+    }
     public bool UsesSharedMobileLayout { get; private set; }
     public Rect2 CatalogBounds => _scroll.GetGlobalRect();
 
@@ -86,10 +102,9 @@ public partial class Wa2SpecialMenu : Control
         var backRow = new BoxContainer { Vertical=true, Name="Navigation", Alignment=BoxContainer.AlignmentMode.Center };
         backRow.AddThemeConstantOverride("separation",0);
         AddChild(backRow);
-        _categoryContinue=AddRow(backRow,"Continue","CategoryContinue",21,()=>OpenPage(_game.UiMgr.LoadSaveMenu,_game.UiMgr.OpenLoadMenu));
-        _categoryOptions=AddRow(backRow,"Options","CategoryOptions",22,()=>OpenPage(_game.UiMgr.OptionsMenu,_game.UiMgr.OpenOptionsMenu));
-        _back = AddRow(backRow,"Back","Back",23,ReturnToParent);
-        _back.CustomMinimumSize = new Vector2(128,44);
+        _categoryContinue=AddRow(backRow,"Continue","CategoryContinue",21,()=>OpenPage(_game.UiMgr.LoadSaveMenu,_game.UiMgr.OpenLoadMenu),navigation:true);
+        _categoryOptions=AddRow(backRow,"Options","CategoryOptions",22,()=>OpenPage(_game.UiMgr.OptionsMenu,_game.UiMgr.OpenOptionsMenu),navigation:true);
+        _back = AddRow(backRow,"Return","Back",23,ReturnToParent,navigation:true);
         SelectSection(0);
         Layout(new Vector2(1280,720),new Rect2(0,0,1280,720));
         Hide();
@@ -143,6 +158,12 @@ public partial class Wa2SpecialMenu : Control
         ClearHint();
         _touchList.ResetForReplacedContent();
         _track.ReleaseGrip();
+        if(ControllerList!=null)
+        {
+            RemoveChild(ControllerList);
+            ControllerList.QueueFree();
+            ControllerList=null;
+        }
         foreach (Node child in _entries.GetChildren()) { _entries.RemoveChild(child); child.QueueFree(); }
         _section=section;
         _scroll.ScrollVertical=0;
@@ -199,6 +220,13 @@ public partial class Wa2SpecialMenu : Control
             var button=AddRow(_entries,entry.Label(Wa2GameData.Current.Language),"Story"+script,row,()=>Start(script));
             SetAvailable(button,Wa2Resource.HasScriptPair(script));
         }
+        if(section is 2 or 3)
+        {
+            var choices=_entries.GetChildren().OfType<Wa2Button>().Where(button=>!button.Disabled).ToArray();
+            if(choices.Length>0)ControllerList=Wa2SettingFocus.Add(this,new Wa2SettingFocus {
+                Name="ControllerCatalogList",Key="catalog-list",AccessibilityName=Sections[section],
+                FocusFrame=_scroll,Choices=choices},_scroll.GetIndex()+1);
+        }
         if(_viewport.X>0)Layout(_viewport,_safe);
     }
 
@@ -208,7 +236,7 @@ public partial class Wa2SpecialMenu : Control
         button.Modulate=available ? Colors.White : new Color(.72f,.77f,.78f);
     }
 
-    private Wa2Button AddRow(Container parent,string title,string name,int row,Action action,string detail=null)
+    private Wa2Button AddRow(Container parent,string title,string name,int row,Action action,string detail=null,bool navigation=false)
     {
         // Mirror the mounted title menu's distinction between browsing a
         // category and committing a story, opening a document, or returning.
@@ -229,10 +257,25 @@ public partial class Wa2SpecialMenu : Control
             lettering.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             button.GetChild<Label>(0).Hide();
         }
-        if(detail!=null || lettering==null)FitTitleRow(button,detail,lettering);
+        if(detail!=null || lettering==null)FitTitleRow(button,detail,lettering,navigation?NavigationButtonHeight:44);
+        if(navigation)
+        {
+            button.CustomMinimumSize=new Vector2(0,NavigationButtonHeight);
+            if(lettering!=null)
+            {
+                // Keep the mounted lettering and its yellow focus variant.
+                lettering.Scale=Vector2.One*1.37f;
+                void CenterLettering()=>lettering.PivotOffset=lettering.Size/2;
+                lettering.Resized+=CenterLettering;
+                CenterLettering();
+            }
+            else if(button.FindChild("NavigationLabel",true,false) is Label caption)
+                caption.AddThemeFontSizeOverride("font_size",23);
+        }
         if(row>=0)
         {
             button.SetMeta("caption_row",row);
+            if(lettering!=null)button.ControllerHoverFeedback=_=>RefreshHint();
             // Touch-emulated mouse hover can linger after returning from the player.
             button.TextureHover=name.StartsWith("DramaCollection",StringComparison.Ordinal)
                 ?button.TextureNormal:button.TexturePressed;
@@ -246,7 +289,7 @@ public partial class Wa2SpecialMenu : Control
         return button;
     }
 
-    private static void FitTitleRow(Wa2Button button,string detail,TextureRect lettering)
+    private static void FitTitleRow(Wa2Button button,string detail,TextureRect lettering,float minimumHeight)
     {
         var title=button.GetChild<Label>(0);
         var captions=new VBoxContainer {Alignment=BoxContainer.AlignmentMode.Center,MouseFilter=MouseFilterEnum.Ignore};
@@ -272,7 +315,7 @@ public partial class Wa2SpecialMenu : Control
             format.AddThemeConstantOverride("shadow_offset_y",1);
             captions.AddChild(format);
         }
-        void Fit()=>button.CustomMinimumSize=new Vector2(button.CustomMinimumSize.X,Math.Max(44,captions.GetCombinedMinimumSize().Y+8));
+        void Fit()=>button.CustomMinimumSize=new Vector2(button.CustomMinimumSize.X,Math.Max(minimumHeight,captions.GetCombinedMinimumSize().Y+8));
         captions.MinimumSizeChanged+=Fit;
         Fit();
     }
@@ -325,13 +368,34 @@ public partial class Wa2SpecialMenu : Control
     private void ClearHint()
     {
         _heldRow=_hoverRow=_focusRow=_touchHintRow=null;
+        CommitReturnedFocus();
         SetHint(null);
+    }
+
+    internal void ReturnFromCoveredPage()
+    {
+        if(!Wa2ControllerSettings.ControllerPresent)CommitReturnedFocus();
+    }
+
+    internal void CommitReturnedFocus()
+    {
+        if(_coveredRow==null)return;
+        if(IsInstanceValid(_coveredRow))_coveredRow.TextureNormal=_coveredRowNormal;
+        _coveredRow=null;_coveredRowNormal=null;
+        RefreshHint();
     }
 
     private void RefreshHint()
     {
         if(_hint==null)return;
-        var row=_hintInput==HintInput.Touch?_touchHintRow:_heldRow??(_hintInput==HintInput.Mouse?_hoverRow:_focusRow);
+        if(IsInstanceValid(_coveredRow))
+        {
+            SetHint(_coveredRow);
+            return;
+        }
+        bool controller=Wa2ControllerSettings.ActiveDevice.HasValue;
+        var row=controller?_heldRow??_focusRow:
+            _hintInput==HintInput.Touch?_touchHintRow:_heldRow??(_hintInput==HintInput.Mouse?_hoverRow:_focusRow);
         if(!IsInstanceValid(row) || row.Disabled || !row.IsVisibleInTree() || !CanInteract())row=null;
         SetHint(row);
     }
@@ -444,9 +508,11 @@ public partial class Wa2SpecialMenu : Control
         float start=stacked?safe.Position.Y+_logo.Size.Y*.75f:safe.Position.Y+6;
         float end=safe.End.Y-28;
         var nav=_back.GetParent<BoxContainer>();
-        nav.Vertical=!twoColumns || safe.Size.Y>=560;
+        int navCount=_categoryContinue.Visible?3:2;
+        float navWidth=Math.Min(safe.Size.X-24,Math.Max(width,navCount*110));
+        nav.Vertical=navWidth<navCount*110;
         int navRows=nav.Vertical?(_categoryContinue.Visible?3:2):1;
-        float navigationHeight=_section==0?0:44*navRows;
+        float navigationHeight=_section==0?0:NavigationButtonHeight*navRows;
         float limit=Math.Max(44,end-start-36-navigationHeight);
         float height=Math.Min(_entries.GetCombinedMinimumSize().Y,limit);
         float top=start+Math.Max(0,limit-height)*(stacked?.25f:.5f);
@@ -461,8 +527,10 @@ public partial class Wa2SpecialMenu : Control
         _hint.Position=(_heading.Size-new Vector2(288,40)*scale)/2;
         _track.Position=new Vector2(_scroll.Position.X+width,_scroll.Position.Y);
         _track.Size=new Vector2(Math.Min(44,safe.End.X-_track.Position.X),height);
-        nav.Position=new Vector2(center-width/2,_scroll.Position.Y+height);
-        nav.Size=new Vector2(width,navigationHeight);
+        float navMin=safe.Position.X+12;
+        float navLeft=Math.Clamp(center-navWidth/2,navMin,Math.Max(navMin,safe.End.X-12-navWidth));
+        nav.Position=new Vector2(navLeft,_scroll.Position.Y+height);
+        nav.Size=new Vector2(navWidth,navigationHeight);
         _credit.Size=new Vector2(194,18);
         _credit.Position=new Vector2(safe.End.X-202,safe.End.Y-22);
         RefreshTrack();
@@ -477,7 +545,7 @@ public partial class Wa2SpecialMenu : Control
             CustomMinimumSize=new Vector2(0,44),SizeFlagsHorizontal=SizeFlags.ExpandFill,
             TextureNormal=Region(glows,0,320,40),TexturePressed=Region(glows,40,320,40),ClickStream=sound};
         parent.AddChild(button);
-        var label=new Label {Text=title,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
+        var label=new Label {Name="NavigationLabel",Text=title,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
             AutowrapMode=TextServer.AutowrapMode.WordSmart,MouseFilter=MouseFilterEnum.Ignore};
         label.AddThemeFontOverride("font",Wa2EditionTypeface.Current);label.AddThemeFontSizeOverride("font_size",19);
         label.TextureFilter=TextureFilterEnum.Linear;
@@ -507,8 +575,17 @@ public partial class Wa2SpecialMenu : Control
         _game.UiMgr.UiQueue.TryPeek(out var top) && top==this;
     private void OpenPage(BasePage page,Action open)
     {
+        var source=_focusRow;
         if(UsesSharedMobileLayout)page.ConfigureMobileViewport(_viewport,_safe);
         open();
+        if(UsesSharedMobileLayout && Wa2ControllerSettings.ControllerPresent && IsInstanceValid(source) &&
+            _game.UiMgr.UiQueue.TryPeek(out var active) && active==page)
+        {
+            _coveredRow=source;
+            _coveredRowNormal=source.TextureNormal;
+            source.TextureNormal=source.TexturePressed;
+            SetHint(source);
+        }
     }
     private void OpenArticle(string path,string title,bool excerpt)
     {

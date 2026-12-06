@@ -19,6 +19,24 @@ public partial class BackLogMenu
     private HistoryScrollAnchor _unfilteredScroll;
     private HistoryScrollAnchor? _layoutAnchor;
     private double _layoutScrollValue;
+    internal System.Collections.Generic.IEnumerable<Wa2Button> ControllerVoices =>
+        BackLogItems.GetChildren().OfType<BackLogItem>().Select(item=>item.VoiceBtn);
+
+    internal Rect2 ControllerReadingBounds=>_mobileClip.GetGlobalRect();
+    internal void ScrollWithController(double pages)
+    {
+        _scrollTouch.FlashScrollIndicator();
+        ScrollBar.Value+=pages*ScrollBar.Page;
+    }
+
+    internal void RevealControllerVoice(BaseButton button)
+    {
+        if(_mobileClip==null)return;
+        var clip=_mobileClip.GetGlobalRect();
+        var item=button.GetGlobalRect();
+        if(item.Position.Y<clip.Position.Y)ScrollBar.Value+=item.Position.Y-clip.Position.Y;
+        else if(item.End.Y>clip.End.Y)ScrollBar.Value+=item.End.Y-clip.End.Y;
+    }
     private readonly record struct HistoryScrollAnchor(bool FollowEnd,int Row,double RowOffset,Wa2Label.ScrollAnchor? Text);
     public override void ConfigureMobileViewport(Vector2 viewport, Rect2 safeArea)
     {
@@ -31,6 +49,7 @@ public partial class BackLogMenu
         _mobileFont=font; _mobileSpacing=spacing;
         _keyboardTop=keyboardTop;
         base.ConfigureMobileViewport(viewport,safeArea);
+        var backing=GetNode<TextureRect>("NinePatchRect");
         if (_mobileClip==null)
         {
             bool Active() => IsVisibleInTree() && !AnimationPlayer.IsPlaying() &&
@@ -53,25 +72,23 @@ public partial class BackLogMenu
                 _search.SetInteractive(false);
                 _search.FilterChanged+=ApplyHistoryFilter;
             }
-            _scrollInput=new Wa2MobileTouchList {TouchSurface=_mobileClip,Move=amount=>ScrollBar.Value+=amount,
+            _scrollInput=new Wa2MobileTouchList {TouchSurface=_mobileClip,ScrollRange=ScrollBar,
                 Buttons=()=>BackLogItems.GetChildren().OfType<BackLogItem>().Where(item=>item.Visible).Select(item=>item.VoiceBtn).ToArray(),
-                Active=Active};
+                Active=Active,ScrollGestureChanged=_scrollTouch.SetScrollInteraction};
             AddChild(_scrollInput);
         }
         // Keep the original column proportion of the screen, then fit it
         // inside the safe area. Applying the ratio to the inset width again
         // wraps otherwise fitting translated lines on wide iPhones.
-        var content=MobileFrame.ContentArea;
-        float width=viewport.X>viewport.Y ? Math.Min(content.Size.X,Math.Min(740,viewport.X*879/1280)) : content.Size.X;
-        float x=content.GetCenter().X-width/2;
-        float top=MobileFrame.BodyTop, bottom=viewport.Y-MobileFrame.FooterHeight;
+        var panel=FitBacklogPanel(viewport,Math.Min(740,viewport.X*879/1280));
+        float x=panel.Position.X,width=panel.Size.X;
+        float top=MobileFrame.BodyTop, bottom=panel.End.Y;
         _search?.Layout(new Rect2(x+12,top+4,width-24,Wa2HistorySearchBar.Height),keyboardTop.HasValue);
         float readingTop=top+(_search==null?0:Wa2HistorySearchBar.Height)+10;
         float readingBottom=Math.Min(bottom,keyboardTop.GetValueOrDefault(bottom))-10;
         _mobileReading=new Rect2(x,readingTop,width-44,Math.Max(0,readingBottom-readingTop));
-        var backing=GetNode<TextureRect>("NinePatchRect");
-        backing.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft); backing.Position=new Vector2(x,top);
-        backing.ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize; backing.Size=new Vector2(width,bottom-top);
+        backing.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft); backing.Position=panel.Position;
+        backing.ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize; backing.Size=panel.Size;
         _mobileClip.Position=_mobileReading.Position; _mobileClip.Size=_mobileReading.Size;
         _scrollTouch.Position=new Vector2(_mobileReading.End.X,_mobileReading.Position.Y); _scrollTouch.Size=new Vector2(44,_mobileReading.Size.Y);
         _scrollTouch.Visible=!keyboardTop.HasValue || _mobileReading.Size.Y>=96;
@@ -149,6 +166,7 @@ public partial class BackLogMenu
             item.NmaeLabel.MaxChars=item.TextLabel.MaxChars;item.NmaeLabel.MaxLines=1000;
             item.NmaeLabel.ParagraphSpacing=item.TextLabel.ParagraphSpacing;
             item.VoiceBtn.Position=new Vector2(0,0); item.VoiceBtn.Size=new Vector2(44,44);
+            item.CompactVoiceArtwork();
             item.VoiceBtn.IgnoreTextureSize=true; item.VoiceBtn.StretchMode=TextureButton.StretchModeEnum.KeepCentered;
             item.VoiceBtn.ActionMode=BaseButton.ActionModeEnum.Release;
             var entry=_engine.Backlogs[matches==null?first+n:matches[n]];
@@ -193,6 +211,11 @@ public partial class Wa2MobileBacklogTrack : Control
     public Func<bool> Active;
     public Action UserInteraction;
     public Action<bool> GripChanged;
+    public Control Indicator;
+    private Control ScrollInk=>Indicator??this;
+    private const float IdleOpacity=.68f;
+    private Tween _idleFade;
+    private bool _scrollInteraction;
     private bool _dragging;
     private bool _touchOwnsGrip;
     private float _grabOffset;
@@ -201,6 +224,52 @@ public partial class Wa2MobileBacklogTrack : Control
     {
         Resized+=ReleaseGrip;
         if(Bar!=null)Bar.Changed+=ReleaseGrip;
+        if(Bar!=null)
+        {
+            Bar.ValueChanged+=_=>FlashScrollIndicator();
+            VisibilityChanged+=ShowIdleIndicator;
+            if(Indicator!=null)Indicator.VisibilityChanged+=ShowIdleIndicator;
+            ShowIdleIndicator();
+        }
+    }
+    internal void ShowIdleIndicator()
+    {
+        _idleFade?.Kill();
+        _scrollInteraction=false;
+        ScrollInk.SelfModulate=new Color(ScrollInk.SelfModulate,IdleOpacity);
+        if(ScrollInk.IsVisibleInTree())StartIndicatorFade(afterUse:false);
+    }
+    internal void SetScrollInteraction(bool active)
+    {
+        if(_scrollInteraction==active)return;
+        _scrollInteraction=active;
+        if(!IsVisibleInTree())return;
+        if(active)ShowActiveIndicator();
+        else StartIndicatorFade(afterUse:true);
+    }
+    internal void FlashScrollIndicator()
+    {
+        if(Bar!=null && ScrollInk.IsVisibleInTree() && Active?.Invoke()!=false && Extent>0)
+            ShowActiveIndicator();
+    }
+    private void ShowActiveIndicator()
+    {
+        _idleFade?.Kill();
+        ScrollInk.SelfModulate=new Color(ScrollInk.SelfModulate,1);
+        if(!_scrollInteraction)StartIndicatorFade(afterUse:true);
+    }
+    private void StartIndicatorFade(bool afterUse)
+    {
+        _idleFade?.Kill();
+        _idleFade=CreateTween();
+        bool motion=Wa2EngineMain.Engine?.UiMgr?.MobileMotionEnabled!=false;
+        if(afterUse)
+        {
+            _idleFade.TweenInterval(.18);
+            _idleFade.TweenProperty(ScrollInk,"self_modulate:a",IdleOpacity,motion?.18:0);
+        }
+        _idleFade.TweenInterval(1.35);
+        _idleFade.TweenProperty(ScrollInk,"self_modulate:a",0f,motion?.38:0);
     }
     private double Extent=>Math.Max(0,Bar.MaxValue-Bar.Page-Bar.MinValue);
     private float VerticalFit=>Math.Clamp(Size.Y/126f,0,1);
@@ -218,6 +287,7 @@ public partial class Wa2MobileBacklogTrack : Control
         _dragging = false;
         _touchOwnsGrip = false;
         PressedPart = -1;
+        SetScrollInteraction(false);
         GripChanged?.Invoke(false);
         QueueRedraw();
     }
@@ -225,6 +295,7 @@ public partial class Wa2MobileBacklogTrack : Control
     {
         if(Bar==null || Extent<=0)return;
         UserInteraction?.Invoke();
+        SetScrollInteraction(true);
         var geometry=TrackGeometry();float thumbY=geometry.start+geometry.travel*(float)((Bar.Value-Bar.MinValue)/Extent);
         if(y>=thumbY && y<=thumbY+geometry.thumb){
             // Preserve the finger's offset inside the rendered thumb. Mapping

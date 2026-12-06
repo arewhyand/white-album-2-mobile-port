@@ -11,21 +11,37 @@ public static class Wa2MenuTypography
     // that the unidentified original design font has been recovered.
     private static readonly string[] TextFamilies={"Times New Roman","Times","serif"};
     private static readonly string[] TabFamilies={"Palatino Linotype","Palatino","Book Antiqua","serif"};
-    public static readonly SystemFont Heading=new() {FontNames=TextFamilies,FontWeight=700};
-    public static readonly SystemFont Body=new() {FontNames=TextFamilies,FontWeight=400};
-    public static readonly SystemFont Context=new() {FontNames=TabFamilies,FontWeight=700};
-    public static readonly SystemFont Tab=new() {FontNames=TabFamilies,FontWeight=700,FontItalic=true};
+    public static readonly Font Heading=MenuFace(TextFamilies,700,false);
+    public static readonly Font Body=MenuFace(TextFamilies,400,false);
+    public static readonly Font Context=MenuFace(TabFamilies,700,false);
+    public static readonly Font Tab=MenuFace(TabFamilies,700,true);
 
-    internal static Image RasterizeCapitals(string caption)
+    private static Font MenuFace(string[] names,int weight,bool italic)
+    {
+        if(OS.GetName()=="Android")
+        {
+            // Resolve the Android serif directly so unavailable family names
+            // do not send these captions through the default sans-serif face.
+            string style=weight==700?(italic?"BoldItalic":"Bold"):(italic?"Italic":"Regular");
+            using var data=FileAccess.Open("/system/fonts/NotoSerif-"+style+".ttf",FileAccess.ModeFlags.Read);
+            if(data!=null)return new FontFile {Data=data.GetBuffer((long)data.GetLength()),AllowSystemFallback=true};
+        }
+        return new SystemFont {FontNames=names,FontWeight=weight,FontItalic=italic};
+    }
+
+    internal static Image RasterizeCapitals(string caption,float embolden=0)
     {
         const int fontSize=48,spacing=4;
-        var font=GD.Load<Font>("res://assets/ui_fonts/NotoSansCJKsc-Regular.otf").GetRids()[0];
+        var face=GD.Load<Font>("res://assets/ui_fonts/NotoSansCJKsc-Regular.otf");
+        using var variation=embolden==0?null:new FontVariation {BaseFont=face,VariationEmbolden=embolden};
+        var font=((Font)variation??face).GetRids()[0];
         var text=TextServerManager.GetPrimaryInterface();
         var size=new Vector2I(fontSize,0);
         using var line=Image.CreateEmpty(caption.Length*fontSize*2,fontSize*2,false,Image.Format.Rgba8);
         int x=0;
         foreach(char letter in caption)
         {
+            if(char.IsWhiteSpace(letter)){x+=fontSize/3;continue;}
             long glyph=text.FontGetGlyphIndex(font,fontSize,letter,0);
             text.FontRenderGlyph(font,size,glyph);
             int textureIndex=(int)text.FontGetGlyphTextureIdx(font,size,glyph);

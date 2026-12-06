@@ -8,6 +8,7 @@ using System.Linq;
 public partial class Wa2MobileTouchList : Node
 {
     public ScrollContainer Scroll;
+    public ScrollBar ScrollRange;
     public Control TouchSurface;
     public Action<float> Move;
     public Func<Wa2Button[]> Buttons;
@@ -15,8 +16,11 @@ public partial class Wa2MobileTouchList : Node
     public Action<Wa2Button> LongPress;
     public Action PressCanceled;
     public Predicate<Wa2Button> CanLongPress;
+    public Func<Vector2,Wa2MobileOptionMeter> MeterAt;
+    public Action<bool> ScrollGestureChanged;
     public bool Horizontal;
     public bool DimWhileDragging;
+    internal static readonly Color ScrollControlTint=new(.63f,.63f,.63f,1);
     private const ulong LongPressMilliseconds=550;
     private Vector2 _start;
     private ulong _pressTime;
@@ -24,6 +28,8 @@ public partial class Wa2MobileTouchList : Node
     private Timer _holdTimer;
     private bool _ignoreFingerRelease,_ignoreMouseRelease;
     private bool _touch,_mouse,_drag;
+    private Wa2MobileOptionMeter _meter;
+    private bool _scrubbing;
     private Wa2Button[] _held;
     private bool[] _disabled;
     private Color[] _tints;
@@ -51,13 +57,17 @@ public partial class Wa2MobileTouchList : Node
         _ignoreFingerRelease=_ignoreMouseRelease=false;
         _holdTimer?.Stop();
         _touch=_mouse=_drag=false;
+        ReleaseMeter();
         _pressTarget=null;
         RestoreButtons();
     }
     internal void CancelGesture()
     {
         _holdTimer?.Stop();
+        if((_touch || _mouse) && Buttons!=null)
+            foreach(var button in Buttons())button.CancelHeldPhonePress();
         _touch=_mouse=_drag=false;
+        ReleaseMeter();
         _pressTarget=null;
         // Reflow runs outside the old gesture's input event. Restore now so
         // the controls are ready for the first press at their new positions.
@@ -72,19 +82,60 @@ public partial class Wa2MobileTouchList : Node
         PressCanceled?.Invoke();
         _held=Buttons();_disabled=_held.Select(b=>b.Disabled).ToArray();
         if(DimWhileDragging)_tints=_held.Select(b=>b.Modulate).ToArray();
+        ScrollGestureChanged?.Invoke(true);
         for(int i=0;i<_held.Length;i++)
         {
             var button=_held[i];
             button.CancelHeldPhonePress();
             button.Disabled=true;
-            if(_tints!=null)button.Modulate=_tints[i]*new Color(.63f,.63f,.63f,1);
+            if(_tints!=null)button.Modulate=_tints[i]*ScrollControlTint;
         }
     }
     internal void SetScrollbarGrip(bool held)
     {
-        if(held)HoldButtons();
-        else RestoreButtons();
+        if(!held){RestoreButtons();return;}
+        if(!CanScroll())return;
+        ReleaseMeter();
+        HoldButtons();
     }
+
+    private ScrollBar CurrentRange=>ScrollRange??(Horizontal?Scroll?.GetHScrollBar():Scroll?.GetVScrollBar());
+
+    private bool CanScroll()
+    {
+        var mode=Horizontal?Scroll?.HorizontalScrollMode:Scroll?.VerticalScrollMode;
+        if(mode==ScrollContainer.ScrollMode.Disabled)return false;
+        var range=CurrentRange;
+        return range!=null && range.MaxValue-range.Page>range.MinValue;
+    }
+
+    private void ScrollBy(float amount)
+    {
+        if(Move!=null)Move(amount);
+        else if(Scroll==null)CurrentRange.Value+=amount;
+        else if(Horizontal)Scroll.ScrollHorizontal+=(int)amount;
+        else Scroll.ScrollVertical+=(int)amount;
+    }
+
+    private void CancelButtonPresses()
+    {
+        PressCanceled?.Invoke();
+        if(Buttons!=null)
+            foreach(var button in Buttons())button.CancelHeldPhonePress();
+    }
+
+    private bool StartDrag()
+    {
+        if(!_drag)_holdTimer?.Stop();
+        bool scrolling=CanScroll();
+        if(scrolling)HoldButtons();
+        else if(!_drag)CancelButtonPresses();
+        else if(_held!=null)RestoreButtons(immediate:true);
+        // A swipe on a fitted page still cancels the original tap.
+        _drag=true;
+        return scrolling;
+    }
+
     private void RestoreButtons(bool immediate=false)
     {
         var held=_held;var disabled=_disabled;var tints=_tints;
@@ -94,6 +145,7 @@ public partial class Wa2MobileTouchList : Node
         {
             if(serial!=_restoreSerial)return;
             _held=null;_disabled=null;_tints=null;
+            ScrollGestureChanged?.Invoke(false);
             for(int i=0;i<held.Length;i++)if(IsInstanceValid(held[i]))
             {
                 held[i].Disabled=disabled[i];
@@ -114,6 +166,7 @@ public partial class Wa2MobileTouchList : Node
     {
         CancelLayoutRestore();
         _touch=_mouse=_drag=false;
+        ReleaseMeter();
         _pressTarget=null;
         // The footer can survive a content rebuild while its rows are replaced.
         RestoreButtons(immediate:true);
@@ -183,23 +236,21 @@ public partial class Wa2MobileTouchList : Node
             if(!mouseUp.Pressed){GetViewport().SetInputAsHandled();return;}
         }
         var surface=TouchSurface??Scroll;
-        if(surface==null || !surface.IsVisibleInTree() || !Active()){_touch=_mouse=_drag=false;_pressTarget=null;RestoreButtons();return;}
+        if(surface==null || !surface.IsVisibleInTree() || !Active()){_touch=_mouse=_drag=false;_pressTarget=null;ReleaseMeter();RestoreButtons();return;}
         if(input is InputEventMouseButton {Pressed:true} wheel && surface.GetGlobalRect().HasPoint(wheel.Position))
         {
             int direction=wheel.ButtonIndex is MouseButton.WheelDown or MouseButton.WheelRight?1:
                 wheel.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelLeft?-1:0;
-            if(direction!=0 && (Move!=null || Scroll!=null)){
+            if(direction!=0 && CanScroll()){
                 CancelLayoutRestore();
-                float amount=direction*60;
-                if(Move!=null)Move(amount);
-                else if(Horizontal)Scroll.ScrollHorizontal+=(int)amount;else Scroll.ScrollVertical+=(int)amount;
+                ScrollBy(direction*60);
                 GetViewport().SetInputAsHandled();return;
             }
         }
         switch(input)
         {
             case InputEventScreenTouch { Index: not 0, Pressed:true } when _touch:
-                HoldButtons();_drag=true;
+                ReleaseMeter();StartDrag();
                 break;
             case InputEventScreenTouch { Index:0, Pressed:true } finger:
                 _touch=surface.GetGlobalRect().HasPoint(finger.Position);
@@ -234,6 +285,13 @@ public partial class Wa2MobileTouchList : Node
     private void Begin(Vector2 position)
     {
         _start=position;_drag=false;
+        ReleaseMeter();
+        _meter=MeterAt?.Invoke(position);
+        if(_meter!=null)
+        {
+            _meter.Scrub(position,commit:false);
+            GetViewport().SetInputAsHandled();
+        }
         _pressTarget=LongPress==null?null:Buttons().FirstOrDefault(button=>button.IsVisibleInTree() &&
             !button.Disabled && button.GetGlobalRect().HasPoint(position) && (CanLongPress?.Invoke(button)??true));
         _pressTime=Time.GetTicksMsec();
@@ -260,6 +318,13 @@ public partial class Wa2MobileTouchList : Node
     {
         _holdTimer?.Stop();
         var target=_pressTarget;_pressTarget=null;
+        if(_meter!=null)
+        {
+            if(!canceled)_meter.Scrub(position,commit:true);
+            ReleaseMeter();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if(!_drag && !canceled && position.DistanceSquaredTo(_start)<=64)
         {
             if(!IsInstanceValid(target) || target.Disabled || Time.GetTicksMsec()-_pressTime<LongPressMilliseconds)return;
@@ -268,7 +333,7 @@ public partial class Wa2MobileTouchList : Node
             LongPress?.Invoke(target);
             return;
         }
-        HoldButtons();
+        if(!_drag)CancelButtonPresses();
         _drag=false;
         GetViewport().SetInputAsHandled();
         RestoreButtons();
@@ -276,15 +341,27 @@ public partial class Wa2MobileTouchList : Node
 
     private void Drag(Vector2 position,Vector2 delta)
     {
-        if(!_drag && position.DistanceSquaredTo(_start)<=64)return;
-        HoldButtons();_drag=true;
-        float amount=-(Horizontal?delta.X:delta.Y);
-        if(Move!=null)Move(amount);
-        else if(Scroll!=null)
+        if(_meter!=null)
         {
-            if(Horizontal)Scroll.ScrollHorizontal+=(int)amount;
-            else Scroll.ScrollVertical+=(int)amount;
+            var change=(position-_start).Abs();
+            if(_scrubbing || change.LengthSquared()<=64 || change.X>=change.Y)
+            {
+                _scrubbing|=change.LengthSquared()>64;
+                _meter.Scrub(position,commit:_scrubbing);
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            ReleaseMeter();
         }
+        if(!_drag && position.DistanceSquaredTo(_start)<=64)return;
+        if(StartDrag())ScrollBy(-(Horizontal?delta.X:delta.Y));
         GetViewport().SetInputAsHandled();
+    }
+
+    private void ReleaseMeter()
+    {
+        if(IsInstanceValid(_meter))_meter.Release();
+        _meter=null;
+        _scrubbing=false;
     }
 }

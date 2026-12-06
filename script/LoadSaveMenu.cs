@@ -142,16 +142,14 @@ public partial class LoadSaveMenu : BasePage
 
       if(!_engine.CanSavePassage){ClearSlotSelection();return;}
       _slots[idx].SetMobileSlotSelected(true);
-      string prompt=_engine.Prefs.HideSavePreviews?$"Overwrite save {selectedSlot+1:00}?":"Overwrite this save?";
-      _engine.UiMgr.OpenConfirm(prompt, "File Saved",
+      _engine.UiMgr.OpenConfirm("Overwrite this save?", "File Saved",
         IsValidSaveData(selectedSlot) && _engine.Prefs.GetConfig("yes_no") == 1, () => SaveData(selectedSlot));
 
     }
     else if (_mode == DataMode.Load && IsValidSaveData(selectedSlot))
     {
       _slots[idx].SetMobileSlotSelected(true);
-      string prompt=_engine.Prefs.HideSavePreviews?$"Load save {selectedSlot+1:00}?":"Load file from this slot?";
-      _engine.UiMgr.OpenConfirm(prompt, "", _engine.Prefs.GetConfig("yes_no") == 1,
+      _engine.UiMgr.OpenConfirm("Load file from this slot?", "", _engine.Prefs.GetConfig("yes_no") == 1,
         () => LoadSelected(() => _engine.GameSav.LoadData(selectedSlot)));
     }
     else ClearSlotSelection();

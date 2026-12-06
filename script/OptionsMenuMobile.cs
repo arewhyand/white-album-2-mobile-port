@@ -3,12 +3,16 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using GDict=Godot.Collections.Dictionary;
 
 public partial class OptionsMenu
 {
     // Recompose the mounted game's atlases around the existing controls. No
     // second settings model and no game artwork ships with this layout.
     internal const float MobileOptionHeight=50;
+    internal static readonly Color OptionLabelTint=new(.83f,.84f,.85f);
+    internal static readonly Color OptionHeadingTint=new(.90f,.93f,.94f);
+    internal const float OptionHeadingInkLift=.23f;
     private const int MobileMeterButtonWidth=48;
     private sealed class MobileRow
     {
@@ -17,23 +21,106 @@ public partial class OptionsMenu
         public Container Buttons;
         public TextureProgressBar Meter;
         public TextureRect MeterBase;
+        public Wa2MobileOptionMeter Scrubber;
+        public Wa2MenuSmallCaps Caption,Qualifier;
+        public Wa2MobileSettingsRule Leader;
+        public string Detail,SettingKey;
+        public int[] Values;
+        public int AudioBus=-1;
+        public bool WideChoices;
+        public Wa2MobileSettingsButtonArt[] ChoiceArtwork;
+        public bool IsService=>SettingKey!=null && Meter==null && Values==null;
     }
-    private readonly List<MobileRow>[] _mobileRows={new(),new(),new()};
-    private readonly List<(TextureRect image, int row)>[] _mobileHeadings={new(),new(),new()};
+    private readonly List<MobileRow>[] _mobileRows={new(),new(),new(),new()};
+    private readonly List<(TextureRect image,Wa2MobileSettingsRule rule,int row)>[] _mobileHeadings={new(),new(),new(),new()};
+    private readonly (Control item,float fraction)?[] _pageScroll=new (Control,float)?[4];
     private ScrollContainer _optionsScroll;
     private Wa2MobileBacklogTrack _optionsTrack;
     private Wa2MobileTouchList _optionsTouch;
     private Vector2 _optionsViewport;
     private Rect2 _optionsSafe;
     private HBoxContainer[] _voiceRows;
-    private Wa2Button _phoneOptions;
+    private Wa2SettingFocus _controllerTabs;
+    internal Wa2PhoneUi PhoneSettings { get; set; }
+
+    internal void RefreshRelocatedOptions()
+    {
+        if(PhoneSettings==null)return;
+        foreach(var rows in _mobileRows)
+        foreach(var row in rows)
+        {
+            if(row.SettingKey==null)continue;
+            int selected=PhoneSettings.ReadRelocatedOption(row.SettingKey);
+            if(row.Meter!=null)
+            {
+                row.Meter.SetValueNoSignal(selected);
+                continue;
+            }
+            bool available=PhoneSettings.ConfigurationOptionAvailable(row.SettingKey);
+            foreach(Wa2Button button in row.Buttons.GetChildren())
+            {
+                if(button.Disabled==!available)continue;
+                button.Disabled=!available;
+                button.Modulate=available?Colors.White:Wa2MobileTouchList.ScrollControlTint;
+            }
+            if(row.Values==null)continue;
+            for(int i=0;i<row.Values.Length;i++)
+                row.ChoiceArtwork[i].SetCaptionSelected(row.Values[i]==selected);
+        }
+    }
+    private readonly List<BaseButton>[] _controllerRows={new(),new(),new(),new()};
+    internal Wa2SettingFocus ControllerTabs=>_controllerTabs;
+    internal string ControllerPageKey=>$"option:{_page}";
+    internal IEnumerable<BaseButton> ControllerRows=>_controllerRows[_page];
+    internal bool ControllerSettingsBusy=>PageTransitionBusy || AnimationPlayer.IsPlaying();
     private Texture2D _sectionMatte;
     private Wa2MobilePageStrip _pageStrip;
-    private readonly List<Wa2MobileOptionsGroup>[] _sectionPanels={new(),new(),new()};
+    private readonly List<Wa2MobileOptionsGroup>[] _sectionPanels={new(),new(),new(),new()};
     private readonly List<Wa2MobileSettingsRule> _voiceLeaders=new();
-    public event Action MobileExtrasRequested;
     public Rect2 MobileScrollRect => _optionsScroll?.GetGlobalRect() ?? default;
     public int MobileScrollPosition => _optionsScroll?.ScrollVertical ?? 0;
+
+    private void BindMeterArrows(Container arrows,TextureProgressBar meter,int increment=1)
+    {
+        Bind(arrows.GetChild<Wa2Button>(0),-increment);
+        Bind(arrows.GetChild<Wa2Button>(1),increment);
+
+        void Bind(Wa2Button button,int step)
+        {
+            int revision=0;
+            bool repeated=false;
+            button.Pressed+=()=>{if(!repeated)meter.Value+=step;repeated=false;};
+            button.ButtonUp+=()=>revision++;
+            button.ButtonDown+=async ()=>
+            {
+                repeated=false;
+                if(!UsesSharedMobileLayout)return;
+                int press=++revision;
+                ulong started=Time.GetTicksMsec();
+                double wait=Wa2SettingFocus.RepeatDelay;
+                while(true)
+                {
+                    await ToSignal(GetTree().CreateTimer(wait,ignoreTimeScale:true),SceneTreeTimer.SignalName.Timeout);
+                    if(!IsInstanceValid(button) || press!=revision || button.Disabled || !button.IsVisibleInTree() ||
+                        !_engine.UiMgr.UiQueue.TryPeek(out var top) || top!=this || !button._HasPoint(button.GetLocalMousePosition()))return;
+                    repeated=true;
+                    meter.Value+=step;
+                    ulong held=Time.GetTicksMsec()-started;
+                    wait=Wa2SettingFocus.RepeatInterval(held/1000.0);
+                }
+            };
+        }
+    }
+
+    private void DimMobileMeters(bool dimmed)
+    {
+        var tint=dimmed ? Wa2MobileTouchList.ScrollControlTint : Colors.White;
+        foreach(var row in _mobileRows.SelectMany(rows=>rows))
+        {
+            if(row.Meter==null)continue;
+            row.Meter.Modulate=row.MeterBase.Modulate=tint;
+        }
+    }
 
     private TextureRect Crop(Control parent, Texture2D atlas, Rect2 region)
     {
@@ -43,10 +130,10 @@ public partial class OptionsMenu
         parent.AddChild(image); return image;
     }
     private static bool SpecialEnglish => Wa2GameData.Current is { IsSpecialContents: true, Language: "en" };
-    private static void EnglishCaption(TextureRect target,string text,int size)
+    private static void EnglishCaption(TextureRect target,string text,int size,Color tint)
     {
         target.SelfModulate=Colors.Transparent;
-        var caption=new Wa2MenuSmallCaps { Text=text, FontSize=size };
+        var caption=new Wa2MenuSmallCaps { Text=text, FontSize=size, InkLift=OptionHeadingInkLift,Tint=tint };
         target.AddChild(caption);
         caption.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
@@ -57,13 +144,17 @@ public partial class OptionsMenu
         _optionsScroll=new ScrollContainer {Name="MobileOptionsScroll",HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,
             VerticalScrollMode=ScrollContainer.ScrollMode.ShowNever,FollowFocus=false};
         AddChild(_optionsScroll);
-        _optionsTrack=new Wa2MobileBacklogTrack {Bar=_optionsScroll.GetVScrollBar(),Atlas=Wa2Resource.GetTgaImage("sys_00030.tga")};
+        _optionsTrack=new Wa2MobileBacklogTrack {Name="OptionsTrack",Bar=_optionsScroll.GetVScrollBar(),
+            Atlas=Wa2Resource.GetTgaImage("sys_00030.tga")};
         AddChild(_optionsTrack);_optionsTrack.Bar.ValueChanged+=_=>_optionsTrack.QueueRedraw();
         _optionsTrack.Bar.Changed+=_optionsTrack.QueueRedraw;
         bool Active()=>Visible && !AnimationPlayer.IsPlaying() && !PageTransitionBusy &&
             _engine.UiMgr.UiQueue.Count>0 && _engine.UiMgr.UiQueue.Peek()==this;
         _optionsTrack.Active=Active;
-        _optionsTouch=new Wa2MobileTouchList {Scroll=_optionsScroll,Buttons=()=>GetAllButtons(this).ToArray(),Active=Active,DimWhileDragging=true};
+        _optionsTouch=new Wa2MobileTouchList {Scroll=_optionsScroll,Buttons=()=>GetAllButtons(this).ToArray(),Active=Active,DimWhileDragging=true,
+            ScrollGestureChanged=held=>{DimMobileMeters(held);_optionsTrack.SetScrollInteraction(held);},
+            MeterAt=point=>_mobileRows[_page].Select(row=>row.Scrubber).FirstOrDefault(meter=>meter!=null &&
+                meter.IsVisibleInTree() && meter.GetGlobalRect().GrowIndividual(0,12,0,12).HasPoint(point))};
         AddChild(_optionsTouch);
         _optionsTrack.UserInteraction=_optionsTouch.CancelLayoutRestore;
         _optionsTrack.GripChanged=_optionsTouch.SetScrollbarGrip;
@@ -78,30 +169,58 @@ public partial class OptionsMenu
             page.ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize;
             foreach(var child in page.GetChildren()) if(child is Control control)control.Hide();
         }
-        void Heading(int p,int y)
+        PageList.AddChild(new TextureRect {Name="Option4",Texture=PageList.GetChild<TextureRect>(0).Texture,
+            SelfModulate=Colors.Transparent,ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,MouseFilter=MouseFilterEnum.Ignore});
+        var phoneRows=PhoneSettings?.ConfigurationRows().ToDictionary(row=>row["action"].AsString());
+        void Heading(int p,int y,string caption=null)
         {
             var page=PageList.GetChild<TextureRect>(p);
             var panel=new Wa2MobileOptionsGroup {Atlas=_sectionMatte,MouseFilter=MouseFilterEnum.Ignore};
             page.AddChild(panel);page.MoveChild(panel,0);_sectionPanels[p].Add(panel);
             var title=Crop(page,page.Texture,new Rect2(26,y,360,16));
-            // Keep the game's bitmap lettering and rule. Lift the cool ink
-            // slightly so the heading reads against bright live title art.
-            title.SelfModulate=new Color(1.12f,1.46f,1.46f);
-            if (SpecialEnglish && p != 0)
-                EnglishCaption(title,p==2?"Character voices":y==6?"System setting":y==110?"Volume setting":"Voice setting",15);
-            _mobileHeadings[p].Add((title,_mobileRows[p].Count));
+            var tint=p==2?Colors.White:OptionHeadingTint;
+            title.SelfModulate=new Color(1.12f,1.46f,1.46f)*tint;
+            if(caption==null && SpecialEnglish && p!=0)
+                caption=p==2?"Character voices":y==6?"System setting":y==110?"Volume setting":"Voice setting";
+            Wa2MobileSettingsRule rule=null;
+            if(caption!=null)
+            {
+                rule=new Wa2MobileSettingsRule {Atlas=_sectionMatte,MouseFilter=MouseFilterEnum.Ignore};
+                page.AddChild(rule);page.MoveChild(rule,title.GetIndex());
+                title.SelfModulate=Colors.Transparent;
+                title.AddChild(new Wa2MenuSmallCaps {Text=caption,FontSize=14,UseCaptionInk=false,
+                    Tint=Color.Color8(54,114,166)*OptionHeadingTint,Position=new Vector2(6,0),Size=new Vector2(330,17)});
+            }
+            _mobileHeadings[p].Add((title,rule,_mobileRows[p].Count));
         }
         void Row(int p,int y,int height,Container buttons,string detail,TextureProgressBar meter=null,int labelWidth=340)
         {
             var page=PageList.GetChild<TextureRect>(p);
             var root=new Control {MouseFilter=MouseFilterEnum.Pass};page.AddChild(root);
             var label=Crop(root,page.Texture,new Rect2(32,y,labelWidth,height));
-            if (SpecialEnglish && p != 0)
+            Wa2MenuSmallCaps caption=null,qualifier=null;
+            if(Wa2GameData.Current.Language=="en" && p<2)
             {
-                string[] controls={"Confirm saves and loads","Master volume","Music volume","Sound effects volume","Voice volume","Voice on page turn","Adult-scene voices"};
-                int index=_mobileRows[p].Count;
-                EnglishCaption(label,p==2?Wa2PhoneOptions.Characters[index]:controls[index],16);
+                string[] titles=p==0
+                    ? new[]{"Text speed","Skip mode","Auto mode speed","Effects speed","Window opacity","Window opacity","BG opacity","Icon dock opacity"}
+                    : new[]{"Confirmation dialogues","Master volume","Music volume","Sound effects volume","Voice volume","Voice on page turn","Adult-scene voices"};
+                int index=_mobileRows[p].Count(row=>row.SettingKey==null);
+                label.SelfModulate=Colors.Transparent;
+                caption=new Wa2MenuSmallCaps {Text=titles[index],FontSize=18,Tint=OptionLabelTint};
+                label.AddChild(caption);
+                if(p==0 && index is 4 or 5 or 6)
+                {
+                    qualifier=new Wa2MenuSmallCaps {Text=index==4?"Normal scenes":index==5?"Visual scenes":"Digital novels",
+                        FontSize=12,Tint=OptionLabelTint};
+                    label.AddChild(qualifier);
+                }
             }
+            else if (SpecialEnglish && p == 2)
+            {
+                int index=_mobileRows[p].Count;
+                EnglishCaption(label,Wa2PhoneOptions.Characters[index],16,Colors.White);
+            }
+            else if(p<2)label.SelfModulate=OptionLabelTint;
             label.MouseFilter=MouseFilterEnum.Pass;
             BindOptionDetail(label,detail);
             if(buttons.GetParent() is Control oldParent)oldParent.Show();
@@ -122,6 +241,7 @@ public partial class OptionsMenu
                     // the arrow. Only the active press gets the yellow artwork.
                     button.TextureHover=null;
                     button.TexturePressed=new AtlasTexture {Atlas=Wa2Resource.GetTgaImage("sys_03211.tga"),Region=arrow.Region};
+                    button.ControllerHoverArtwork=button.TexturePressed;
                     button.TextureDisabled=button.TextureNormal;button.TextureFocused=null;
                 }
                 button.IgnoreTextureSize=true;button.StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered;
@@ -131,14 +251,117 @@ public partial class OptionsMenu
                 // preference merely because the finger began on a button.
             }
             TextureRect meterBase=null;
+            Wa2MobileOptionMeter scrubber=null;
             if(meter!=null)
             {
                 // Meters also used their parent atlas as the empty track.
                 var area=((AtlasTexture)meter.TextureProgress).Region;
                 meterBase=Crop(root,page.Texture,new Rect2(area.Position.X,area.Position.Y-2,area.Size.X,36));
                 meter.Reparent(root,false);meter.Show();meter.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
+                scrubber=new Wa2MobileOptionMeter {Name="MeterScrubber",Meter=meter,MouseFilter=MouseFilterEnum.Ignore};
+                root.AddChild(scrubber);
             }
-            _mobileRows[p].Add(new MobileRow {Root=root,Label=label,Buttons=buttons,Meter=meter,MeterBase=meterBase});
+            _mobileRows[p].Add(new MobileRow {Root=root,Label=label,Buttons=buttons,Meter=meter,MeterBase=meterBase,
+                Scrubber=scrubber,Caption=caption,Qualifier=qualifier,Detail=detail});
+        }
+        void AddPhoneRows(int p,string[] actions)
+        {
+            if(phoneRows==null)return;
+            foreach(var action in actions)
+            {
+                var spec=phoneRows[action];
+                string title=spec["title"].AsString();
+                string detail=spec.TryGetValue("detail",out var explanation)?explanation.AsString():"";
+                var root=new Control {Name="Setting_"+action.Replace(':','_'),MouseFilter=MouseFilterEnum.Pass};
+                PageList.GetChild<Control>(p).AddChild(root);
+                var label=new TextureRect {MouseFilter=MouseFilterEnum.Pass,ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize};
+                root.AddChild(label);
+                var caption=new Wa2MenuSmallCaps {Text=title,FontSize=18,Tint=OptionLabelTint};
+                label.AddChild(caption);
+                BindOptionDetail(label,detail,action);
+                string kind=spec.TryGetValue("kind",out var type)?type.AsString():"";
+                if(kind=="slider")
+                {
+                    AddPercentMeter(p,root,label,caption,action,detail);
+                    continue;
+                }
+                if(kind!="option")
+                {
+                    caption.FontSize=17;
+                    var buttonsForService=new HBoxContainer {Name="ServiceAction"};
+                    root.AddChild(buttonsForService);
+                    var button=CreatePhoneButton(action=="restore_notices"?"Restore":"Open",buttonsForService,detail,action);
+                    button.SetMeta("action",action);
+                    button.Pressed+=()=>PhoneSettings.OpenConfigurationService(action);
+                    _mobileRows[p].Add(new MobileRow {Root=root,Buttons=buttonsForService,Label=label,
+                        Caption=caption,SettingKey=action,Detail=detail});
+                    continue;
+                }
+                var labels=spec["choices"].AsGodotArray();
+                int[] values=spec["values"].AsGodotArray().Select(value=>value.AsInt32()).ToArray();
+                bool wideChoices=action=="setting:"+Wa2ChapterProgress.Preference;
+                Container buttons=labels.Count==4 || wideChoices?new GridContainer {Columns=labels.Count}:new HBoxContainer();
+                buttons.AddThemeConstantOverride("separation",6);
+                buttons.AddThemeConstantOverride("h_separation",6);
+                buttons.AddThemeConstantOverride("v_separation",4);
+                root.AddChild(buttons);
+                var artwork=new Wa2MobileSettingsButtonArt[values.Length];
+                var details=spec.TryGetValue("choiceDetails",out var descriptions)?descriptions.AsGodotArray():null;
+                for(int i=0;i<values.Length;i++)
+                {
+                    int value=values[i];
+                    string choice=labels[i].AsString();
+                    var button=CreatePhoneButton(choice,buttons,details?[i].AsString()??detail,action);
+                    artwork[i]=button.GetChild<Wa2MobileSettingsButtonArt>(0);
+                    button.Pressed+=()=>PhoneSettings.ChangeRelocatedOption(action,value);
+                }
+                _mobileRows[p].Add(new MobileRow {Root=root,Buttons=buttons,Label=label,Caption=caption,
+                    SettingKey=action,Detail=detail,Values=values,ChoiceArtwork=artwork,WideChoices=wideChoices});
+            }
+        }
+        Wa2Button CreatePhoneButton(string text,Container buttons,string detail,string action)
+        {
+            var button=new Wa2Button {AccessibilityName=text,IgnoreTextureSize=true,
+                SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,MobileOptionHeight),
+                ActionMode=BaseButton.ActionModeEnum.Release,ClickStream=Wa2Resource.GetSeStream(9212)};
+            buttons.AddChild(button);
+            Wa2MobileSettingsButtonArt.AddCaption(button,text,16,32);
+            BindOptionDetail(button,detail,action);
+            return button;
+        }
+        void AddPercentMeter(int p,Control root,TextureRect label,Wa2MenuSmallCaps caption,string action,string detail)
+        {
+            var buttons=new HBoxContainer {Name="MeterArrows"};
+            root.AddChild(buttons);
+            var arrowAtlas=Wa2Resource.GetTgaImage("sys_03211.tga");
+            for(int i=0;i<2;i++)
+            {
+                var original=WindowAlphaBtnList.GetChild<Wa2Button>(i);
+                var region=((AtlasTexture)original.TextureNormal).Region;
+                var normal=new AtlasTexture {Atlas=PageList.GetChild<TextureRect>(1).Texture,Region=region};
+                var focus=new AtlasTexture {Atlas=arrowAtlas,Region=region};
+                var arrow=new Wa2Button {TextureNormal=normal,TextureDisabled=normal,TexturePressed=focus,ControllerHoverArtwork=focus,
+                    IgnoreTextureSize=true,CustomMinimumSize=new Vector2(MobileMeterButtonWidth,MobileOptionHeight),
+                    StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered,ActionMode=BaseButton.ActionModeEnum.Release,
+                    AccessibilityName=i==0?"Decrease "+caption.Text:"Increase "+caption.Text,
+                    ClickStream=WindowAlphaBtnList.GetChild<Wa2Button>(0).ClickStream};
+                buttons.AddChild(arrow);
+                BindOptionDetail(arrow,detail);
+            }
+            var fill=(AtlasTexture)WindowAlphaBar.TextureProgress;
+            var area=fill.Region;
+            var backing=Crop(root,PageList.GetChild<TextureRect>(0).Texture,new Rect2(area.Position.X,area.Position.Y-2,area.Size.X,36));
+            var meter=new TextureProgressBar {Name="PercentMeter",TextureProgress=fill,MaxValue=100,
+                Value=PhoneSettings.ReadRelocatedOption(action),MouseFilter=MouseFilterEnum.Ignore};
+            root.AddChild(meter);
+            var scrubber=new Wa2MobileOptionMeter {Name="MeterScrubber",Meter=meter,Segments=(int)WindowAlphaBar.MaxValue,
+                MouseFilter=MouseFilterEnum.Ignore};
+            root.AddChild(scrubber);
+            BindMeterArrows(buttons,meter,5);
+            string key=action[8..];
+            meter.ValueChanged+=value=>Wa2PhoneOptions.TrySet(_engine.Prefs,key,(int)value);
+            _mobileRows[p].Add(new MobileRow {Root=root,Label=label,Buttons=buttons,Caption=caption,Detail=detail,
+                SettingKey=action,Meter=meter,MeterBase=backing,Scrubber=scrubber});
         }
         var speedGrid=new GridContainer {Name="MobileTextSpeeds",Columns=4};
         speedGrid.AddThemeConstantOverride("h_separation",6);
@@ -158,6 +381,7 @@ public partial class OptionsMenu
         Row(0,124,28,MsgCutOptinAllBtn.GetParent<HBoxContainer>(),
             Guide("Skip all dialogue or only passages you have read.","全て／既読のみをスキップします。","跳过全部对话或仅跳过已读对话。","跳過全部對話或僅跳過已讀對話。"));
         Row(0,164,30,AutoMaxBtnList,Guide("Sets the pause before Auto advances.","オートモードで次に進むまでの待ち時間です。","调整自动播放时的等待时间。","調整自動播放時的等待時間。"),AutoMaxBar);
+        AddPhoneRows(0,Wa2PhoneUi.TextOptions);
         Heading(0,214);
         Row(0,232,27,WaitFastBtn.GetParent<HBoxContainer>(),
             Guide("Changes the speed of scene effects.","画面効果の速度を変更します。","调整画面效果的速度。","調整畫面效果的速度。"));
@@ -173,8 +397,20 @@ public partial class OptionsMenu
             Guide("Sets dialogue window opacity over CG artwork.","イベントCGの会話ウィンドウの濃さです。","调整 CG 场景的对话框不透明度。","調整 CG 場景的對話框不透明度。"),WindowAlphaVisBar);
         Row(0,343,40,WindowAlphaNovelBtnList,
             Guide("Sets the opacity of the black background when reading the digital novels.","デジタルノベルの背景の濃さを変更します。","调整电子小说背景的不透明度。","調整電子小說背景的不透明度。"),WindowAlphaNovelBar);
+        if(PhoneSettings!=null)
+        {
+            AddPhoneRows(0,Wa2PhoneUi.VisualOptions);
+            Heading(0,70,"Screen settings");AddPhoneRows(0,Wa2PhoneUi.ScreenOptions);
+            Heading(0,70,"Full-page reader");AddPhoneRows(0,Wa2PhoneUi.FullPageOptions);
+            Heading(0,70,"Reading dock");AddPhoneRows(0,Wa2PhoneUi.DockOptions[..1]);
+        }
         Row(0,387,30,PageList.GetChild(0).GetNode<HBoxContainer>("DockAlphaBtnList"),
             Guide("Sets the opacity of the reading dock icons.","アイコンドックの濃さを変更します。","调整阅读工具栏图标的不透明度。","調整閱讀工具列圖示的不透明度。"),_dockAlphaBar);
+        if(PhoneSettings!=null)
+        {
+            AddPhoneRows(0,Wa2PhoneUi.DockOptions[1..]);
+            Heading(0,70,"Layout");AddPhoneRows(0,new[]{Wa2PhoneUi.LayoutOption});
+        }
         Heading(1,6);Row(1,23,30,YesNoBtnList,
             Guide("Shows a confirmation before saving or loading.","セーブ・ロード時に確認画面を表示します。","存档或读档前显示确认提示。","存檔或讀檔前顯示確認提示。"));
         Heading(1,110);
@@ -188,6 +424,7 @@ public partial class OptionsMenu
         var mute=Guide("Mutes or restores this channel at its saved level.","音量を保持して再生を切り替えます。","关闭此声道或恢复原音量。","關閉此聲道或恢復原音量。");
         for(int i=0;i<4;i++){
             Row(1,124+i*40,30,volumeRows[i],volumes[i],meters[i]);
+            _mobileRows[1][^1].AudioBus=i;
             _audioToggleRoots[i].Reparent(_mobileRows[1][^1].Root,false);_audioToggleRoots[i].Show();
             if(Wa2GameData.Current.Language=="en"){
                 StyleClassicToggle(AudioOnButtons[i],"On",15,32);
@@ -200,6 +437,7 @@ public partial class OptionsMenu
                 BindOptionDetail(preview,Guide("Plays a sample at the current volume.","現在の音量で試聴します。","以当前音量播放试听。","以目前音量播放試聽。"));
             }
         }
+        AddPhoneRows(1,new[]{Wa2PhoneUi.AudioMixOption});
         Heading(1,294);
         Row(1,310,30,PageVoiceYesBtn.GetParent<HBoxContainer>(),
             Guide("Continue or stop the voice when turning the page.","ページを送ったときのボイス再生を設定します。","翻页时继续播放或停止语音。","翻頁時繼續播放或停止語音。"),labelWidth:420);
@@ -211,7 +449,10 @@ public partial class OptionsMenu
             StyleClassicToggle(YesNoBtnList.GetChild<Wa2Button>(1),"Off",15,32);
             StyleClassicToggle(PageVoiceYesBtn,"Stop",15,32);
             StyleClassicToggle(PageVoiceNoBtn,"Continue",15,32);
-            StyleClassicToggle(EroVoiceYesBtn,"Heroines only",15,32);
+        }
+        if(Wa2GameData.Current.Language=="en")
+        {
+            StyleClassicToggle(EroVoiceYesBtn,"Female voices only",15,32);
             StyleClassicToggle(EroVoiceNoBtn,"All voices",15,32);
         }
         Heading(2,6);
@@ -221,8 +462,7 @@ public partial class OptionsMenu
             Row(2,24+i*40,30,_voiceRows[i],characterVoice,labelWidth:208);
             Control row=_mobileRows[2][i].Root;
             row.Name="CharacterVoiceSettings"+i;
-            var leaders=new Wa2MobileSettingsRule {Atlas=_sectionMatte,Dots=true,MouseFilter=MouseFilterEnum.Ignore};
-            row.AddChild(leaders);_voiceLeaders.Add(leaders);
+            _voiceLeaders.Add(Wa2MobileSettingsRule.AddLeader(row));
             foreach(Wa2Button button in _voiceRows[i].GetChildren())
             {
                 if (SpecialEnglish)
@@ -234,21 +474,62 @@ public partial class OptionsMenu
                 button.AddChild(new Wa2MobileCompactToggle {Button=button,MouseFilter=MouseFilterEnum.Ignore});
             }
         }
-        // Desktop-only display/right-click controls are intentionally omitted.
-        // Extra phone settings remain reachable during incremental migration.
-        _phoneOptions=new Wa2Button {Name="MobileExtras",AccessibilityName="Mobile",IgnoreTextureSize=true,FocusMode=FocusModeEnum.None,
+        if(PhoneSettings!=null)
+            foreach(var (title,actions) in Wa2PhoneUi.SystemOptionGroups)
+            {Heading(3,70,title);AddPhoneRows(3,actions);}
+        var option4=new Wa2Button {Name="Option4",AccessibilityName="Option 4",IgnoreTextureSize=true,FocusMode=FocusModeEnum.None,
             ClickStream=OptionButtonList.GetChild<Wa2Button>(0).ClickStream};
-        _phoneOptions.AddChild(new Wa2OptionTabArt {Name="TabArtwork",Atlas=Wa2Resource.GetTgaImage("sys_03011.tga"),Button=_phoneOptions});
-        OptionButtonList.AddChild(_phoneOptions);_phoneOptions.Pressed+=()=>MobileExtrasRequested?.Invoke();
-        for(int i=0;i<3;i++){
+        OptionButtonList.AddChild(option4);option4.Pressed+=()=>ChangePage(3);
+        for(int i=0;i<PageCount;i++){
             var tab=OptionButtonList.GetChild<Wa2Button>(i);tab.SelfModulate=Colors.Transparent;
             tab.AddChild(new Wa2OptionTabArt {Name="TabArtwork",Atlas=Wa2Resource.GetTgaImage("sys_03011.tga"),Button=tab,OriginalIndex=i,Selected=i==_page});
         }
-
+        _controllerTabs=Wa2SettingFocus.Add(this,new Wa2SettingFocus {
+            Key=Wa2SettingFocus.PrimaryTabs,AccessibilityName="Option pages",SelectedIndex=()=>_page,
+            Choices=OptionButtonList.GetChildren().OfType<Wa2Button>().ToArray()
+        },OptionButtonList.GetIndex());
+        for(int p=0;p<_mobileRows.Length;p++)
+        {
+            for(int index=0;index<_mobileRows[p].Count;index++)
+            {
+                var row=_mobileRows[p][index];
+                Wa2Button[] toggle=p==0 && row.Meter==WindowAlphaBar?new[]{WindowOnButton,WindowOffButton}:
+                    row.AudioBus>=0?new[]{AudioOnButtons[row.AudioBus],AudioOffButtons[row.AudioBus]}:Array.Empty<Wa2Button>();
+                var heading=_mobileHeadings[p].FirstOrDefault(item=>item.row==index).image;
+                Control label=row.Caption is { } caption?caption:row.Label;
+                if(toggle.Length>0)
+                {
+                    string detail=p==1?Guide("Turn this audio channel on or off.","この音声チャンネルのオン／オフを切り替えます。",
+                        "开启或关闭此音频声道。","開啟或關閉此音訊聲道。"):row.Detail;
+                    if(row.AudioBus>=2)toggle=toggle.Append(AudioPreviewButtons[row.AudioBus-2]).ToArray();
+                    var power=Wa2SettingFocus.Add(row.Root,new Wa2SettingFocus {
+                        Key=$"toggle:{index}",AccessibilityName=row.Caption?.Text??detail,Label=label,Choices=toggle,ScrollAnchor=heading
+                    },0);
+                    BindOptionDetail(power,detail);
+                    _controllerRows[p].Add(power);
+                }
+                var target=Wa2SettingFocus.Add(row.Root,new Wa2SettingFocus {
+                    Key=row.SettingKey??$"row:{index}",AccessibilityName=row.Caption?.Text??row.Detail,Label=toggle.Length==0?label:null,
+                    Meter=row.Meter,MeterStep=row.SettingKey!=null&&row.Meter!=null?5:1,ScrollAnchor=toggle.Length==0?heading:null,
+                    SelectedIndex=row.Values==null?null:()=>Array.IndexOf(row.Values,PhoneSettings.ReadRelocatedOption(row.SettingKey)),
+                    Choices=row.Buttons.GetChildren().OfType<Wa2Button>().ToArray()
+                },0);
+                BindOptionDetail(target,row.Detail,row.SettingKey);
+                _controllerRows[p].Add(target);
+            }
+            if(p==3)continue;
+            var hoverAtlas=Wa2Resource.GetTgaImage($"sys_032{p}0.tga");
+            foreach(var row in _mobileRows[p])
+            foreach(var button in row.Buttons.GetChildren().OfType<Wa2Button>())
+                if(button.ControllerHoverFeedback==null && button.TextureNormal is AtlasTexture art &&
+                    art.GetWidth()>=120 && art.GetHeight()<=40)
+                    Wa2OptionHoverFrame.Attach(button,hoverAtlas,art);
+        }
+        RefreshRelocatedOptions();
     }
 
     public event Action MobileTitleRequested;
-    private bool _optionsReadingFooter;
+    private bool _optionsReadingFooter,_optionsPadFooter;
     private Texture2D _restoreDefaultsArtwork;
     internal Texture2D RestoreDefaultsArtwork => _restoreDefaultsArtwork??=DefaultBtn.TextureNormal;
 
@@ -257,12 +538,12 @@ public partial class OptionsMenu
         if(GetNodeOrNull<TextureRect>("MobileTitleBackdrop") is TextureRect title)title.Hide();
         bool reading=_engine.State==Wa2EngineMain.GameState.GAME;
         bool portrait=viewport.Y>viewport.X;
-        if(_optionsScroll!=null && _optionsViewport==viewport && _optionsSafe==safeArea && _optionsReadingFooter==reading)
+        if(_optionsScroll!=null && _optionsViewport==viewport && _optionsSafe==safeArea && _optionsReadingFooter==reading && _optionsPadFooter==UsesControllerFooter)
         {
             var stableContent=MobileFrame.ContentArea;
             bool compactFooter=UsesCompactRestoreFooter;
             ConfigureTitleShortcut(stableContent,()=>MobileTitleRequested?.Invoke(),compactFooter);
-            FitRestoreFooter(stableContent);
+            FitSettingsFooter(stableContent,true);
             PlaceRestoreDefaults(DefaultBtn,stableContent,RestoreDefaultsArtwork);
             return;
         }
@@ -278,7 +559,8 @@ public partial class OptionsMenu
         var content=MobileFrame.ContentArea;
         bool restoreInCompactFooter=UsesCompactRestoreFooter;
         ConfigureTitleShortcut(content,()=>MobileTitleRequested?.Invoke(),restoreInCompactFooter);
-        FitRestoreFooter(content);
+        FitSettingsFooter(content,true);
+        _optionsPadFooter=UsesControllerFooter;
         if(_optionsScroll==null)MakeMobileRows();
         if(GetNodeOrNull<TextureRect>("MobileTitleBackdrop")==null)
         {
@@ -309,8 +591,10 @@ public partial class OptionsMenu
         float bottom=navigationTop-guideHeight-2;
         _optionsScroll.MouseFilter=MouseFilterEnum.Stop;
         bool stackedLabels=portrait;
+        float labelW=stackedLabels?width:Math.Min(268,width*.42f);
+        float leaderColumn=Math.Min(labelW*.74f,labelW-42);
         float rowHeight=stackedLabels ? 84 : 58;
-        for(int p=0;p<3;p++)
+        for(int p=0;p<PageCount;p++)
         {
             float y=0;var sectionStarts=new List<float>();
             var page=PageList.GetChild<Control>(p);page.Position=Vector2.Zero;page.Size=new Vector2(width,0);
@@ -323,25 +607,48 @@ public partial class OptionsMenu
                     float headingWidth=Math.Min(360,width-16);
                     headingAtlas.Region=new Rect2(headingAtlas.Region.Position,new Vector2(headingWidth,16));
                     heading.image.Size=headingAtlas.Region.Size;
+                    if(heading.rule!=null)
+                    {
+                        heading.rule.Position=heading.image.Position;
+                        heading.rule.Size=new Vector2(width-16,20);
+                        heading.rule.QueueRedraw();
+                    }
                     y+=26;
                 }
                 var row=_mobileRows[p][i];row.Root.Position=new Vector2(0,y);row.Root.Size=new Vector2(width,rowHeight);
-                float labelW=stackedLabels ? width : Math.Min(268,width*0.42f);
+                if(row.IsService)
+                {
+                    y+=LayoutServiceOption(row,width,stackedLabels?null:leaderColumn);
+                    continue;
+                }
+                float labelInkWidth=stackedLabels?labelW-16:leaderColumn-18;
                 row.Label.Position=new Vector2(8,stackedLabels ? 0 : 8);
-                var labelSize=row.Label.Texture.GetSize();
-                float labelScale=Math.Min(width>=720?.85f:.75f,(labelW-16)/labelSize.X);
+                var labelSize=row.Label.Texture?.GetSize()??new Vector2(268,28);
+                float sourceLabelWidth=stackedLabels?labelSize.X:Wa2MobileSettingsRule.TextureInkWidth(row.Label,labelSize.X);
+                float labelScale=Math.Min(width>=720?.85f:.75f,labelInkWidth/sourceLabelWidth);
                 row.Label.Size=labelSize*labelScale;
                 row.Label.StretchMode=TextureRect.StretchModeEnum.KeepAspect;
+                if(row.Caption!=null)
+                {
+                    row.Label.Size=new Vector2(labelInkWidth,rowHeight);
+                    row.Caption.Size=new Vector2(labelInkWidth,row.Qualifier==null?28:20);
+                    if(row.Qualifier!=null)
+                    {
+                        row.Qualifier.Position=new Vector2(0,18);
+                        row.Qualifier.Size=new Vector2(labelInkWidth,13);
+                    }
+                }
                 float controlX=stackedLabels ? 8 : labelW, controlY=stackedLabels ? 28 : 6;
+                float firstControlX=controlX;
                 float controlWidth=width-controlX-8;
                 float extraHeight=0;
-                if(row.Buttons is GridContainer speeds)
+                if(row.Buttons is GridContainer grid)
                 {
-                    speeds.Columns=controlWidth<400?2:4;
-                    if(speeds.Columns==2)extraHeight=MobileOptionHeight+4;
+                    grid.Columns=row.WideChoices?(controlWidth<450?1:3):(controlWidth<400?2:4);
+                    extraHeight=(Mathf.CeilToInt(grid.GetChildCount()/(float)grid.Columns)-1)*(MobileOptionHeight+4);
                 }
                 bool windowRow=row.Meter==WindowAlphaBar;
-                int audioBus=p==1 && i>=1 && i<=4 ? i-1 : -1;
+                int audioBus=row.AudioBus;
                 bool hasToggles=windowRow || audioBus>=0;
                 // The desktop order fits wide tablets. Keep full-sized
                 // toggle/arrow/preview targets and enough room for the meter.
@@ -354,6 +661,8 @@ public partial class OptionsMenu
                     float toggleWidth=inlineToggles?toggleSpan:Math.Min(264,controlWidth-(audioBus>=2?56:0));
                     float buttonWidth=(toggleWidth-12)/2;
                     float toggleX=windowRow && !inlineToggles ? controlX+(controlWidth-toggleWidth)/2 : controlX;
+                    if(!stackedLabels)toggleX=Math.Max(leaderColumn+25,controlX-18);
+                    firstControlX=toggleX;
                     root.Position=new Vector2(toggleX,controlY);root.Size=new Vector2(toggleWidth,MobileOptionHeight);
                     on.Position=Vector2.Zero;off.Position=new Vector2(buttonWidth+12,0);
                     on.Size=off.Size=new Vector2(buttonWidth,MobileOptionHeight);
@@ -372,31 +681,39 @@ public partial class OptionsMenu
                     // Preserve the iPhone's arrow spacing and stop the group
                     // growing once its source track has reached full size.
                     const float meterGroupMaxWidth=Wa2MobileMenuFrame.LandscapeReferenceWidth-96-268-8;
-                    float meterGroupWidth=Math.Min(meterGroupMaxWidth,controlWidth);
-                    controlX+=(controlWidth-meterGroupWidth)/2;
+                    float inset=!stackedLabels && !hasToggles?Math.Clamp(controlWidth-264,0,18):0;
+                    float meterGroupWidth=Math.Min(meterGroupMaxWidth,controlWidth-inset);
+                    controlX+=(controlWidth+inset-meterGroupWidth)/2;
                     controlWidth=meterGroupWidth;
+                    if(!hasToggles)firstControlX=controlX;
                     row.Buttons.AddThemeConstantOverride("separation",Math.Max(0,(int)controlWidth-2*MobileMeterButtonWidth));
                     foreach(Control button in row.Buttons.GetChildren()){button.SizeFlagsHorizontal=SizeFlags.ShrinkBegin;button.CustomMinimumSize=new Vector2(MobileMeterButtonWidth,MobileOptionHeight);}
                     LayoutMobileMeter(row.Meter,row.MeterBase,new Vector2(controlX,controlY),controlWidth);
+                    row.Scrubber.Position=row.Meter.Position;
+                    row.Scrubber.Size=row.Meter.TextureProgress.GetSize()*row.Meter.Scale;
                 }
                 // Update the minimum width before shrinking the arrow row.
                 // A previous wider separation can leave its hit area over Preview.
                 row.Buttons.Position=new Vector2(controlX,controlY);
                 row.Buttons.Size=new Vector2(controlWidth,MobileOptionHeight+extraHeight);
+                if(p!=2 && !stackedLabels)
+                {
+                    var leader=row.Leader??=Wa2MobileSettingsRule.AddLeader(row.Root);
+                    leader.PlaceLeader(leaderColumn,firstControlX,CaptionCenter(row));
+                }
+                else row.Leader?.Hide();
                 if(p==2)
                 {
                     float nameWidth=Math.Min(230,Math.Max(108,width*.36f));
-                    float nameScale=Math.Min(.87f,(nameWidth-20)/labelSize.X);
+                    float controlsX=width>=560?width*.43f:nameWidth;
+                    float voiceColumn=portrait?controlsX*.70f:leaderColumn;
+                    float nameScale=Math.Min(.87f,Math.Max(32,voiceColumn-22)/Wa2MobileSettingsRule.TextureInkWidth(row.Label,labelSize.X));
                     row.Label.Size=labelSize*nameScale;
                     row.Label.Position=new Vector2(12,(MobileOptionHeight-row.Label.Size.Y)/2);
-                    float controlsX=width>=560?width*.43f:nameWidth;
                     row.Buttons.Position=new Vector2(controlsX,0);
                     row.Buttons.Size=new Vector2(width-controlsX-8,MobileOptionHeight);
                     var leaders=_voiceLeaders[i];
-                    float leaderX=row.Label.GetRect().End.X+6;
-                    leaders.Position=new Vector2(leaderX,(MobileOptionHeight-6)/2);
-                    leaders.Size=new Vector2(Math.Max(0,controlsX-leaderX-12),6);
-                    leaders.Visible=leaders.Size.X>=16;
+                    leaders.PlaceLeader(voiceColumn,controlsX,CaptionCenter(row));
                     row.Root.Size=new Vector2(width,MobileOptionHeight+4);
                     y+=row.Root.Size.Y;
                 }
@@ -419,20 +736,56 @@ public partial class OptionsMenu
         LayoutMobileDetails(new Rect2(x,bottom+2,width,guideHeight));
         caption.Position=new Vector2(navX+48,navY);caption.Size=new Vector2(navWidth-96,44);
         var previous=GetNode<Wa2Button>("PreviousPage");var next=GetNode<Wa2Button>("NextPage");
-        foreach(var arrow in new[]{previous,next}) {arrow.IgnoreTextureSize=true;arrow.StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered;arrow.Size=new Vector2(44,44);}
+        foreach(var arrow in new[]{previous,next})
+        {
+            arrow.IgnoreTextureSize=true;arrow.StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered;
+            arrow.TextureHover=arrow.TextureNormal;
+            arrow.Size=new Vector2(44,44);
+        }
         previous.Position=new Vector2(navX,navY);next.Position=new Vector2(navX+navWidth-44,navY);
+        Wa2ShoulderPrompt.Attach(previous,ExitBtn,JoyButton.LeftShoulder);
+        Wa2ShoulderPrompt.Attach(next,ExitBtn,JoyButton.RightShoulder);
         DefaultBtn.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);DefaultBtn.IgnoreTextureSize=true;DefaultBtn.StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered;
         DefaultBtn.ZIndex=6;
         PlaceRestoreDefaults(DefaultBtn,content,RestoreDefaultsArtwork);
         _engine.UiMgr.UIConfirm.ConfigureMobileViewport(viewport,safeArea);
     }
+
+    private static float CaptionCenter(MobileRow row)=>row.Label.Position.Y+(row.Caption is { } caption?
+        caption.Position.Y+caption.InkCenterY():Wa2MobileSettingsRule.TextureInkCenter(row.Label));
+
+    private static float LayoutServiceOption(MobileRow row,float width,float? leaderColumn)
+    {
+        const float inset=8, labelHeight=28, gap=10;
+        float usable=width-2*inset;
+        float buttonWidth=Math.Min(usable,Math.Clamp(usable*.28f,96,140));
+        float inlineLabelWidth=usable-buttonWidth-gap;
+        bool inline=row.Caption.WidthAt(14)+2<=inlineLabelWidth;
+        float controlY=inline?0:labelHeight;
+        float labelWidth=inline?inlineLabelWidth:usable;
+        if(inline && leaderColumn is float column)labelWidth=Math.Min(labelWidth,column-inset-gap);
+        row.Label.Position=new Vector2(inset,inline?(MobileOptionHeight-labelHeight)/2:0);
+        row.Label.Size=row.Caption.Size=new Vector2(labelWidth,labelHeight);
+        row.Buttons.Position=new Vector2(width-inset-buttonWidth,controlY);
+        row.Buttons.Size=new Vector2(buttonWidth,MobileOptionHeight);
+        if(inline && leaderColumn is float start)
+        {
+            var leader=row.Leader??=Wa2MobileSettingsRule.AddLeader(row.Root);
+            leader.PlaceLeader(start,row.Buttons.Position.X,CaptionCenter(row));
+        }
+        else row.Leader?.Hide();
+        float height=controlY+MobileOptionHeight+6;
+        row.Root.Size=new Vector2(width,height);
+        return height;
+    }
+
     private static void LayoutMobileMeter(TextureProgressBar meter,TextureRect backing,Vector2 origin,float controlsWidth)
     {
         float width=Math.Clamp(controlsWidth-100,1,334),scale=width/334;
         // Scale the complete track uniformly, including its end captions.
         // The authored height is the maximum even when a tablet has space.
         backing.Position=origin+new Vector2((controlsWidth-width)/2,(MobileOptionHeight-36*scale)/2);
-        backing.Size=new Vector2(width,36*scale);
+        backing.Size=new Vector2(width,backing.Texture.GetHeight()*scale);
         meter.Position=backing.Position+new Vector2(0,2*scale);
         meter.Scale=Vector2.One*scale;
     }
@@ -440,13 +793,30 @@ public partial class OptionsMenu
     private void LayoutMobilePage(bool resetScroll=true)
     {
         if(_optionsScroll==null)return;
-        for(int i=0;i<3;i++)PageList.GetChild<Control>(i).Visible=i==_page;
+        for(int i=0;i<PageCount;i++)PageList.GetChild<Control>(i).Visible=i==_page;
         PageList.CustomMinimumSize=PageList.GetChild<Control>(_page).CustomMinimumSize;
+        PageList.Size=PageList.CustomMinimumSize;
         PlaceMobileDetails();
         if(resetScroll){
+            _optionsTouch.CancelGesture();
             _optionsTouch.CancelLayoutRestore();
-            _optionsScroll.ScrollVertical=0;
+            _optionsScroll.GetMinimumSize();
+            _optionsScroll.GetVScrollBar().MaxValue=PageList.CustomMinimumSize.Y;
+            _optionsScroll.QueueSort();
+            var mark=_pageScroll[_page];
+            _optionsScroll.ScrollVertical=mark is { } row
+                ?Mathf.RoundToInt(row.item.Position.Y+row.fraction*row.item.Size.Y):0;
+            // ScrollContainer settles the new visible child's range during
+            // its queued sort. Reapply the anchor once the range is current.
+            _optionsTouch.RestoreVerticalPosition(mark);
+            _optionsTrack.ShowIdleIndicator();
         }
+    }
+    private void RememberMobileScroll()
+    {
+        if(_optionsScroll==null)return;
+        var page=PageList.GetChild<Control>(_page);
+        _pageScroll[_page]=_optionsTouch.CaptureVerticalPosition(page,item=>_mobileRows[_page].Any(row=>row.Root==item));
     }
     private static void StyleClassicToggle(Wa2Button button,string text,int size,int height)
     {
@@ -470,7 +840,8 @@ public partial class OptionsMenu
 public partial class Wa2MobileCompactToggle : Control
 {
     public Wa2Button Button;
-    private bool _held;
+    private bool _held,_controllerHover;
+    private Texture2D _outline;
     public bool ShowingPress=>_held && !Button.Disabled;
     public override void _Ready()
     {
@@ -478,6 +849,9 @@ public partial class Wa2MobileCompactToggle : Control
         Button.Toggled+=_=>QueueRedraw();
         Button.ButtonDown+=()=>{_held=true;QueueRedraw();};
         Button.ButtonUp+=()=>{_held=false;QueueRedraw();};
+        Button.ControllerHoverFeedback=hovered=>{_controllerHover=hovered;QueueRedraw();};
+        if(Button.TextureNormal is AtlasTexture original)
+            _outline=Wa2OptionHoverFrame.Outline(Wa2Resource.GetTgaImage("sys_03220.tga"),(Rect2I)original.Region);
     }
     public override void _Draw()
     {
@@ -493,16 +867,19 @@ public partial class Wa2MobileCompactToggle : Control
         if(pressed && Wa2EngineMain.Engine.UiMgr.MobileMotionEnabled)y+=1;
         float light=pressed?(Button.ButtonPressed?1.14f:1.46f):1;
         var tint=new Color(light,light,light);
-        void Slice(float targetX,float targetWidth,float sourceX,float sampleWidth)
+        void DrawPlate(Texture2D art,Color modulate)
         {
-            DrawTextureRectRegion(texture,new Rect2(x+targetX,y,targetWidth,h),
-                new Rect2(sourceX,0,sampleWidth,sourceHeight),tint);
+            void Slice(float targetX,float targetWidth,float sourceX,float sampleWidth) =>
+                DrawTextureRectRegion(art,new Rect2(x+targetX,y,targetWidth,h),new Rect2(sourceX,0,sampleWidth,sourceHeight),modulate);
+            Slice(0,cap,0,24);
+            if(fill>0)Slice(cap,fill,25,middle-25);
+            Slice(cap+fill,letter,middle,64);
+            if(fill>0)Slice(cap+fill+letter,fill,middle+64,sourceWidth-middle-88);
+            Slice(width-cap,cap,sourceWidth-24,24);
         }
-        Slice(0,cap,0,24);
-        if(fill>0)Slice(cap,fill,25,middle-25);
-        Slice(cap+fill,letter,middle,64);
-        if(fill>0)Slice(cap+fill+letter,fill,middle+64,sourceWidth-middle-88);
-        Slice(width-cap,cap,sourceWidth-24,24);
+        DrawPlate(texture,tint);
+        if(_outline!=null && (pressed || _controllerHover && !Button.Disabled))
+            DrawPlate(_outline,Colors.White);
     }
 }
 

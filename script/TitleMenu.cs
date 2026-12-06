@@ -55,6 +55,8 @@ public partial class TitleMenu : Control
 	public void CancelOpening()
 	{
 		_openingGeneration++;
+		_skipOpeningAfterReset=false;
+		_openingTouch=null;_openingMouse=false;
 		ClearCoveredSelection();
 		ResetSectionTransition();
 		AnimationPlayer.Stop(true);
@@ -191,6 +193,7 @@ public partial class TitleMenu : Control
 	}
 	public async void Open()
 	{
+		_skipOpeningAfterReset=false;
 		ClearCoveredSelection();
 		ResetSectionTransition();
 		int generation = ++_openingGeneration;
@@ -222,6 +225,11 @@ public partial class TitleMenu : Control
 			// reduced-motion finish must not be able to cancel the cue.
 			_engine.SoundMgr.PlayBgm(31);
 			AnimationPlayer.Play("open");
+			if(_skipOpeningAfterReset)
+			{
+				_skipOpeningAfterReset=false;
+				AnimationPlayer.Advance(AnimationPlayer.CurrentAnimationLength+.001);
+			}
 		}
 		
 		_engine.ReplayMode = 0;

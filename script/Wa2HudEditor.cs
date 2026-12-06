@@ -8,13 +8,16 @@ public partial class Wa2PhoneUi
     private Wa2HudEditor _hudEditor;
     internal Wa2LayoutSample LayoutSample {get;private set;}
     internal Rect2 CastPlacementBand => LayoutSample?.CastBand??_stage?.CastPlacementBand??default;
+    private bool CanOpenHudEditor=>Wa2EngineMain.Engine is { } game &&
+        (game.State==Wa2EngineMain.GameState.TITLE ||
+        game.State==Wa2EngineMain.GameState.GAME && game.UiMgr.UiQueue.Contains(game.AdvMain) && !game.IsMovieActive);
 
     private void OpenHudEditor()
     {
         var game=Wa2EngineMain.Engine;
-        if(_hudEditor!=null || game==null || SharedExtras==null)return;
+        if(_hudEditor!=null || !CanOpenHudEditor || SharedReader==null || SharedDock==null ||
+            !game.UiMgr.UiQueue.TryPeek(out var page) || page is not (OptionsMenu or Wa2MobileExtrasMenu))return;
         bool title=game.State==Wa2EngineMain.GameState.TITLE;
-        if(!title && (game.State!=Wa2EngineMain.GameState.GAME || !game.UiMgr.UiQueue.Contains(game.AdvMain) || game.IsMovieActive))return;
         int readerZ=SharedReader.ZIndex,dockZ=SharedDock.ZIndex;
         if(title) {
             LayoutSample=new Wa2LayoutSample {Name="LayoutSample",TopLevel=true,ZIndex=7,MouseFilter=Control.MouseFilterEnum.Ignore};
@@ -23,7 +26,7 @@ public partial class Wa2PhoneUi
         }
         bool wasExpanded=SharedDock?.DrawerExpanded==true;
         game.Prefs.Placement.Begin();
-        SharedExtras.Hide();
+        page.Hide();
         _hudEditor=new Wa2HudEditor { Name="ReadingLayoutEditor", TopLevel=true, ZIndex=100 };
         var editor=_hudEditor;
         game.UiMgr.AddChild(editor);
@@ -42,7 +45,7 @@ public partial class Wa2PhoneUi
             _hudEditor=null;
             editor.Hide();
             editor.QueueFree();
-            SharedExtras.Show();
+            if(IsInstanceValid(page))page.Show();
         });
         _hudEditor.Arrange(_screen,_safeArea,_stage?.Recomposed==true,game.BgInfo.Type!=1,SharedReader?.FullPage==true);
     }
@@ -56,7 +59,11 @@ public partial class Wa2HudEditor : Control
     private static readonly Color IdleControls = new(1,1,1,.82f);
     private static readonly Color DragControls = new(.86f,.88f,.89f,.25f);
     private Control _chrome,_toolbarIcon;
+    private Wa2HudControllerHints _controllerHint;
+    private Wa2MenuSmallCaps _contextHint;
     private readonly Dictionary<string,Wa2Button> _controls=new();
+    private static readonly string[] ElementTabs=["Scene","Dialogue","Dock","Toolbar"];
+    private string _lastShoulderTab;
     private string _group="dialogue";
     private bool _preview, _experimental, _layered, _book;
     private Rect2 _safe;
@@ -71,7 +78,12 @@ public partial class Wa2HudEditor : Control
     private bool _toolsBelow;
     private Vector2 _origin,_start,_factor;
     private Rect2 _initialRect;
-    private bool _snap=true,_resize,_resetMenu;
+    private bool _snap=true,_resize;
+    private Vector2 _moveStick,_scaleStick;
+    private (Vector2 View,string Group,Vector2 Offset,Vector2 Scale,Rect2 Frame)? _adjustment;
+    private Vector2 _controllerOffset,_controllerSnap;
+    private (JoyButton Button,Vector2 Direction)? _heldDirection;
+    private double _heldTime,_nextNudge;
     private enum Confirmation { None, Discard, Element, All }
     private Confirmation _pending;
     private bool _confirmed;
@@ -79,57 +91,263 @@ public partial class Wa2HudEditor : Control
     private Vector2 _resetView;
     private Vector2I _edges;
     private float? _guideX,_guideY;
+    internal bool ControllerAdjusting=>_adjustment.HasValue;
+    internal bool InPreview=>_preview;
+    internal BaseButton LastControllerTool {get;set;}
 
     internal void Initialize(Wa2PhoneUi bridge,Wa2EngineMain game,Action<bool> finish)
     {
         _game=game;_bridge=bridge;_finish=finish;
         MouseFilter=MouseFilterEnum.Stop;
         _chrome=new Control {MouseFilter=MouseFilterEnum.Ignore,Modulate=IdleControls};AddChild(_chrome);
-        foreach(string label in new[]{"Scene","Cast","Dialogue","Reader","Dock","Style","Preview","Edit","Reset","Element","All","Move","Size","Snap","Toolbar","Cancel","Apply"})
+        foreach(string label in new[]{"Scene","Dialogue","Dock","Toolbar","Move","Size","Snap","Restore","Preview","Reset","Cancel","Apply","Edit"})
         {
             var button=new Wa2Button {Name=label, AccessibilityName=label, IgnoreTextureSize=true,
+                ClickStream=Wa2Resource.GetSeStream(9212),
                 ActionMode=BaseButton.ActionModeEnum.Release,FocusMode=FocusModeEnum.All};
             _chrome.AddChild(button);_controls.Add(label,button);
-            bool target=label is "Scene" or "Cast" or "Dialogue" or "Reader" or "Dock";
-            bool icon=label is "Move" or "Size" or "Preview" or "Apply" or "Cancel" or "Toolbar";
-            var art=Wa2MobileSettingsButtonArt.AddCaption(button,label,15,26,target,label=="Toolbar"?18:icon?14:0);
-            if(icon) {
-                var glyph=new Control {MouseFilter=MouseFilterEnum.Ignore};
-                art.AddChild(glyph);
-                glyph.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-                glyph.Draw+=()=>DrawToolIcon(glyph,label);
-                if(label=="Toolbar")_toolbarIcon=glyph;
-            }
+            button.SetMeta("hud_toolbar",true);
+            bool tab=label is "Scene" or "Dialogue" or "Dock" or "Toolbar";
+            var art=Wa2MobileSettingsButtonArt.AddCaption(button,label,15,26,tab,15);
+            var glyph=new Control {MouseFilter=MouseFilterEnum.Ignore};
+            art.AddChild(glyph);
+            glyph.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            glyph.Draw+=()=>DrawToolIcon(glyph,label);
+            button.Resized+=glyph.QueueRedraw;
+            if(label=="Toolbar")_toolbarIcon=glyph;
             button.Pressed+=()=>Command(label);
         }
+        _controllerHint=new Wa2HudControllerHints {Name="ControllerInstructions",
+            Frame=game.UiMgr.OptionsMenu.ExitBtn.TextureNormal,MouseFilter=MouseFilterEnum.Ignore,Visible=false};
+        _contextHint=new Wa2MenuSmallCaps {Name="ToolbarContextHint",FontSize=14,Centered=true,
+            Tint=new Color(.80f,.94f,.96f),Visible=false};
+        _chrome.AddChild(_controllerHint);
+        _chrome.AddChild(_contextHint);
     }
+
     private void DrawToolIcon(Control art,string command)
     {
-        var origin=new Vector2(art.Size.X<80?6:8,art.Size.Y/2);
+        // The tools share the same pictograms and leading inset as the
+        // Subahibi editor. WA2 supplies their ink, plate and active states.
+        float factor=art.Size.X<77?.65f:.76f;
+        var center=new Vector2(art.Size.X<77?12:14,art.Size.Y/2);
         var ink=new Color(.72f,.93f,.94f);
-        void Line(int x,int y,int xx,int yy) =>
-            art.DrawLine(origin+new Vector2(x,y),origin+new Vector2(xx,yy),ink,1.5f,true);
-        switch(command){
-            case "Move":
-                Line(0,0,12,0);Line(6,-6,6,6);
-                Line(0,0,2,-2);Line(0,0,2,2);Line(12,0,10,-2);Line(12,0,10,2);
-                Line(6,-6,4,-4);Line(6,-6,8,-4);Line(6,6,4,4);Line(6,6,8,4);break;
-            case "Size":
-                Line(1,5,11,-5);Line(1,5,1,0);Line(1,5,6,5);Line(11,-5,6,-5);Line(11,-5,11,0);break;
-            case "Preview":
-                art.DrawPolyline(new[]{origin,origin+new Vector2(3,-3),origin+new Vector2(7,-4),origin+new Vector2(13,0),
-                    origin+new Vector2(9,3),origin+new Vector2(6,4),origin},ink,1.3f,true);
-                art.DrawCircle(origin+new Vector2(6,0),1.8f,ink);break;
+        void Path(params Vector2[] points)
+        {
+            for(int i=1;i<points.Length;i++)
+                art.DrawLine(center+points[i-1]*factor,center+points[i]*factor,ink,1.35f,true);
+        }
+        void Outline(float x,float y,float width,float height)=>
+            art.DrawRect(new Rect2(center+new Vector2(x,y)*factor,new Vector2(width,height)*factor),ink,false,1.2f,true);
+        float stroke=art.Size.X<68?1.1f:1.35f;
+        void JoinedPath(params Vector2[] points)
+        {
+            for(int i=0;i<points.Length;i++)points[i]=center+points[i]*factor;
+            art.DrawPolyline(points,ink,stroke,true);
+        }
+
+        switch(command)
+        {
+            case "Scene":
+                Outline(-9,-6,18,12);
+                Path(new(-6,4),new(-1,-3),new(6,4));
+                break;
+            case "Dialogue":
+            case "Dock":
+                Outline(-9,-6,18,12);
+                Path(new(-6,0),new(6,0));
+                if(command=="Dock")Path(new(-6,4),new(6,4));
+                break;
             case "Toolbar":
-                int d=_toolsBelow?-1:1;
-                Line(1,-3*d,6,2*d);Line(6,2*d,11,-3*d);Line(1,d,6,6*d);Line(6,6*d,11,d);break;
-            case "Cancel":Line(2,-4,10,4);Line(2,4,10,-4);break;
-            case "Apply":Line(0,0,4,4);Line(4,4,12,-5);break;
+                Path(new(-9,-4),new(9,-4));
+                if(_toolsBelow)Path(new(-5,2),new(0,-2),new(5,2));
+                else Path(new(-5,3),new(0,8),new(5,3));
+                break;
+            case "Move":
+                Path(new(-9,0),new(9,0));Path(new(0,-8),new(0,8));
+                Path(new(-3,-5),new(0,-8),new(3,-5));Path(new(-3,5),new(0,8),new(3,5));
+                Path(new(-6,-3),new(-9,0),new(-6,3));Path(new(6,-3),new(9,0),new(6,3));
+                break;
+            case "Size":
+                Path(new(-8,8),new(8,-8));
+                Path(new(2,-8),new(8,-8),new(8,-2));Path(new(-8,2),new(-8,8),new(-2,8));
+                break;
+            case "Snap":
+                Outline(-3.5f,-3.5f,7,7);
+                JoinedPath(new(0,-9),new(0,-5.5f));
+                JoinedPath(new(0,5.5f),new(0,9));
+                JoinedPath(new(-9,0),new(-5.5f,0));
+                JoinedPath(new(5.5f,0),new(9,0));
+                break;
+            case "Restore":
+            case "Reset":
+                JoinedPath(new(-4,-8),new(-9,-3),new(-4,2));
+                JoinedPath(new(-8,-3),new(4,-3));
+                art.DrawArc(center+new Vector2(4,1.5f)*factor,4.5f*factor,-Mathf.Pi/2,Mathf.Pi/2,14,ink,stroke,true);
+                JoinedPath(new(4,6),new(-3,6));
+                break;
+            case "Preview":
+            case "Edit":
+                JoinedPath(new(-10,0),new(-7,-3),new(-3,-5.5f),new(3,-5.5f),new(7,-3),new(10,0),
+                    new(7,3),new(3,5.5f),new(-3,5.5f),new(-7,3),new(-10,0));
+                art.DrawCircle(center,2.1f*factor,ink,antialiased:true);
+                break;
+            case "Cancel":
+                Path(new(-6,-6),new(6,6));Path(new(-6,6),new(6,-6));break;
+            case "Apply":
+                Path(new(-7,0),new(-2,5),new(8,-6));break;
         }
     }
     internal void Cancel() {
         if(_pending!=Confirmation.None)_game.UiMgr.UIConfirm.OnCancelBtnDown();
         else Command("Cancel");
+    }
+    internal void ControllerBack()
+    {
+        if(ControllerAdjusting)EndControllerAdjustment(cancel:true);
+        else if(_preview)Command("Edit");
+        else Cancel();
+    }
+    internal BaseButton StepControllerTab(int direction)
+    {
+        if(ControllerAdjusting || _preview)return null;
+        var tabs=Array.FindAll(ElementTabs,label=>_controls[label].Visible && !_controls[label].Disabled);
+        if(tabs.Length==0)return null;
+        string current=_lastShoulderTab??(_group switch {"dock"=>"Dock","scene" or "cast"=>"Scene",_=>"Dialogue"});
+        int index=Array.IndexOf(tabs,current);
+        string next=tabs[(index<0?direction>0?0:tabs.Length-1:(index+direction+tabs.Length)%tabs.Length)];
+        _controls[next].EmitSignal(BaseButton.SignalName.Pressed);
+        _lastShoulderTab=next;
+        return _controls[next];
+    }
+
+    internal void ControllerRestore()
+    {
+        if(!_preview && !ControllerAdjusting && !_controls["Restore"].Disabled)
+            _controls["Restore"].EmitSignal(BaseButton.SignalName.Pressed);
+    }
+    internal void BeginControllerAdjustment(BaseButton tool)
+    {
+        if((tool!=_controls["Move"] && tool!=_controls["Size"]) || !GroupVisible() || _captured.Count!=0)return;
+        ReadPlacement();
+        if(!_initialRect.HasArea())return;
+        _adjustment=(Size,_group,_start,_factor,_initialRect);
+        _controllerOffset=_start;_controllerSnap=Vector2.Zero;
+        UpdateContextHint();
+    }
+    internal void EndControllerAdjustment(bool cancel=false)
+    {
+        ClearControllerSticks();
+        _heldDirection=null;
+        if(!ControllerAdjusting)return;
+        if(cancel && _adjustment is { } before)
+        {
+            _game.Prefs.Placement.Move(before.View,before.Group,before.Offset);
+            _game.Prefs.Placement.Resize(before.View,before.Group,before.Scale);
+            UpdateApply();
+        }
+        _adjustment=null;
+        UpdateContextHint();
+        _guideX=_guideY=null;
+        QueueRedraw();
+    }
+    internal bool SetControllerStick(JoyAxis axis,float value)
+    {
+        switch(axis)
+        {
+            case JoyAxis.LeftX:_moveStick.X=value;break;
+            case JoyAxis.LeftY:_moveStick.Y=value;break;
+            case JoyAxis.RightX:_scaleStick.X=value;break;
+            case JoyAxis.RightY:_scaleStick.Y=value;break;
+            default:return false;
+        }
+        return true;
+    }
+
+    internal void ClearControllerSticks()=>_moveStick=_scaleStick=Vector2.Zero;
+
+    internal void HoldControllerDirection(JoyButton button,Vector2 direction)
+    {
+        if(!ControllerAdjusting)return;
+        _heldDirection=(button,direction);
+        _heldTime=0;_nextNudge=.26;
+    }
+
+    internal void ReleaseControllerDirection(JoyButton button)
+    {
+        if(_heldDirection?.Button==button)_heldDirection=null;
+    }
+
+    private static Vector2 StickMotion(Vector2 stick)
+    {
+        const float deadzone=.30f;
+        float length=stick.Length();
+        return length<=deadzone?Vector2.Zero:stick/length*((Math.Min(1,length)-deadzone)/(1-deadzone));
+    }
+
+    public override void _Process(double delta)
+    {
+        if(_game==null || !IsVisibleInTree())return;
+        UpdateContextHint();
+        if(_preview || _pending!=Confirmation.None ||
+            _pointer.HasValue || _toolFinger.HasValue || !GroupVisible())return;
+        if(_heldDirection is { } held)
+        {
+            _heldTime+=delta;
+            if(_heldTime>=_nextNudge)
+            {
+                Nudge(held.Direction);
+                _nextNudge=_heldTime+(_heldTime<.6?.065:.035);
+            }
+        }
+        var move=StickMotion(_moveStick);
+        var scale=StickMotion(_scaleStick);
+        if(move==Vector2.Zero && scale==Vector2.Zero)return;
+        float elapsed=(float)Math.Min(delta,.05);
+        var placement=_game.Prefs.Placement;
+        if(move!=Vector2.Zero)MoveByController(move*(240*elapsed));
+        if(scale!=Vector2.Zero)
+        {
+            float direction=Mathf.Abs(scale.X)>=Mathf.Abs(scale.Y)?scale.X:-scale.Y;
+            ResizeProportionally(placement.Factor(Size,_group),Mathf.Exp(direction*elapsed*1.55f));
+        }
+        UpdateApply();
+        QueueRedraw();
+    }
+
+    internal void Nudge(Vector2 direction)
+    {
+        if(!ControllerAdjusting || !GroupVisible())return;
+        if(_resize)ResizeProportionally(_game.Prefs.Placement.Factor(Size,_group),Mathf.Exp((direction.X-direction.Y)*.035f));
+        else MoveByController(direction*4);
+        UpdateApply();
+        QueueRedraw();
+    }
+
+    private void MoveByController(Vector2 delta)
+    {
+        var placement=_game.Prefs.Placement;
+        if(_adjustment is not { } before)
+        {
+            placement.Move(Size,_group,placement.Offset(Size,_group)+delta);
+            return;
+        }
+        _controllerOffset=(_controllerOffset+delta).Clamp(-Size,Size);
+        var rect=before.Frame;
+        rect.Position+=_controllerOffset-before.Offset;
+        if(_snap)
+        {
+            if(delta.X!=0)_controllerSnap.X=SnapAxis(0,rect.Position.X,rect.Size.X,false,out _guideX);
+            if(delta.Y!=0)_controllerSnap.Y=SnapAxis(1,rect.Position.Y,rect.Size.Y,false,out _guideY);
+        }
+        placement.Move(Size,_group,_controllerOffset+_controllerSnap);
+    }
+
+    private float ResizeProportionally(Vector2 factor,float ratio)
+    {
+        ratio=Wa2HudPlacement.ConstrainRatio(factor,ratio);
+        _game.Prefs.Placement.Resize(Size,_group,factor*ratio);
+        return ratio;
     }
     public override void _ExitTree()
     {
@@ -151,33 +369,41 @@ public partial class Wa2HudEditor : Control
             if(kind==Confirmation.Discard){_finish(false);return;}
             if(kind==Confirmation.Element)_game.Prefs.Placement.ResetElement(_resetView,_resetGroup);
             if(kind==Confirmation.All)_game.Prefs.Placement.ResetAll();
-            _resetMenu=false;
         }
         Show();StyleButtons();
     }
     private void Command(string label)
     {
+        if(Array.IndexOf(ElementTabs,label)>=0)_lastShoulderTab=label;
+        EndControllerAdjustment();
         EndDrag();
         switch(label){
             case "Apply":_game.Prefs.Placement.Apply();break;
             case "Cancel":
-                if(_resetMenu){_resetMenu=false;break;}
                 if(!_game.Prefs.Placement.HasUnsavedChanges){_finish(false);return;}
                 Ask(Confirmation.Discard,"Discard unsaved layout changes?");return;
             case "Preview":_game.Prefs.Placement.Previewing=_preview=true;break;
             case "Edit":_game.Prefs.Placement.Previewing=_preview=false;break;
-            case "Style":_game.Prefs.Placement.PreviewDockStyle=((_game.Prefs.Placement.PreviewDockStyle??_game.Prefs.GetConfig("dock_style"))+1)%3;break;
+            case "Dock":
+                if(_group=="dock")_game.Prefs.Placement.PreviewDockStyle=((_game.Prefs.Placement.PreviewDockStyle??_game.Prefs.GetConfig("dock_style"))+1)%3;
+                _group="dock";break;
             case "Toolbar":_toolsBelow=!_toolsBelow;_toolbarIcon.QueueRedraw();break;
             case "Move":_resize=false;break;
             case "Size":_resize=true;break;
             case "Snap":_snap=!_snap;break;
-            case "Reset":_resetMenu=true;break;
-            case "Element":
+            case "Restore":
                 _resetView=Size;_resetGroup=_group;
-                Ask(Confirmation.Element,"Reset "+(_group=="cast"?"portraits":_group)+" in "+(Size.Y>Size.X?"portrait?":"landscape?"));return;
-            case "All":Ask(Confirmation.All,"Reset all elements in both orientations?");return;
-            case "Cast" when _bridge.LayoutSample!=null:_bridge.LayoutSample.PreviewPortraits=true;_group="cast";break;
-            case "Scene" when _bridge.LayoutSample!=null:_bridge.LayoutSample.PreviewPortraits=false;_group="scene";break;
+                Ask(Confirmation.Element,"Restore "+(_group=="cast"?"portraits":_group)+" in "+(Size.Y>Size.X?"portrait?":"landscape?"));return;
+            case "Reset":Ask(Confirmation.All,"Reset all elements in both orientations?");return;
+            case "Scene":
+                if(_bridge.LayoutSample!=null && Size.Y>Size.X && _group is "scene" or "cast")
+                {
+                    _bridge.LayoutSample.PreviewPortraits=_group=="scene";
+                    _group=_group=="scene"?"cast":"scene";
+                }
+                else _group=_experimental?"cast":"scene";
+                break;
+            case "Dialogue":_group=_book?"reader":"dialogue";break;
             default:_group=label.ToLowerInvariant();break;
         }
         StyleButtons();
@@ -187,7 +413,7 @@ public partial class Wa2HudEditor : Control
         bool sceneAvailable=layered;
         var available=(sceneAvailable,_bridge.SharedReader?.IsVisibleInTree()==true,_bridge.SharedDock?.IsVisibleInTree()==true);
         if(Size==size && _safe==safe && _experimental==experimental && _layered==layered && _book==book && _availability==available){QueueRedraw();return;}
-        _availability=available;EndDrag();
+        _availability=available;EndControllerAdjustment(cancel:true);EndDrag();
         Size=size; Position=Vector2.Zero;_safe=safe;
         _experimental=experimental;_layered=layered;_book=book;
         if(_group=="dialogue" && book)_group="reader";
@@ -204,61 +430,99 @@ public partial class Wa2HudEditor : Control
         var apply=_controls["Apply"];
         apply.Disabled=!_game.Prefs.Placement.HasUnsavedChanges;
         apply.Modulate=apply.Disabled?DisabledTint:Colors.White;
+        var restore=_controls["Restore"];
+        restore.Disabled=!_game.Prefs.Placement.CanResetElement(Size,_group);
+        restore.Modulate=restore.Disabled?DisabledTint:Colors.White;
+        var reset=_controls["Reset"];
+        reset.Disabled=!_game.Prefs.Placement.CanResetAll;
+        reset.Modulate=reset.Disabled?DisabledTint:Colors.White;
     }
+    private void UpdateContextHint()
+    {
+        if(_contextHint==null)return;
+        bool controller=Wa2ControllerSettings.ControllerPresent;
+        _controllerHint.Visible=controller;
+        if(controller)_controllerHint.SetMode(_preview?"preview":ControllerAdjusting?_resize?"resize":"move":"toolbar",
+            !_controls["Restore"].Disabled);
+        if(_preview)_controls["Edit"].Visible=!controller;
+        string detail=_group switch {
+            "dock"=>$"{(Wa2DockStyle)(_game.Prefs.Placement.PreviewDockStyle??_game.Prefs.GetConfig("dock_style"))} dock · Select Dock again to switch preview",
+            "scene" or "cast" when _bridge.LayoutSample!=null && Size.Y>Size.X=>
+                _group=="scene"?"Select Scene again to preview portraits":"Select Portraits again to preview the original framing",
+            _=>""};
+        _contextHint.Text=detail;
+        _contextHint.Visible=detail.Length>0 && !_preview && !controller;
+    }
+
     private void StyleButtons()
     {
         if(_controls.Count==0)return;
-        foreach(var button in _controls.Values)button.Hide();
+        var shown=new HashSet<Wa2Button>();
         _chrome.Modulate=IdleControls;
+        const float rowHeight=44,toolbarHeight=3*rowHeight;
         float width=Math.Min(390,_safe.Size.X-12);
         float x=_safe.GetCenter().X-width/2;
-        float top=_toolsBelow?_safe.End.Y-140:_safe.Position.Y;
-        void Row(string[] labels,float y,int divideAt=-1){
-            float gap=divideAt<0?0:width<330?6:10;
-            float cell=(width-gap)/labels.Length;
-            // Reserve space for the directional chevrons and the full two-word label.
-            float toolbarExtra=labels[0]=="Toolbar"?Math.Max(0,Math.Min(112,width*.34f)-cell):0;
-            float cursor=x;
-            for(int i=0;i<labels.Length;i++){
-                float column=cell+(i==0?toolbarExtra:-toolbarExtra/(labels.Length-1));
-                if(i==divideAt)cursor+=gap;
-                var b=_controls[labels[i]];b.Position=new Vector2(cursor,y);
-                cursor+=column;
-                b.Size=new Vector2(column-3,44);b.Show();
-                b.Disabled=labels[i] switch {"Scene" or "Cast"=>!SceneAvailable(),"Reader" or "Dialogue"=>_availability?.Reader!=true,"Dock" or "Style"=>_availability?.Dock!=true,
-                    "Element"=>!_game.Prefs.Placement.CanResetElement(Size,_group),"All"=>!_game.Prefs.Placement.CanResetAll,_=>false};
-                b.Modulate=b.Disabled?DisabledTint:Colors.White;
-                var art=b.GetChild<Wa2MobileSettingsButtonArt>(0);
-                string caption=labels[i] switch {
-                    "Toolbar"=>_toolsBelow?"Raise tools":"Lower tools",
-                    "Size"=>"Resize", "Snap"=>_snap?"Snap On":"Snap Off",
-                    "Reset"=>"Reset…", "Element"=>"Reset "+_group, "All"=>"Reset all…",
-                    "Cast"=>"Portraits",_=>labels[i]};
-                if(labels[i]!="Style")art.Caption.Text=labels[i] switch {
-                    "Preview" when column<82=>"View",
+        float top=_toolsBelow?_safe.End.Y-toolbarHeight:_safe.Position.Y;
+        var hintPosition=new Vector2(x,_preview?_safe.End.Y-26:_toolsBelow?top-24:top+toolbarHeight);
+        _controllerHint.Position=_contextHint.Position=hintPosition;
+        _controllerHint.Size=_contextHint.Size=new Vector2(width,24);
+
+        void Row(string[] labels,float y)
+        {
+            float cell=width/labels.Length;
+            float xPosition=x;
+            // Longer tool captions need more room beside the icon on a
+            // compact phone. Keep the short tools full-height and readable.
+            float captionRoom=labels.Length==5?Mathf.Clamp((72-cell)*.55f,0,6):0;
+            for(int i=0;i<labels.Length;i++)
+            {
+                string label=labels[i];
+                var button=_controls[label];
+                float span=cell+(label switch {
+                    "Restore" or "Preview"=>captionRoom,
+                    "Move" or "Snap"=>-captionRoom,
+                    _=>0});
+                button.Position=new Vector2(xPosition+1.5f,y);
+                button.Size=new Vector2(span-3,rowHeight);
+                xPosition+=span;
+                button.Show();shown.Add(button);
+                button.Disabled=label switch {
+                    "Scene"=>!SceneAvailable(),"Dialogue"=>_availability?.Reader!=true,"Dock"=>_availability?.Dock!=true,
+                    "Restore"=>!_game.Prefs.Placement.CanResetElement(Size,_group),"Reset"=>!_game.Prefs.Placement.CanResetAll,_=>false};
+                button.Modulate=button.Disabled?DisabledTint:Colors.White;
+                string caption=label switch {
+                    "Scene" when _experimental=>"Portraits","Dialogue" when _book=>"Reader","Size"=>"Resize",_=>label};
+                button.AccessibilityName=label switch {
+                    "Toolbar"=>_toolsBelow?"Raise toolbar":"Lower toolbar",
+                    "Snap"=>_snap?"Snap on":"Snap off",
+                    "Restore"=>"Restore selected element",
+                    "Reset"=>"Reset all elements",
                     _=>caption};
-                b.AccessibilityName=caption;
-                bool selected=_group==labels[i].ToLowerInvariant() || labels[i]=="Snap" && _snap || labels[i]=="Size" && _resize || labels[i]=="Move" && !_resize;
-                art.Selected=selected;art.QueueRedraw();
+                var art=button.GetChild<Wa2MobileSettingsButtonArt>(0);
+                art.Caption.Text=caption;
+                art.Selected=label switch {
+                    "Scene"=>_group is "scene" or "cast","Dialogue"=>_group is "reader" or "dialogue","Dock"=>_group=="dock",
+                    "Snap"=>_snap,"Size"=>_resize,"Move"=>!_resize,"Toolbar"=>_toolsBelow,_=>false};
+                art.QueueRedraw();
             }
         }
-        if(_preview){
-            var edit=_controls["Edit"];edit.Position=new Vector2(_safe.End.X-76,_toolsBelow?_safe.End.Y-44:_safe.Position.Y);edit.Size=new Vector2(72,44);edit.Show();
-        }else if(_resetMenu){
-            Row(new[]{"Element","All","Cancel"},_toolsBelow?_safe.End.Y-44:_safe.Position.Y);
-        }else{
-            var targets=new List<string>{_experimental?"Cast":"Scene",_book?"Reader":"Dialogue","Dock"};
-            if(_bridge.LayoutSample!=null && Size.Y>Size.X)targets.Insert(_experimental?0:1,_experimental?"Scene":"Cast");
-            if(_group=="dock"){
-                targets.Add("Style");
-                var style=(Wa2DockStyle)(_game.Prefs.Placement.PreviewDockStyle??_game.Prefs.GetConfig("dock_style"));
-                _controls["Style"].GetChild<Wa2MobileSettingsButtonArt>(0).Caption.Text=style.ToString();
-            }
-            Row(targets.ToArray(),top);
-            Row(new[]{"Move","Size","Snap","Reset"},top+44,2);
-            Row(new[]{"Toolbar","Preview","Cancel","Apply"},top+96,2);
+
+        if(_preview)
+        {
+            var edit=_controls["Edit"];
+            edit.Position=new Vector2(_safe.End.X-86,_toolsBelow?_safe.End.Y-44:_safe.Position.Y);
+            edit.Size=new Vector2(82,44);edit.Show();shown.Add(edit);
+        }
+        else
+        {
+            Row(ElementTabs,top);
+            Row(new[]{"Move","Size","Snap","Restore","Preview"},top+rowHeight);
+            Row(new[]{"Reset","Cancel","Apply"},top+2*rowHeight);
             UpdateApply();
         }
+        foreach(var button in _controls.Values)
+            if(!shown.Contains(button))button.Hide();
+        UpdateContextHint();
         QueueRedraw();
     }
     private Rect2 TargetRect(string group) => group switch {
@@ -270,7 +534,7 @@ public partial class Wa2HudEditor : Control
     private bool GroupVisible()=>_group switch {"scene" or "cast"=>SceneAvailable(),"dock"=>_availability?.Dock==true,_=>_availability?.Reader==true};
     public override void _Draw()
     {
-        if(_game==null || _preview || _pending!=Confirmation.None || _resetMenu || !GroupVisible())return;
+        if(_game==null || _preview || _pending!=Confirmation.None || !GroupVisible())return;
         Rect2 frame=TargetRect(_group).Intersection(_safe).Grow(-2);
         var guideColor=new Color(.65f,.96f,.99f,.75f);
         if(_guideX is float x)DrawLine(new Vector2(x,_safe.Position.Y),new Vector2(x,_safe.End.Y),guideColor);
@@ -294,7 +558,7 @@ public partial class Wa2HudEditor : Control
     }
     public override void _Notification(int what)
     {
-        if(what==NotificationApplicationFocusOut || what==NotificationApplicationPaused){_captured.Clear();EndDrag();}
+        if(what==NotificationApplicationFocusOut || what==NotificationApplicationPaused){_captured.Clear();EndControllerAdjustment(cancel:true);EndDrag();}
     }
     // All distances are in viewport points. Always measure from the original
     // press so a slow drag can leave a magnet without accumulating error.
@@ -366,11 +630,8 @@ public partial class Wa2HudEditor : Control
         }
         var placement=_game.Prefs.Placement;
         // Clamp the ratio once to preserve a previously customized aspect ratio.
-        float ratio=Math.Clamp(distance/_pinchDistance,
-            Wa2HudPlacement.MinScale/Math.Min(_factor.X,_factor.Y),
-            Wa2HudPlacement.MaxScale/Math.Max(_factor.X,_factor.Y));
+        float ratio=ResizeProportionally(_factor,distance/_pinchDistance);
         var center=(_firstPoint+_secondPoint)/2;
-        placement.Resize(Size,_group,_factor*ratio);
         placement.Move(Size,_group,_start+center-_pinchCenter+_initialRect.Size*(1-ratio)*_pinchAnchor);
         UpdateApply();
         QueueRedraw();
@@ -383,10 +644,11 @@ public partial class Wa2HudEditor : Control
     }
     public override void _Input(InputEvent input)
     {
-        if(_game==null || !IsVisibleInTree() || _preview || _resetMenu || _pending!=Confirmation.None)return;
+        if(_game==null || !IsVisibleInTree() || _preview || _pending!=Confirmation.None)return;
         if(input is InputEventScreenTouch touch){
             if(touch.Pressed && !touch.Canceled){
                 if(_captured.Count==0){
+                    EndControllerAdjustment(cancel:true);
                     if(!GroupVisible())return;
                     if(_toolFinger is int first && first!=touch.Index){
                         _pressedTool.CancelHeldPhonePress();
@@ -425,22 +687,21 @@ public partial class Wa2HudEditor : Control
         var position=_initialRect.Position;
         var extent=_initialRect.Size;
         _guideX=_guideY=null;
-        for(int axis=0;axis<2;axis++){
-            int side=_edges[axis];
-            if(side==0)continue;
-            bool leading=side<0;
-            float edge=(leading?_initialRect.Position[axis]:_initialRect.End[axis])+delta[axis];
-            float anchor=leading?_initialRect.End[axis]:_initialRect.Position[axis];
-            float? guide=null;
-            if(_snap)edge+=SnapAxis(axis,edge,0,true,out guide,leading);
-            extent[axis]=Mathf.Clamp((edge-anchor)*side,original.Size[axis]*Wa2HudPlacement.MinScale,
-                original.Size[axis]*Wa2HudPlacement.MaxScale);
-            if(leading)position[axis]=anchor-extent[axis];
-            if(Mathf.IsEqualApprox(edge,anchor+side*extent[axis])){
-                if(axis==0)_guideX=guide;else _guideY=guide;
-            }
+        int driver=_edges.X==0?1:_edges.Y==0?0:
+            Math.Abs(delta.X/extent.X)>=Math.Abs(delta.Y/extent.Y)?0:1;
+        int side=_edges[driver];
+        bool leading=side<0;
+        float edge=(leading?_initialRect.Position[driver]:_initialRect.End[driver])+delta[driver];
+        float anchor=leading?_initialRect.End[driver]:_initialRect.Position[driver];
+        float? guide=null;
+        if(_snap)edge+=SnapAxis(driver,edge,0,true,out guide,leading);
+        extent*=ResizeProportionally(_factor,(edge-anchor)*side/extent[driver]);
+        for(int axis=0;axis<2;axis++)
+            if(_edges[axis]<0)position[axis]=_initialRect.End[axis]-extent[axis];
+        if(Mathf.IsEqualApprox(edge,anchor+side*extent[driver]))
+        {
+            if(driver==0)_guideX=guide;else _guideY=guide;
         }
-        _game.Prefs.Placement.Resize(Size,_group,extent/original.Size);
         _game.Prefs.Placement.Move(Size,_group,position-original.Position);
         UpdateApply();
         QueueRedraw();
@@ -448,24 +709,25 @@ public partial class Wa2HudEditor : Control
     private void Drag(int id,Vector2 point){
         if(_pointer!=id)return;
         if(_chrome.Modulate!=DragControls)_chrome.Modulate=DragControls;
-        var delta=point-_origin;
+        ApplyDrag(point-_origin);
+    }
+    private void ApplyDrag(Vector2 delta)
+    {
         if(_edges!=Vector2I.Zero){ResizeEdges(delta);return;}
         var rect=_initialRect;
         if(_resize)rect.Size=(rect.Size+delta).Max(new Vector2(1,1));
         else rect.Position+=delta;
         var correction=Vector2.Zero;
+        _guideX=_guideY=null;
         if(_snap){
             correction.X=SnapAxis(0,rect.Position.X,rect.Size.X,_resize,out _guideX);
             correction.Y=SnapAxis(1,rect.Position.Y,rect.Size.Y,_resize,out _guideY);
         }
         if(_resize){
-            var scale=_factor*(rect.Size+correction)/_initialRect.Size;
-            if(_group is "scene" or "cast" or "dock"){
-                bool horizontal=Math.Abs(delta.X/_initialRect.Size.X)>=Math.Abs(delta.Y/_initialRect.Size.Y);
-                scale=Vector2.One*(horizontal?scale.X:scale.Y);
-                if(horizontal)_guideY=null;else _guideX=null;
-            }
-            _game.Prefs.Placement.Resize(Size,_group,scale);
+            bool horizontal=Math.Abs(delta.X/_initialRect.Size.X)>=Math.Abs(delta.Y/_initialRect.Size.Y);
+            int axis=horizontal?0:1;
+            ResizeProportionally(_factor,(rect.Size[axis]+correction[axis])/_initialRect.Size[axis]);
+            if(horizontal)_guideY=null;else _guideX=null;
         }else _game.Prefs.Placement.Move(Size,_group,_start+delta+correction);
         UpdateApply();
         QueueRedraw();
@@ -474,7 +736,7 @@ public partial class Wa2HudEditor : Control
     public override void _GuiInput(InputEvent e)
     {
         if(_game==null)return;
-        if(_pending!=Confirmation.None || _resetMenu){AcceptEvent();return;}
+        if(_pending!=Confirmation.None){AcceptEvent();return;}
         if(_preview){
             if(e is InputEventScreenTouch {Pressed:false,Canceled:false} touch)_bridge.SharedDock.TogglePreviewDrawer(touch.Position);
             else if(e is InputEventMouseButton {Pressed:false,ButtonIndex:MouseButton.Left} mouse && mouse.Device!=-1)
@@ -483,7 +745,7 @@ public partial class Wa2HudEditor : Control
         }
         switch(e){
             case InputEventMouseButton m when m.Device!=-1 && m.ButtonIndex==MouseButton.Left:
-                if(m.Pressed && _pointer==null && !_resetMenu && GroupVisible())StartDrag(-1,m.Position);
+                if(m.Pressed && _pointer==null && GroupVisible())StartDrag(-1,m.Position);
                 else if(!m.Pressed && _pointer==-1)EndDrag();
                 break;
             case InputEventMouseMotion m when m.Device!=-1 && (m.ButtonMask&MouseButtonMask.Left)!=0:Drag(-1,m.Position);break;
@@ -519,7 +781,7 @@ internal partial class Wa2LayoutSample : Control
         float offset=Wa2PhoneOptions.PortraitOffset(prefs,"portrait_scene_y",portrait,44,"cast");
         var band=composed?prefs.Placement.Transform(new Rect2(0,top+offset,size.X,Math.Max(1,size.Y*.68f-top)),safe,size,"cast"):scene;
         bool show=prefs.GetConfig("hide_character_portraits")==0;
-        float shade=game.Prefs.GetConfig("background_dim");
+        float shade=game.Prefs.SceneDimming;
         if(Size==size && scene==SceneFrame && band==CastBand && _composed==composed && _showCast==show && _shade==shade)return;
         Size=size;SceneFrame=scene;CastBand=band;_composed=composed;_showCast=show;_shade=shade;QueueRedraw();
     }
@@ -556,6 +818,6 @@ internal partial class Wa2LayoutSample : Control
                     new[]{uv0,new Vector2(uv1.X,uv0.Y),uv1,new Vector2(uv0.X,uv1.Y)},pose);
             }
         }
-        if(_shade>0)DrawRect(SceneFrame,new Color(0,0,0,Mathf.Clamp(_shade*.15f,0,.45f)));
+        if(_shade>0)DrawRect(SceneFrame,new Color(0,0,0,_shade));
     }
 }

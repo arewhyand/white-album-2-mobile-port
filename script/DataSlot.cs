@@ -22,7 +22,6 @@ public partial class DataSlot : Wa2Button
   [Export]
   public Wa2Label FirstSentenceLabel;
   private bool _hasStoryDate;
-  private bool _previewHidden;
 
   public void Update(int idx)
   {
@@ -49,13 +48,7 @@ public partial class DataSlot : Wa2Button
       int second = (int)file.Get32();
       int millisecond = (int)file.Get32();
       DateLabel.Text = string.Format("{0:D4} {1:D2}/{2:D2} {3:D2}:{4:D2}", year, month, day, hour, minute);
-      _previewHidden=game.Prefs.HideSavePreviews;
-      if(_previewHidden)
-      {
-        ClearStoryPreview();
-        FirstSentenceLabel.SetText("Preview hidden");
-      }
-      else if(!ReadStoryPreview(file))
+      if(!ReadStoryPreview(file))
       {
         Clear();
         return;
@@ -183,7 +176,6 @@ public partial class DataSlot : Wa2Button
   {
     _mobilePercentage=null;
     _mobileProgressInk?.Hide();
-    _previewHidden=false;
     FirstSentenceLabel.Show();
     ClearStoryPreview();
     bool gutterChanged=_mobileIndex!=null && _mobileIndex.Text.Length!=IdxLabel.Text.Length;

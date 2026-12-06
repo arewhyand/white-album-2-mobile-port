@@ -128,7 +128,7 @@ def source_revision(reference):
 def artifact_name(platform, release):
     if platform == 'ios':
         return 'WA2-Mobile.ipa'
-    return f'WA2-Mobile-{release["version"]}-build{release["build"]}-Android-arm64.apk'
+    return f'WA2-Mobile-{release["version"]}-build{release["build"]}-Android.apk'
 
 
 def public_tag(release):

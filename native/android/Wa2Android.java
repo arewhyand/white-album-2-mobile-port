@@ -21,6 +21,7 @@ import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
+import android.view.InputDevice;
 import org.godotengine.godot.Godot;
 import org.godotengine.godot.plugin.GodotPlugin;
 import org.godotengine.godot.plugin.UsedByGodot;
@@ -178,28 +179,52 @@ public final class Wa2Android extends GodotPlugin {
 
     @UsedByGodot public boolean hasAudioFocus() { return audioFocused; }
 
-    @UsedByGodot public void playStoryHaptic(int[] milliseconds, int[] amplitudes) {
+    @UsedByGodot public void playStoryHaptic(int[] milliseconds, int[] amplitudes, String controllerName) {
         Activity activity = getActivity();
         if (activity == null || milliseconds.length == 0 || milliseconds.length != amplitudes.length) return;
         activity.runOnUiThread(() -> {
-            Vibrator vibrator = storyVibrator;
-            if (vibrator == null || !vibrator.hasVibrator()) return;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vibrator.hasAmplitudeControl()) {
-                long[] timings = new long[milliseconds.length];
-                for (int index = 0; index < timings.length; index++) timings[index] = milliseconds[index];
-                vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1));
-                return;
-            }
-
-            // The legacy format alternates off and on, beginning with an off interval.
-            long[] timings = new long[milliseconds.length + 1];
-            int last = 0;
-            for (int index = 0; index < milliseconds.length; index++) {
-                if ((amplitudes[index] > 0) != (last % 2 == 1)) last++;
-                timings[last] += milliseconds[index];
-            }
-            vibrator.vibrate(java.util.Arrays.copyOf(timings, last + 1), -1);
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            Vibrator controller = storyController(controllerName);
+            playStoryWaveform(controller == null ? storyVibrator : controller, milliseconds, amplitudes);
         });
+    }
+
+    private static Vibrator storyController(String name) {
+        if (name == null || name.isEmpty()) return null;
+        Vibrator soleController = null;
+        int controllers = 0;
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device == null || (!device.supportsSource(InputDevice.SOURCE_GAMEPAD) &&
+                    !device.supportsSource(InputDevice.SOURCE_JOYSTICK))) continue;
+            controllers++;
+            Vibrator vibrator = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    ? device.getVibratorManager().getDefaultVibrator() : device.getVibrator();
+            if (vibrator == null || !vibrator.hasVibrator()) continue;
+            if (device.getName().equalsIgnoreCase(name)) return vibrator;
+            soleController = vibrator;
+        }
+        // Godot may give a pad its standardized name instead of the OS name.
+        return controllers == 1 ? soleController : null;
+    }
+
+    private static void playStoryWaveform(Vibrator vibrator, int[] milliseconds, int[] amplitudes) {
+        if (vibrator == null || !vibrator.hasVibrator()) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vibrator.hasAmplitudeControl()) {
+            long[] timings = new long[milliseconds.length];
+            for (int index = 0; index < timings.length; index++) timings[index] = milliseconds[index];
+            vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1));
+            return;
+        }
+
+        // The legacy format alternates off and on, beginning with an off interval.
+        long[] timings = new long[milliseconds.length + 1];
+        int last = 0;
+        for (int index = 0; index < milliseconds.length; index++) {
+            if ((amplitudes[index] > 0) != (last % 2 == 1)) last++;
+            timings[last] += milliseconds[index];
+        }
+        vibrator.vibrate(java.util.Arrays.copyOf(timings, last + 1), -1);
     }
 
     @UsedByGodot public String buildLabel() {
@@ -372,8 +397,11 @@ public final class Wa2Android extends GodotPlugin {
     }
 
     private static void requireSpace(File folder, long bytes) throws IOException {
-        if (new StatFs(folder.getPath()).getAvailableBytes() - FREE_MARGIN < bytes)
-            throw new IOException("There is not enough free space to finish the import.");
+        long available = new StatFs(folder.getPath()).getAvailableBytes();
+        if (available - FREE_MARGIN < bytes)
+            throw new IOException(String.format(Locale.getDefault(),
+                    "Not enough internal storage to import. Needs %.2f GB free at this step. Available %.2f GB.",
+                    (bytes + (double)FREE_MARGIN) / 1_000_000_000, available / 1_000_000_000.0));
     }
 
     private static long transfer(InputStream source, OutputStream destination, long limit, File disk) throws IOException {

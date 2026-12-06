@@ -11,11 +11,59 @@ public partial class TitleMenu
     private Wa2Button _coveredButton;
     private Texture2D _coveredButtonNormal;
     private Texture2D _contextAtlas;
+    private bool _skipOpeningAfterReset;
+    private int? _openingTouch;
+    private bool _openingMouse;
+    private Vector2 _openingTouchStart;
+    private bool _openingTouchMoved;
     public bool SectionTransitionBusy=>GodotObject.IsInstanceValid(_sectionTween) && _sectionTween.IsRunning();
     private bool OwnsTitleInput=>_engine.State==Wa2EngineMain.GameState.TITLE && IsVisibleInTree() &&
         _engine.UiMgr.UiQueue.TryPeek(out var active) && active==this;
     private bool CanNavigateTitle=>OwnsTitleInput && !_engine.UiMgr.Transition.Busy &&
         !AnimationPlayer.IsPlaying() && !SectionTransitionBusy;
+
+    private bool CanSkipMobileOpening=>UsesSharedMobileLayout && OwnsTitleInput && AnimationPlayer.IsPlaying() &&
+        AnimationPlayer.CurrentAnimation is "open" or "RESET";
+
+    internal bool SkipMobileOpening()
+    {
+        if(!CanSkipMobileOpening)return false;
+        _skipOpeningAfterReset=AnimationPlayer.CurrentAnimation=="RESET";
+        AnimationPlayer.Advance(AnimationPlayer.CurrentAnimationLength-AnimationPlayer.CurrentAnimationPosition+.001);
+        return true;
+    }
+
+    public override void _Input(InputEvent input)
+    {
+        if(input is InputEventScreenTouch touch)
+        {
+            if(touch.Pressed && !touch.Canceled && !_openingTouch.HasValue && CanSkipMobileOpening)
+            {
+                _openingTouch=touch.Index;
+                _openingTouchStart=touch.Position;
+                _openingTouchMoved=false;
+            }
+            if(_openingTouch!=touch.Index)return;
+            if(!touch.Pressed || touch.Canceled)
+            {
+                _openingTouch=null;
+                if(!touch.Canceled && !_openingTouchMoved)SkipMobileOpening();
+            }
+            GetViewport().SetInputAsHandled();
+        }
+        else if(input is InputEventScreenDrag drag && _openingTouch==drag.Index)
+        {
+            if(drag.Position.DistanceSquaredTo(_openingTouchStart)>12*12)_openingTouchMoved=true;
+            GetViewport().SetInputAsHandled();
+        }
+        else if(input is InputEventMouseButton { ButtonIndex:MouseButton.Left, Device:not -1 } mouse)
+        {
+            if(mouse.Pressed && CanSkipMobileOpening)_openingMouse=true;
+            if(!_openingMouse)return;
+            if(!mouse.Pressed){_openingMouse=false;SkipMobileOpening();}
+            GetViewport().SetInputAsHandled();
+        }
+    }
     private void ShowSection(Wa2Button source, Control section)
     {
         if(!CanNavigateTitle || !source.IsVisibleInTree() || section.Visible)return;
@@ -243,6 +291,15 @@ public partial class TitleMenu
         _coveredButtonNormal=null;
         SetTitleFeedback(button,button.HasFocus());
     }
+
+    internal void ReturnFromCoveredPage()
+    {
+        // Until controller focus returns, keep the same authored highlight
+        // that was visible behind the closing page.
+        if(!Wa2ControllerSettings.ControllerPresent)ClearCoveredSelection();
+    }
+
+    internal void CommitReturnedFocus()=>ClearCoveredSelection();
 
     private void SetTitleFeedback(Wa2Button button, bool active)
     {

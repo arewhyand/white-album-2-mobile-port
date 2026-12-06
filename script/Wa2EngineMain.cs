@@ -290,7 +290,8 @@ public partial class Wa2EngineMain : Control
 		Skipping = false;
 	}
 
-	private bool PhoneHoldSkipPermitted() => Prefs.GetConfig("checkskip") == 1 && HasInteractiveDialogue() &&
+	private bool LegacyHoldSkipEnabled() => AdvMain.MobileCommand==null && Prefs.GetConfig("checkskip")==1;
+	private bool PhoneHoldSkipPermitted() => Prefs.HoldAction == Wa2HoldAction.Skip && HasInteractiveDialogue() &&
 		(HasReadMessage || Prefs.AllowUnreadSkipping) && !SkipDisable;
 	public void AddChar(CharItem item)
 	{
@@ -1155,7 +1156,7 @@ public partial class Wa2EngineMain : Control
 		{
 			PressedTime += GetProcessDeltaTime();
 		}
-		bool longPressSkip = Prefs.GetConfig("checkskip") == 1 && PressedTime >= 0.6f;
+		bool longPressSkip = LegacyHoldSkipEnabled() && PressedTime >= 0.6f;
 		if (_phoneHoldSkipOwner != null && (!IsInstanceValid(_phoneHoldSkipOwner) || !PhoneHoldSkipPermitted()))
 			EndPhoneHoldSkip(_phoneHoldSkipOwner);
 		Skipping = Input.IsActionPressed("Skip") || longPressSkip || _phoneHoldSkipOwner != null;
@@ -1370,7 +1371,7 @@ public partial class Wa2EngineMain : Control
 			if (!touch.Pressed && _dialogueTouch.Active)
 			{
 				if (touch.Canceled || !CanUseDialogueTouch() || _touchStoppedSkip
-					|| (Prefs.GetConfig("checkskip") == 1 && PressedTime >= 0.6)) _dialogueTouch.Cancel();
+					|| (LegacyHoldSkipEnabled() && PressedTime >= 0.6)) _dialogueTouch.Cancel();
 				bool open = !touch.Canceled && CanUseDialogueTouch() && _dialogueTouch.Move(touch.Position.X, touch.Position.Y);
 				bool tap = _dialogueTouch.End(touch.Position.X, touch.Position.Y);
 				ResetDialogueTouch();

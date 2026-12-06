@@ -220,7 +220,24 @@ Equal(1, Wa2FocusNavigation.Next(new[] {
     new Wa2FocusRect(0, 0, 300, 40), new Wa2FocusRect(0, 100, 300, 40),
     new Wa2FocusRect(340, 55, 40, 40)
 }, 0, 0, 1));
-Console.WriteLine("8 spatial focus cases passed.");
+Equal(1, Wa2FocusNavigation.Next(focusItems, 3, 0, -1, aligned: true));
+Equal(2, Wa2FocusNavigation.Next(focusItems, 3, -1, 0, aligned: true));
+var staggeredChoices = new[] { focusItems[0], focusItems[3] };
+Equal(1, Wa2FocusNavigation.Next(staggeredChoices, 0, 1, 0));
+Equal(0, Wa2FocusNavigation.Next(staggeredChoices, 0, 1, 0, aligned: true));
+Equal(0, Wa2FocusNavigation.Next(staggeredChoices, 0, 0, 1, aligned: true));
+Console.WriteLine("13 spatial focus cases passed.");
+var dockButtons = new[] {
+    new Wa2FocusRect(70, 0, 44, 44), new Wa2FocusRect(140, 0, 44, 44),
+    new Wa2FocusRect(20, 44, 44, 44), new Wa2FocusRect(100, 44, 44, 44), new Wa2FocusRect(160, 44, 44, 44)
+};
+Equal(1, Wa2FocusNavigation.NextInRows(dockButtons, 0, 1, 0));
+Equal(1, Wa2FocusNavigation.NextInRows(dockButtons, 1, 1, 0));
+Equal(3, Wa2FocusNavigation.NextInRows(dockButtons, 0, 0, 1));
+Equal(1, Wa2FocusNavigation.NextInRows(dockButtons, 4, 0, -1));
+Equal(2, Wa2FocusNavigation.NextInRows(dockButtons, 3, -1, 0));
+Equal(2, Wa2FocusNavigation.NextInRows(dockButtons, 2, -1, 0));
+Console.WriteLine("6 dock row focus cases passed.");
 
 var localFiles = new System.Collections.Generic.Dictionary<string, byte[]> {
     ["saves/ja/sys.sav"] = new byte[0x26A000],

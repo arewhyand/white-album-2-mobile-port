@@ -40,7 +40,7 @@ def prepare(directory):
     # keeps its own memory-management settings.
     text = re.sub(r'(fileRef = [^;]+ /\* dummy.mm \*/;)(?! settings)',
                   r'\1 settings = {COMPILER_FLAGS = "-fobjc-arc"; };', text)
-    for flag in ['-Wl,-u,_wa2_phone_' + symbol for symbol in PHONE_SYMBOLS] + ['-Wl,-framework,PDFKit', '-Wl,-framework,CoreHaptics', '-Wl,-framework,AVFoundation']:
+    for flag in ['-Wl,-u,_wa2_phone_' + symbol for symbol in PHONE_SYMBOLS] + ['-Wl,-framework,PDFKit', '-Wl,-framework,CoreHaptics', '-Wl,-framework,GameController', '-Wl,-framework,AVFoundation']:
         if flag not in text:
             text = text.replace('OTHER_LDFLAGS = "', 'OTHER_LDFLAGS = "' + flag + ' ')
             text = text.replace("OTHER_LDFLAGS = (", 'OTHER_LDFLAGS = (\n\t\t\t\t\t"' + flag + '",')

@@ -8,7 +8,7 @@ internal sealed class Wa2HudPlacement
     internal const float MinScale=.35f,MaxScale=2f;
     private const string Section = "HudPlacement";
     private readonly Wa2Prefs _prefs;
-    private record struct Layout(Vector2 Offset, Vector2 Scale, bool ResetPreset);
+    private record struct Layout(Vector2 Offset, Vector2 Scale, bool ResetPreset, bool ProtectDock=false);
     private Dictionary<(bool Portrait,string Group),Layout> _saved,_draft;
     private Dictionary<(bool Portrait,string Group),Layout> Saved
     {
@@ -23,7 +23,8 @@ internal sealed class Wa2HudPlacement
                     _saved[(portrait,group)]=new Layout(
                         _prefs.ConfigFile.GetValue(Section,key,Vector2.Zero).AsVector2(),
                         _prefs.ConfigFile.GetValue(Section,key+"_scale",Vector2.One).AsVector2(),
-                        _prefs.ConfigFile.GetValue(Section,key+"_reset",false).AsBool());
+                        _prefs.ConfigFile.GetValue(Section,key+"_reset",false).AsBool(),
+                        _prefs.ConfigFile.GetValue(Section,key+"_safe",false).AsBool());
                 }
             return _saved;
         }
@@ -37,19 +38,26 @@ internal sealed class Wa2HudPlacement
         _prefs.ConfigFile.SetValue(Section,Key(true,group)+"_reset",false);
     }
     internal bool Previewing {get;set;}
-    internal Vector2 Factor(Vector2 size,string group) => (_draft??Saved)[(size.Y>size.X,group)].Scale.Clamp(Vector2.One*MinScale,Vector2.One*MaxScale);
+    internal bool ProtectsDock(Vector2 screen)
+    {
+        var key=(screen.Y>screen.X,"dock");
+        return !Editing || Previewing || SameLayout(_draft[key],Saved[key])
+            ? (_draft??Saved)[key].ProtectDock : false;
+    }
+    internal Vector2 Factor(Vector2 size,string group) => SafeScale((_draft??Saved)[(size.Y>size.X,group)].Scale);
+    private static Vector2 SafeScale(Vector2 scale) =>
+        scale.IsFinite()?scale.Clamp(Vector2.One*MinScale,Vector2.One*MaxScale):Vector2.One;
+    internal static float ConstrainRatio(Vector2 scale,float ratio) => Mathf.Clamp(ratio,
+        MinScale/Mathf.Min(scale.X,scale.Y),MaxScale/Mathf.Max(scale.X,scale.Y));
     internal void Resize(Vector2 size,string group,Vector2 scale) {
         var key=(size.Y>size.X,group);
-        _draft[key]=_draft[key] with {Scale=scale.Clamp(Vector2.One*MinScale,Vector2.One*MaxScale)};
+        _draft[key]=_draft[key] with {Scale=SafeScale(scale)};
     }
     internal Rect2 Transform(Rect2 original,Rect2 safe,Vector2 screen,string group) {
         var size=original.Size*Factor(screen,group);
         var offset=Offset(screen,group);
         if(offset==Vector2.Zero && size==original.Size)return original;
-        // Keep a graspable strip on screen, including for full-width artwork.
-        var grip=size.Min(new Vector2(44,44)).Min(safe.Size);
-        var position=(original.Position+offset).Clamp(safe.Position+grip-size,safe.End-grip);
-        return new Rect2(position,size);
+        return new Rect2(original.Position+offset,size);
     }
     internal int? PreviewDockStyle {get;set;}
     internal bool HasUnsavedChanges {
@@ -66,7 +74,7 @@ internal sealed class Wa2HudPlacement
     internal Vector2 Offset(Vector2 size,string group)
     {
         Vector2 fraction=(_draft??Saved)[(size.Y>size.X,group)].Offset;
-        return fraction.Clamp(-Vector2.One,Vector2.One)*size;
+        return fraction.IsFinite()?fraction.Clamp(-Vector2.One,Vector2.One)*size:Vector2.Zero;
     }
     internal void Begin()
     {
@@ -108,11 +116,17 @@ internal sealed class Wa2HudPlacement
     internal void Apply()
     {
         if(!HasUnsavedChanges)return;
+        foreach(bool portrait in new[]{false,true})
+        {
+            var dock=(portrait,"dock");
+            if(!SameLayout(_draft[dock],Saved[dock]))_draft[dock]=_draft[dock] with {ProtectDock=true};
+        }
         foreach(var pair in _draft) {
             string key=Key(pair.Key.Portrait,pair.Key.Group);
             _prefs.ConfigFile.SetValue(Section,key,pair.Value.Offset);
             _prefs.ConfigFile.SetValue(Section,key+"_scale",pair.Value.Scale);
             _prefs.ConfigFile.SetValue(Section,key+"_reset",pair.Value.ResetPreset);
+            if(pair.Key.Group=="dock")_prefs.ConfigFile.SetValue(Section,key+"_safe",pair.Value.ProtectDock);
         }
         _prefs.Save();
         _saved=new(_draft);

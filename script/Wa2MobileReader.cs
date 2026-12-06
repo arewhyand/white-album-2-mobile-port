@@ -37,8 +37,7 @@ public partial class Wa2MobileReader : Control
     private const float TrackWidth=44;
     private string _passage,_speaker;
     private int _passageSegment=-1;
-    private Tween _speakerTween,_trackFade,_pageFade;
-    private Timer _trackIdle;
+    private Tween _speakerTween,_pageFade;
     private Vector2 _down;
     private Vector2 _markerEnd;
     private float _shadeExtension=float.NaN;
@@ -47,6 +46,7 @@ public partial class Wa2MobileReader : Control
     private enum TouchGesture { None, Pending, Scroll, Horizontal, Held, Canceled }
     private TouchGesture _touchGesture;
     private Timer _holdTimer;
+    private Action<Node> _startHoldAction;
     private Rect2 _touchOrigin;
     private bool _mousePressed,_mouseDragged;
     private bool _autoFollowing;
@@ -78,13 +78,13 @@ public partial class Wa2MobileReader : Control
     public Rect2 PanelRect=>new Rect2(_panel.Position,_panel.Size);
     public Rect2 OrnamentRect=>new Rect2(_oval.Position,_oval.Size);
     public bool ReflowedWindow=>_oval.Material==_portraitFrame;
-    public void Initialize(Wa2EngineMain engine,Action advance,Action openBacklog)
+    public void Initialize(Wa2EngineMain engine,Action advance,Action openBacklog,Action<Node> startHoldAction)
     {
-        _engine=engine;_advance=advance;_openBacklog=openBacklog;TopLevel=true;MouseFilter=MouseFilterEnum.Stop;
+        _engine=engine;_advance=advance;_openBacklog=openBacklog;_startHoldAction=startHoldAction;TopLevel=true;MouseFilter=MouseFilterEnum.Stop;
         engine.AdvMain.FitsReadingPage=ContinuationFitsPage;
         VisibilityChanged+=()=>{if(!IsVisibleInTree())CancelPointers();};
         _holdTimer = new Timer { OneShot = true, WaitTime = .6, IgnoreTimeScale = true };
-        _holdTimer.Timeout += StartHeldSkip;
+        _holdTimer.Timeout += StartHeldAction;
         AddChild(_holdTimer);
         _novelMask=new ColorRect {Color=Colors.Black,MouseFilter=MouseFilterEnum.Ignore};AddChild(_novelMask);
         _bookPanel=new Panel {MouseFilter=MouseFilterEnum.Ignore};AddChild(_bookPanel);
@@ -115,14 +115,6 @@ public partial class Wa2MobileReader : Control
         _track=new Wa2MobileBacklogTrack {Bar=_bar,Atlas=Wa2Resource.GetTgaImage("sys_00030.tga"),ArtworkOffsetX=8,
             UserInteraction=StopAutoForReading};AddChild(_track);
         _track.Active=OwnsReaderInput;
-        _track.Modulate=new Color(1,1,1,.16f);
-        _trackIdle=new Timer {OneShot=true,IgnoreTimeScale=true,WaitTime=.95};
-        AddChild(_trackIdle);
-        _trackIdle.Timeout+=()=>{
-            _trackFade?.Kill();
-            _trackFade=CreateTween();
-            _trackFade.TweenProperty(_track,"modulate:a",.16f,.22);
-        };
         _bar.ValueChanged+=_=>{ApplyScroll();_track.QueueRedraw();};
         _bar.Changed+=_track.QueueRedraw;
     }
@@ -655,12 +647,7 @@ public partial class Wa2MobileReader : Control
     private double ReadingPageStep=>Math.Max(ReadingLinePitch,Math.Floor(_clip.Size.Y*.8/ReadingLinePitch)*ReadingLinePitch);
     private void StopAutoForReading()
     {
-        if(!_book && Overflow>1)
-        {
-            _trackFade?.Kill();
-            _track.Modulate=new Color(1,1,1,.70f);
-            _trackIdle.Start();
-        }
+        _track.FlashScrollIndicator();
         // A reader adjusting the scroll must not be raced by automatic paging
         // or the engine's next-line timer. The Auto button can resume it.
         if(_engine.AutoMode)_engine.StopAutoMode();
@@ -691,22 +678,22 @@ public partial class Wa2MobileReader : Control
 
     private void CancelPointers()
     {
-        if (_touchGesture != TouchGesture.None) StopHeldSkip();
+        if (_touchGesture != TouchGesture.None) StopHeldAction();
         _touchGesture=TouchGesture.None;
         _mousePressed=false;
         _track?.ReleaseGrip();
     }
 
-    private void StartHeldSkip()
+    private void StartHeldAction()
     {
         if (_touchGesture != TouchGesture.Pending || !OwnsReaderInput() || GetGlobalRect() != _touchOrigin) return;
         // A deliberate hold on unread text is consumed even when read-only
         // policy prevents skipping. Its release must not count as a tap.
         _touchGesture = TouchGesture.Held;
-        _engine.TryStartPhoneHoldSkip(this);
+        _startHoldAction(this);
     }
 
-    private void StopHeldSkip()
+    private void StopHeldAction()
     {
         _holdTimer?.Stop();
         if (_touchGesture == TouchGesture.Held && IsInstanceValid(_engine)) _engine.EndPhoneHoldSkip(this);
@@ -721,7 +708,7 @@ public partial class Wa2MobileReader : Control
     private void CompleteTouch(InputEventScreenTouch touch, Vector2 offset)
     {
         TouchGesture gesture=_touchGesture;
-        StopHeldSkip();
+        StopHeldAction();
         _touchGesture=TouchGesture.None;
         if(touch.Canceled)return;
         if(gesture==TouchGesture.Pending && offset.Length()<8)
@@ -757,7 +744,7 @@ public partial class Wa2MobileReader : Control
         {
             if(touch.Index!=0 || touch.Pressed)
             {
-                StopHeldSkip();
+                StopHeldAction();
                 _touchGesture=TouchGesture.Canceled;
             }
             else
@@ -767,7 +754,7 @@ public partial class Wa2MobileReader : Control
         {
             if(drag.Index!=0)
             {
-                StopHeldSkip();
+                StopHeldAction();
                 _touchGesture=TouchGesture.Canceled;
                 return;
             }
@@ -779,7 +766,7 @@ public partial class Wa2MobileReader : Control
             }
             if(_touchGesture==TouchGesture.Held && offset.Length()>=8)
             {
-                StopHeldSkip();
+                StopHeldAction();
                 _touchGesture=TouchGesture.Canceled;
             }
             if(_touchGesture==TouchGesture.Pending && offset.Length()>=8)
@@ -812,7 +799,7 @@ public partial class Wa2MobileReader : Control
                 _outsidePressTime=Time.GetTicksMsec();
                 _touchOrigin=GetGlobalRect();
                 _touchGesture=TouchGesture.Pending;
-                if(!_outsidePress && _engine.Prefs.GetConfig("checkskip")==1)_holdTimer.Start();
+                if(!_outsidePress && !_engine.Prefs.Placement.Editing)_holdTimer.Start();
             }
             AcceptEvent();
         }

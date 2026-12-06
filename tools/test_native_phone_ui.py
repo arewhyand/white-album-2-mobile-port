@@ -27,7 +27,7 @@ def main():
     subprocess.run(["xcrun", "clang++", "-fobjc-arc", "-std=c++17", "-target",
                     architecture + "-apple-ios18.0-simulator", "-isysroot", sdk,
                     "-framework", "UIKit", "-framework", "Foundation", "-framework", "AVFoundation",
-                    "-framework", "CoreGraphics", "-framework", "QuartzCore", "-framework", "PDFKit", "-framework", "CoreHaptics",
+                    "-framework", "CoreGraphics", "-framework", "QuartzCore", "-framework", "PDFKit", "-framework", "CoreHaptics", "-framework", "GameController",
                     str(ROOT / "native/tests/PhoneUiPreview.mm"), "-o", str(APP / "PhonePreview")], check=True)
     orientations = ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"]
     (APP / "Info.plist").write_bytes(plistlib.dumps({

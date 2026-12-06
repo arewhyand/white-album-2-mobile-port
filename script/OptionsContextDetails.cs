@@ -109,13 +109,13 @@ public partial class OptionsMenu
         _optionDetails.Position=new Vector2(_optionDetails.Position.X,y);
     }
 
-    private void BindOptionDetail(Control target,string help)
+    private void BindOptionDetail(Control target,string help,string action=null)
     {
         void Describe()
         {
             if(!target.IsVisibleInTree() || PageTransitionBusy || AnimationPlayer.IsPlaying() ||
                 !_engine.UiMgr.UiQueue.TryPeek(out var top) || top!=this)return;
-            SetOptionsGuideText(_optionDetailText,help);
+            SetOptionsGuideText(_optionDetailText,action==null?help:PhoneSettings.ConfigurationDetail(action,help));
         }
         if(OS.GetName()!="iOS")target.MouseEntered+=Describe;
         target.FocusEntered+=Describe;

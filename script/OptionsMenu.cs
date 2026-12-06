@@ -69,14 +69,15 @@ public partial class OptionsMenu : BasePage
   public Wa2Button[] AudioOffButtons {get;}=new Wa2Button[4];
   public Wa2Button[] AudioPreviewButtons {get;}=new Wa2Button[2];
   private int _page;
-  private Tween _pageTransition;
+  private int PageCount=>_optionsScroll==null?3:_mobileRows.Length;
+  private Tween _pageTransition,_mobilePageFade;
   public bool PageTransitionBusy=>_pageTransition?.IsRunning()==true;
 
   public override void Close()
   {
     if(!IsVisibleInTree() || !_engine.UiMgr.UiQueue.TryPeek(out var top) || top!=this)return;
     _engine.SoundMgr.StopOptionsPreview();
-    _pageTransition?.Kill();ClearPendingTab();SetPageContentOpacity(1);
+    _pageTransition?.Kill();_mobilePageFade?.Kill();ClearPendingTab();SetPageContentOpacity(1);
     base.Close();
     _engine.Prefs.Save();
   }
@@ -109,8 +110,7 @@ public partial class OptionsMenu : BasePage
     var dockArrows=(HBoxContainer)WindowAlphaNovelBtnList.Duplicate((int)(DuplicateFlags.Groups|DuplicateFlags.Scripts|DuplicateFlags.UseInstantiation));
     dockArrows.Name="DockAlphaBtnList"; dockArrows.Position=new Vector2(482,382);
     PageList.GetChild(0).AddChild(dockArrows);
-    dockArrows.GetChild<Wa2Button>(0).Pressed += () => _dockAlphaBar.Value--;
-    dockArrows.GetChild<Wa2Button>(1).Pressed += () => _dockAlphaBar.Value++;
+    BindMeterArrows(dockArrows,_dockAlphaBar);
     // Update only after the modal is gone, so cancel restores the real skip
     // selection instead of leaving the unapproved "All" button highlighted.
     _engine.UiMgr.UIConfirm.Closed += () => { if(IsVisibleInTree()) UpdateOption(); };
@@ -125,14 +125,10 @@ public partial class OptionsMenu : BasePage
     // Windowed. Display controls must never change hold-to-skip permission.
     LongPressSkipYesBtn.Pressed += () => DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
     LongPressSkipNoBtn.Pressed += () => DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
-    WindowAlphaBtnList.GetChild<Wa2Button>(0).Pressed += () => WindowAlphaBar.Value--;
-    WindowAlphaBtnList.GetChild<Wa2Button>(1).Pressed += () => WindowAlphaBar.Value++;
-    WindowAlphaVisBtnList.GetChild<Wa2Button>(0).Pressed += () => WindowAlphaVisBar.Value--;
-    WindowAlphaVisBtnList.GetChild<Wa2Button>(1).Pressed += () => WindowAlphaVisBar.Value++;
-    WindowAlphaNovelBtnList.GetChild<Wa2Button>(0).Pressed += () => WindowAlphaNovelBar.Value--;
-    WindowAlphaNovelBtnList.GetChild<Wa2Button>(1).Pressed += () => WindowAlphaNovelBar.Value++;
-    AutoMaxBtnList.GetChild<Wa2Button>(0).Pressed += () => AutoMaxBar.Value--;
-    AutoMaxBtnList.GetChild<Wa2Button>(1).Pressed += () => AutoMaxBar.Value++;
+    BindMeterArrows(WindowAlphaBtnList,WindowAlphaBar);
+    BindMeterArrows(WindowAlphaVisBtnList,WindowAlphaVisBar);
+    BindMeterArrows(WindowAlphaNovelBtnList,WindowAlphaNovelBar);
+    BindMeterArrows(AutoMaxBtnList,AutoMaxBar);
     WindowAlphaBar.ValueChanged += (double val) => _engine.Prefs.SetWindowAlpha((int)(val * 256 / 21));
     WindowAlphaVisBar.ValueChanged += (double val) => _engine.Prefs.SetWindowAlphaVis((int)(val * 256 / 21));
     WindowAlphaNovelBar.ValueChanged += (double val) => _engine.Prefs.SetWindowAlphaNovel((int)(val * 256 / 21));
@@ -156,38 +152,10 @@ public partial class OptionsMenu : BasePage
         _engine.Prefs.SetConfig("msg_wait", _engine.Prefs.GetMsgWaitValue(idx));
       };
     }
-    VolumeBtnList.GetChild<HBoxContainer>(0).GetChild<Wa2Button>(0).Pressed += () =>
-    {
-      AllVolumeBar.Value--;
-    };
-    VolumeBtnList.GetChild<HBoxContainer>(1).GetChild<Wa2Button>(0).Pressed += () =>
-    {
-      BgmVolumeBar.Value--;
-    };
-    VolumeBtnList.GetChild<HBoxContainer>(2).GetChild<Wa2Button>(0).Pressed += () =>
-    {
-      SeVolumeBar.Value--;
-    };
-    VolumeBtnList.GetChild<HBoxContainer>(3).GetChild<Wa2Button>(0).Pressed += () =>
-    {
-      VoiceVolumeBar.Value--;
-    };
-    VolumeBtnList.GetChild<HBoxContainer>(0).GetChild<Wa2Button>(1).Pressed += () =>
-    {
-      AllVolumeBar.Value++;
-    };
-    VolumeBtnList.GetChild<HBoxContainer>(1).GetChild<Wa2Button>(1).Pressed += () =>
-    {
-      BgmVolumeBar.Value++;
-    };
-    VolumeBtnList.GetChild<HBoxContainer>(2).GetChild<Wa2Button>(1).Pressed += () =>
-    {
-      SeVolumeBar.Value++;
-    };
-    VolumeBtnList.GetChild<HBoxContainer>(3).GetChild<Wa2Button>(1).Pressed += () =>
-    {
-      VoiceVolumeBar.Value++;
-    };
+    BindMeterArrows(VolumeBtnList.GetChild<HBoxContainer>(0),AllVolumeBar);
+    BindMeterArrows(VolumeBtnList.GetChild<HBoxContainer>(1),BgmVolumeBar);
+    BindMeterArrows(VolumeBtnList.GetChild<HBoxContainer>(2),SeVolumeBar);
+    BindMeterArrows(VolumeBtnList.GetChild<HBoxContainer>(3),VoiceVolumeBar);
     AllVolumeBar.ValueChanged += (double val) => _engine.Prefs.SetVolume(0, (int)(val * 256 / 21));
     BgmVolumeBar.ValueChanged += (double val) => _engine.Prefs.SetVolume(1, (int)(val * 256 / 21));
     SeVolumeBar.ValueChanged += (double val) => _engine.Prefs.SetVolume(2, (int)(val * 256 / 21));
@@ -218,14 +186,15 @@ public partial class OptionsMenu : BasePage
   public void UpdatePage(int idx)
   {
     _engine.SoundMgr.StopOptionsPreview();
-    _page=Math.Clamp(idx,0,2);
+    RememberMobileScroll();
+    _page=Math.Clamp(idx,0,PageCount-1);
     if(_optionDetailText!=null)_optionDetailText.Text="";
     LayoutMobilePage();
     OptionButtonList.GetChild<Wa2Button>(_page).ButtonPressed=true;
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < PageCount; i++)
     {
       OptionButtonList.GetChild<Wa2Button>(i).GetNodeOrNull<Wa2OptionTabArt>("TabArtwork")?.SetSelected(i==_page);
-      if (i == idx)
+      if (i == _page)
       {
         PageList.GetChild<Control>(i).Show();
       }
@@ -240,6 +209,19 @@ public partial class OptionsMenu : BasePage
   private void ChangePage(int idx)
   {
     if(idx==_page || PageTransitionBusy)return;
+    if(UsesSharedMobileLayout)
+    {
+      _mobilePageFade?.Kill();
+      UpdatePage(idx);
+      if(!_engine.UiMgr.MobileMotionEnabled)SetPageContentOpacity(1);
+      else
+      {
+        SetPageContentOpacity(.82f);
+        _mobilePageFade=CreateTween();
+        _mobilePageFade.TweenMethod(Callable.From<float>(SetPageContentOpacity),.82f,1f,.09*_engine.UiMgr.MobileMotionScale);
+      }
+      return;
+    }
     FadePageContent(()=>UpdatePage(idx),idx);
   }
   private Wa2OptionTabArt _pendingTab;
@@ -248,7 +230,7 @@ public partial class OptionsMenu : BasePage
     _pendingTab?.SetPending(false);
     _pendingTab=null;
   }
-  public void FadePageContent(System.Action replace,int targetTab)
+  private void FadePageContent(System.Action replace,int targetTab)
   {
     if(PageTransitionBusy)return;
     if(UsesSharedMobileLayout && !_engine.UiMgr.MobileMotionEnabled){replace();return;}
@@ -260,14 +242,6 @@ public partial class OptionsMenu : BasePage
     _pageTransition.TweenMethod(Callable.From<float>(SetPageContentOpacity),PageList.Modulate.A,0f,PageContentFadeSeconds*speed);
     _pageTransition.TweenCallback(Callable.From(()=>{ClearPendingTab();replace();}));
     _pageTransition.TweenMethod(Callable.From<float>(SetPageContentOpacity),0f,1f,PageContentFadeSeconds*speed);
-    _pageTransition.TweenCallback(Callable.From(EnabledAllButton));
-  }
-  public void RevealPageContent()
-  {
-    _pageTransition?.Kill();ClearPendingTab();SetPageContentOpacity(1);
-    if(UsesSharedMobileLayout && !_engine.UiMgr.MobileMotionEnabled)return;
-    DisabledAllButton();SetPageContentOpacity(0);
-    _pageTransition=CreateTween();_pageTransition.TweenMethod(Callable.From<float>(SetPageContentOpacity),0f,1f,PageContentFadeSeconds*_engine.UiMgr.MobileMotionScale);
     _pageTransition.TweenCallback(Callable.From(EnabledAllButton));
   }
   private void SetPageContentOpacity(float alpha)
@@ -287,8 +261,7 @@ public partial class OptionsMenu : BasePage
       var button=new Wa2Button {Name=i==0 ? "PreviousPage" : "NextPage",Position=new Vector2(i==0 ? 440 : 792,600),
         TextureNormal=Region(0,i*64,48,64),TextureHover=Region(48,i*64,48,64),TexturePressed=Region(96,i*64,48,64),ClickStream=Wa2Resource.GetSeStream(9212)};
       AddChild(button);button.Pressed+=()=>{
-        if(UsesSharedMobileLayout && (_page+direction<0 || _page+direction>2))MobileExtrasRequested?.Invoke();
-        else ChangePage((_page+direction+3)%3);
+        ChangePage((_page+direction+PageCount)%PageCount);
       };
     }
   }
@@ -305,13 +278,19 @@ public partial class OptionsMenu : BasePage
   }
   public void SetDefault()
   {
-    _engine.Prefs.SetDefault();
+    if(_page==3 && PhoneSettings!=null)PhoneSettings.RestoreSystemPageDefaults();
+    else
+    {
+      _engine.Prefs.SetDefault();
+      PhoneSettings?.RestoreRelocatedPhoneDefaults();
+    }
     UpdateOption();
     _engine.AdvMain.UpdateWindowAlpha();
     _engine.UiMgr.UIConfirm.Close();
   }
   public void UpdateOption()
   {
+    RefreshRelocatedOptions();
     WindowOnButton.ButtonPressed = _engine.Prefs.GetConfig("win_disp") != 0;
     WindowOffButton.ButtonPressed = !WindowOnButton.ButtonPressed;
     for(int bus=0;bus<4;bus++){
@@ -382,6 +361,8 @@ public partial class OptionsMenu : BasePage
   public override void Open()
   {
     base.Open();
+    if(UsesSharedMobileLayout && PhoneSettings!=null)
+      Callable.From(PhoneSettings.WarmSharedExtras).CallDeferred();
     OptionButtonList.GetChild<Wa2Button>(0).ButtonPressed = true;
     UpdateOption();
     UpdatePage(0);

@@ -110,6 +110,7 @@ public partial class Wa2Launcher : Control
         try
         {
             Wa2FactoryReset.ClearShared(FactoryResetRoot);
+            Wa2ControllerSettings.Forget();
             FactoryResetReady=true;
         }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)

@@ -72,6 +72,10 @@ public class Wa2Prefs
 			saved.Parse(System.Text.Encoding.UTF8.GetString(ReaderSaveStore.Payload(ReaderSaveStore.ReadBounded(readable))));
 			foreach (string section in saved.GetSections()) foreach (string key in saved.GetSectionKeys(section))
 				ConfigFile.SetValue(section, key, saved.GetValue(section, key));
+			// Let the corresponding legacy value supply the new preference
+			// until it is explicitly changed or restored to defaults.
+			foreach(string key in new[]{HoldActionKey,PageTintPercentKey,SceneDimPercentKey})
+				if(!saved.HasSectionKey("DEFAULT",key))ConfigFile.EraseSectionKey("DEFAULT",key);
 			// A newly filled default must not manufacture unread-skip consent.
 			if (!saved.HasSectionKey("DEFAULT", "unread_skip_confirmed")) SetConfig("unread_skip_confirmed", 0);
 			// Older profiles stored Resume even when it was never selected.
@@ -253,10 +257,10 @@ public class Wa2Prefs
 		if (!ConfigFile.HasSectionKey(section, "dock_style")) ConfigFile.SetValue(section, "dock_style", (int)Wa2DockStyle.Classic);
 		if (!ConfigFile.HasSectionKey(section, "dock_left_handed")) ConfigFile.SetValue(section, "dock_left_handed", 0);
 		if (!ConfigFile.HasSectionKey(section, "dock_quick_shortcuts")) ConfigFile.SetValue(section, "dock_quick_shortcuts", 1);
-		if (!ConfigFile.HasSectionKey(section, "reader_tap_anywhere")) ConfigFile.SetValue(section, "reader_tap_anywhere", 0);
+		if (!ConfigFile.HasSectionKey(section, "reader_tap_anywhere")) ConfigFile.SetValue(section, "reader_tap_anywhere", 1);
 		if (!ConfigFile.HasSectionKey(section, "reader_next_swipe")) ConfigFile.SetValue(section, "reader_next_swipe", 0);
 		if (!ConfigFile.HasSectionKey(section, "reader_backlog_swipe")) ConfigFile.SetValue(section, "reader_backlog_swipe", 0);
-		if (!ConfigFile.HasSectionKey(section, "hide_save_previews")) ConfigFile.SetValue(section, "hide_save_previews", 0);
+		if (ConfigFile.HasSectionKey(section, "hide_save_previews")) ConfigFile.EraseSectionKey(section, "hide_save_previews");
 		if (!ConfigFile.HasSectionKey(section, "background_dim")) ConfigFile.SetValue(section, "background_dim", 0);
 		if (!ConfigFile.HasSectionKey(section, "hide_character_portraits")) ConfigFile.SetValue(section, "hide_character_portraits", 0);
 		// Older builds enabled unread skipping without asking. Do not interpret
@@ -318,6 +322,7 @@ public class Wa2Prefs
 		ConfigFile.SetValue(section, "window_x", 278);
 		ConfigFile.SetValue(section, "window_y", 235);
 		ConfigFile.SetValue(section, "checkskip", 0);
+		ConfigFile.SetValue(section, HoldActionKey, (int)Wa2HoldAction.HideMessage);
 		ConfigFile.SetValue(section, Wa2StoryHaptics.Preference, 1);
 		ConfigFile.SetValue(section, "auto_resume", 0);
 		ConfigFile.SetValue(section, "title_launch_default", 1);
@@ -326,15 +331,16 @@ public class Wa2Prefs
         ConfigFile.SetValue(section, Wa2ChapterProgress.Preference, (int)Wa2ChapterProgressMode.Off);
 		ConfigFile.SetValue(section, "reader_spacing", 1);
 		ConfigFile.SetValue(section, "reader_page_tint", 1);
+		ConfigFile.SetValue(section, PageTintPercentKey, 50);
 		ConfigFile.SetValue(section, "dock_style", (int)Wa2DockStyle.Classic);
 		ConfigFile.SetValue(section, "dock_left_handed", 0);
 		ConfigFile.SetValue(section, "dock_quick_shortcuts", 1);
-		ConfigFile.SetValue(section, "reader_tap_anywhere", 0);
+		ConfigFile.SetValue(section, "reader_tap_anywhere", 1);
 		ConfigFile.SetValue(section, "reader_next_swipe", 0);
 		ConfigFile.SetValue(section, "reader_backlog_swipe", 0);
-		ConfigFile.SetValue(section, "hide_save_previews", 0);
 		ConfigFile.SetValue(section, "hide_character_portraits", 0);
 		ConfigFile.SetValue(section, "background_dim", 0);
+		ConfigFile.SetValue(section, SceneDimPercentKey, 0);
 		foreach(string key in Wa2PhoneOptions.PortraitPositionKeys)ConfigFile.SetValue(section,key,0);
 		if (persist) {ApplyAudioLevels();Save();}
 	}
@@ -347,11 +353,30 @@ public class Wa2Prefs
 		2 => (int)Math.Round(fontSize * .55),
 		_ => standard
 	};
-	public bool HideSavePreviews => GetConfig("hide_save_previews")==1;
-	public float FullPageTint => GetConfig("reader_page_tint") switch
-	{
-		0 => 134/256f,
-		2 => 192/256f,
-		_ => 166/256f
-	};
+    internal const string PageTintPercentKey="reader_page_tint_percent";
+    internal const string SceneDimPercentKey="background_dim_percent";
+    internal const string HoldActionKey="hold_action";
+    internal Wa2HoldAction HoldAction
+    {
+        get
+        {
+            int legacy=ConfigFile.GetValue("DEFAULT","checkskip",0).AsInt32()==1?(int)Wa2HoldAction.Skip:(int)Wa2HoldAction.HideMessage;
+            int action=ConfigFile.GetValue("DEFAULT",HoldActionKey,legacy).AsInt32();
+            return action is >=0 and <=3?(Wa2HoldAction)action:(Wa2HoldAction)legacy;
+        }
+    }
+    internal int PageTintPercent=>Math.Clamp(ConfigFile.GetValue("DEFAULT",PageTintPercentKey,
+        ConfigFile.GetValue("DEFAULT","reader_page_tint",1).AsInt32()*50).AsInt32(),0,100);
+    internal int SceneDimPercent=>Math.Clamp(ConfigFile.GetValue("DEFAULT",SceneDimPercentKey,
+        (ConfigFile.GetValue("DEFAULT","background_dim",0).AsInt32()*100+1)/3).AsInt32(),0,100);
+    internal float SceneDimming=>.45f*SceneDimPercent/100f;
+    public float FullPageTint
+    {
+        get
+        {
+            int tint=PageTintPercent;
+            // Preserve Light, Default and Dark at 0, 50 and 100 percent.
+            return (tint<=50?134+32*tint/50f:166+26*(tint-50)/50f)/256f;
+        }
+    }
 }

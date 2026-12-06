@@ -18,6 +18,14 @@ VERSION = '4.5.1.stable.mono'
 BRIDGE = ROOT / 'native/android'
 MARKER = 'org.godotengine.plugin.v2.Wa2Android'
 FFMPEG = ('avcodec', 'avformat', 'avutil', 'swresample', 'swscale')
+PLAYBACK = ROOT / 'addons/wmv_video/bin/android'
+MEDIA_SOURCE_SET = "            jniLibs.srcDir 'wa2-media-libs'"
+ANDROID_ARCHITECTURES = {
+    'x86_64': ('x86_64', 2, 62),
+    'arm64-v8a': ('arm64', 2, 183),
+    'armeabi-v7a': ('arm32', 1, 40),
+}
+PHONE_ABIS = ('arm64-v8a', 'armeabi-v7a')
 
 
 def prepare(source, state):
@@ -50,6 +58,13 @@ def prepare(source, state):
                    android:value="org.wa2player.android.Wa2Android" />
 {sentinel}''')
         manifest.write_text(xml, encoding='utf-8')
+    build_file = gradle / 'build.gradle'
+    dsl = build_file.read_text(encoding='utf-8')
+    if MEDIA_SOURCE_SET not in dsl:
+        sentinel = "            assets.srcDirs = ['assets']"
+        if dsl.count(sentinel) != 1:
+            raise RuntimeError('Could not identify the main Android source set in the pinned template.')
+        build_file.write_text(dsl.replace(sentinel, f'{sentinel}\n{MEDIA_SOURCE_SET}'), encoding='utf-8')
     templates = state / ('Godot' if os.name == 'nt' else 'godot') / 'export_templates' / VERSION
     templates.mkdir(parents=True, exist_ok=True)
     for name in ('android_source.zip', 'android_debug.apk', 'android_release.apk', 'version.txt'):
@@ -59,24 +74,26 @@ def prepare(source, state):
             shutil.copy2(original, destination)
 
 
-def verify_apk(apk, abi, sdk, *, release=False):
+def verify_apk(apk, abis, sdk, *, release=False):
     with zipfile.ZipFile(apk) as archive:
         names = set(archive.namelist())
         libraries = [name for name in sorted(names) if name.startswith('lib/') and name.endswith('.so')]
-        if {name.split('/')[1] for name in libraries} != {abi}:
-            raise RuntimeError(f'Expected native libraries only for {abi}.')
-        machine = {'x86_64': 62, 'arm64-v8a': 183}[abi]
+        if {name.split('/')[1] for name in libraries} != set(abis):
+            raise RuntimeError(f'Expected native libraries for {", ".join(abis)}.')
         for name in libraries:
-            data = archive.read(name)
-            check_elf_alignment(name, data)
-            if struct.unpack_from('<H', data, 18)[0] != machine:
-                raise RuntimeError(f'Unexpected ELF machine in {name}.')
-    required = {f'lib/{abi}/libav{name}.so' for name in ('codec', 'format', 'util')}
-    required |= {f'lib/{abi}/lib{name}.so' for name in ('swresample', 'swscale', 'godot_android')}
-    if not required <= names or not any(name.startswith(f'lib/{abi}/libwmv_video_') for name in names):
-        raise RuntimeError('The APK is missing Android playback or engine libraries.')
-    if not any('wa2.dll' in name.lower() or 'lib_assemblies' in name.lower() for name in names):
-        raise RuntimeError('The APK is missing the managed runtime payload.')
+            _, elf_class, machine = ANDROID_ARCHITECTURES[name.split('/')[1]]
+            check_elf_alignment(name, archive.read(name), elf_class, machine)
+    for abi in abis:
+        arch, _, _ = ANDROID_ARCHITECTURES[abi]
+        prefix = f'lib/{abi}/'
+        required = {f'{prefix}lib{name}.so' for name in (*FFMPEG, 'godot_android', 'monosgen-2.0')}
+        mode = 'release' if release else 'debug'
+        required.add(f'{prefix}libwmv_video_v0_6.android.template_{mode}.{arch}.so')
+        if missing := required - names:
+            raise RuntimeError('The APK is missing native libraries:\n' + '\n'.join(sorted(missing)))
+        managed = f'assets/.godot/mono/publish/{arch}/wa2.dll'
+        if managed not in names and not any(name.startswith(prefix + 'lib_assemblies') for name in names):
+            raise RuntimeError(f'The APK is missing the managed payload for {abi}.')
     if any(Path(name).suffix.lower() in {'.pak', '.sav', '.wa2save', '.ipa', '.jks', '.keystore'} for name in names):
         raise RuntimeError('The APK includes a game archive, save or signing asset.')
     if any(name.startswith(('assets/tests/', 'assets/tools/', 'assets/docs/')) or 'SavLoadTest' in name for name in names):
@@ -128,14 +145,20 @@ def verify_update(previous, identity, certificates, sdk, env):
         raise RuntimeError('The signing certificate differs from the previous APK.')
 
 
-def check_elf_alignment(name, data):
-    if data[:6] != b'\x7fELF\x02\x01':
-        raise RuntimeError(f'Expected a little-endian 64-bit ELF library: {name}')
-    offset, _, _, _, size, count = struct.unpack_from('<QQIHHH', data, 32)
+def check_elf_alignment(name, data, elf_class, machine):
+    if data[:6] != b'\x7fELF' + bytes((elf_class, 1)) or struct.unpack_from('<H', data, 18)[0] != machine:
+        raise RuntimeError(f'Unexpected ELF class or machine in {name}.')
+    if elf_class == 2:
+        offset, _, _, _, size, count = struct.unpack_from('<QQIHHH', data, 32)
+        program_header, minimum = '<IIQQQQQQ', 16384
+    else:
+        offset = struct.unpack_from('<I', data, 28)[0]
+        size, count = struct.unpack_from('<HH', data, 42)
+        program_header, minimum = '<IIIIIIII', 4096
     for index in range(count):
-        kind, _, _, _, _, _, _, alignment = struct.unpack_from('<IIQQQQQQ', data, offset + index * size)
-        if kind == 1 and alignment < 16384:
-            raise RuntimeError(f'ELF segment is smaller than 16 KB aligned: {name}')
+        kind, *_, alignment = struct.unpack_from(program_header, data, offset + index * size)
+        if kind == 1 and alignment < minimum:
+            raise RuntimeError(f'ELF segment is smaller than {minimum // 1024} KB aligned: {name}')
 
 
 def main():
@@ -167,14 +190,24 @@ def main():
         for name in ('PATH', 'USER', 'PASSWORD'):
             if not os.environ.get(f'GODOT_ANDROID_KEYSTORE_RELEASE_{name}'):
                 parser.error('Release builds require the existing signing identity in the GODOT_ANDROID_KEYSTORE_RELEASE_* environment variables.')
-    abi = 'x86_64' if args.emulator else 'arm64-v8a'
-    arch = 'x86_64' if args.emulator else 'arm64'
+    abis = ('x86_64',) if args.emulator else PHONE_ABIS
     mode = 'release' if args.release else 'debug'
-    native = ROOT / 'addons/wmv_video/bin/android' / abi
-    required = [native / f'lib{name}.so' for name in FFMPEG]
-    required.append(native / f'libwmv_video_v0_6.android.template_{mode}.{arch}.so')
+    required = []
+    for abi in abis:
+        arch, _, _ = ANDROID_ARCHITECTURES[abi]
+        native = PLAYBACK / abi
+        required.extend(native / f'lib{name}.so' for name in FFMPEG)
+        required.append(native / f'libwmv_video_v0_6.android.template_{mode}.{arch}.so')
     if missing := [str(path) for path in required if not path.is_file()]:
         raise RuntimeError('Build the Android playback libraries first:\n' + '\n'.join(missing))
+    # Godot 4.5.1 exports only the first matching GDExtension dependency entry.
+    # Give Gradle the FFmpeg libraries by ABI while Godot exports the extension.
+    for abi in abis:
+        destination = ROOT / 'android/build/wa2-media-libs' / abi
+        destination.mkdir(parents=True, exist_ok=True)
+        for name in FFMPEG:
+            library = f'lib{name}.so'
+            shutil.copy2(PLAYBACK / abi / library, destination / library)
     env = os.environ.copy()
     settings = state / 'Godot'
     if os.name == 'nt':
@@ -204,7 +237,7 @@ def main():
     pending.unlink(missing_ok=True)
     try:
         subprocess.run([godot, '--headless', f'--export-{mode}', preset, pending], cwd=ROOT, env=env, check=True)
-        identity = verify_apk(pending, abi, sdk, release=args.release)
+        identity = verify_apk(pending, abis, sdk, release=args.release)
         certificates = signing_certificates(pending, sdk, env)
         if args.previous_apk:
             verify_update(args.previous_apk.resolve(), identity, certificates, sdk, env)

@@ -4,11 +4,11 @@ Android uses the same Godot scenes, .NET player, archive reader, translation pro
 
 ## Install and import game data
 
-Use the ARM64 APK on a compatible phone or tablet running Android 7.0 (API 24) or later. Use the x86_64 APK in an x86_64 Android Emulator. The package ID is `org.wa2player.english`. Updates require a matching signing certificate and a compatible version code. Export saves you want to keep before replacing a development installation with a differently signed APK.
+The phone APK includes `arm64-v8a` and `armeabi-v7a` libraries. Android chooses the compatible ABI on a phone or tablet running Android 7.0 (API 24) or later. Use the local x86_64 preview APK in an x86_64 Android Emulator. The package ID is `org.wa2player.english`. Updates require a matching signing certificate and a compatible version code. Export saves you want to keep before replacing a development installation with a differently signed APK.
 
 Build 61 shares reader and display settings between the main game and Special Contents in each language. A valid main-game settings file takes precedence. If the main profile has no settings, the companion's previous settings are used when available. Each edition keeps its own save slots and progression.
 
-The ARM64 preset uses Godot's Mobile renderer and requires a compatible Vulkan graphics driver. The emulator preset uses Godot's Compatibility renderer. Use hardware graphics (`-gpu host`) for the AVD on this Windows setup. SwiftShader failed a required canvas shader, and the API 35 emulator reported a Vulkan presentation error with both SwiftShader and host graphics.
+The phone preset uses Godot's Mobile renderer and requires a compatible Vulkan graphics driver on either ABI. The emulator preset uses Godot's Compatibility renderer. Use hardware graphics (`-gpu host`) for the AVD on this Windows setup. SwiftShader failed a required canvas shader, and the API 35 emulator reported a Vulkan presentation error with both SwiftShader and host graphics.
 
 For the API 24 Google APIs x86_64 system image, use `-gpu host -feature GLESDynamicVersion` to expose the host's supported OpenGL ES version. The API 24 launch and foreground test passed with OpenGL ES 3.1 on this setup.
 
@@ -33,11 +33,13 @@ Unpack Godot's mono export archive and pass its `templates` directory to the bui
 ```bash
 bash tools/build_android_ffmpeg.sh /path/to/ffmpeg-7.1.5 /path/to/ndk /path/to/ffmpeg-sdk x86_64
 bash tools/build_android_ffmpeg.sh /path/to/ffmpeg-7.1.5 /path/to/ndk /path/to/ffmpeg-sdk arm64-v8a
+bash tools/build_android_ffmpeg.sh /path/to/ffmpeg-7.1.5 /path/to/ndk /path/to/ffmpeg-sdk armeabi-v7a
 ```
 
 ```powershell
 python addons/wmv_video/tools/build.py --platform android --arch x86_64 --target debug --android-ndk $ndk --godot-cpp-root $godotCpp --ffmpeg-root "$ffmpegSdk/x86_64"
 python addons/wmv_video/tools/build.py --platform android --arch arm64 --target both --android-ndk $ndk --godot-cpp-root $godotCpp --ffmpeg-root "$ffmpegSdk/arm64-v8a"
+python addons/wmv_video/tools/build.py --platform android --arch arm32 --target both --android-ndk $ndk --godot-cpp-root $godotCpp --ffmpeg-root "$ffmpegSdk/armeabi-v7a"
 python tools/build_android.py --emulator --godot $godot --dotnet $dotnetDirectory --java $jdk --sdk $sdk --templates $templates --state $godotState --output build/WA2-Mobile-Emulator.apk
 python tools/build_android.py --godot $godot --dotnet $dotnetDirectory --java $jdk --sdk $sdk --templates $templates --state $godotState --output build/WA2-Mobile-Android-Debug.apk
 ```
@@ -46,7 +48,7 @@ python tools/build_android.py --godot $godot --dotnet $dotnetDirectory --java $j
 
 ### Release builds and updates
 
-Pass `--release` with an existing signing identity and the ARM64 release playback extension. Set `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDROID_KEYSTORE_RELEASE_USER` and `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD` in the build environment. Keep credentials and generated packages outside Git. Increase the Android version code with each update. Keep the package identifier, signing certificate and shared iOS marketing version consistent.
+Pass `--release` with the existing signing identity and release playback extensions for both ARM ABIs. Set `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDROID_KEYSTORE_RELEASE_USER` and `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD` in the build environment. Keep credentials and generated packages outside Git. Keep the package identifier, signing certificate and shared iOS marketing version consistent.
 
 ```powershell
 python tools/build_android.py --release --godot $godot --dotnet $dotnetDirectory --java $jdk --sdk $sdk --templates $templates --state $godotState --output build/WA2-Mobile-Android-Release.apk

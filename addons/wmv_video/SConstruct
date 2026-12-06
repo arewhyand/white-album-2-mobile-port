@@ -63,7 +63,7 @@ target_name = env["target"]
 arch = env["arch"]
 
 if platform_name == "android":
-    abi = {"arm64": "arm64-v8a", "x86_64": "x86_64"}.get(arch, arch)
+    abi = {"arm64": "arm64-v8a", "arm32": "armeabi-v7a"}.get(arch, arch)
     objects = os.path.join(repository_root, "build", "android-wmv", abi, target_name)
     sources = [env.SharedObject(os.path.join(objects, node.name.removesuffix(".cpp") + ".os"), node)
                for node in sources]

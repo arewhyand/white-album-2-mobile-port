@@ -30,6 +30,7 @@ public partial class UIConfirm
                 button.TextureHover=button.TextureNormal;
                 button.TextureFocused=null;
                 button.ActionMode=BaseButton.ActionModeEnum.Release;
+                Wa2OptionHoverFrame.AttachPlate(button);
             }
             var original=(TextureRect)ConfirmMessage;
             _panelArt=new Wa2ConfirmPanel {Texture=original.Texture,MouseFilter=MouseFilterEnum.Ignore};
@@ -57,6 +58,8 @@ public partial class UIConfirm
         }
         float scale=Math.Min(1,(safe.Size.X-24)/544f);
         _messageText.FontSize=24;_messageText.MaxChars=18;
+        _messageText.Color=Color.Color8(241,253,254);
+        _messageText.ShadowColor=Color.Color8(7,36,47,245);
         _messageText.MaxLines=1000;_messageText.PixelWidth=448;
         _messageText.SetText(ConfirmLabel.Text,-1);
         float textHeight=_messageText.TextBounds.Size.Y;

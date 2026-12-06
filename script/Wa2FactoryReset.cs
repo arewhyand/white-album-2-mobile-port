@@ -4,7 +4,8 @@ using System.IO;
 internal static class Wa2FactoryReset
 {
     private const string Marker=".wa2-reset-pending";
-    private static readonly string[] Settings=["launcher.cfg","translation.cfg","android-mobile.cfg"];
+    internal const string ControllerSettingsFile="controller.cfg";
+    private static readonly string[] Settings=["launcher.cfg","translation.cfg","android-mobile.cfg",ControllerSettingsFile];
 
     internal static bool Pending(string root) => File.Exists(Path.Combine(root,Marker));
 

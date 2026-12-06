@@ -271,8 +271,8 @@ public partial class Wa2PhoneStage : Node
                 if(actor.Material is ShaderMaterial shader)shader.SetShaderParameter("hide_character_layer",hideCharacters);
         }
         int backgroundDim=_game.State==Wa2EngineMain.GameState.GAME && !movie
-            ? Math.Clamp(_game.Prefs?.GetConfig("background_dim")??0,0,3) : 0;
-        float sceneLight=1f-.15f*backgroundDim;
+            ? _game.Prefs?.SceneDimPercent??0 : 0;
+        float sceneLight=1f-.45f*backgroundDim/100f;
         if(_backgroundDim!=backgroundDim)
         {
             _backgroundDim=backgroundDim;

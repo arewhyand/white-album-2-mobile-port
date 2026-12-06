@@ -11,6 +11,14 @@ public partial class Wa2MenuSmallCaps : Control
 {
     public Font Typeface { get; set; }
     private Font Face=>Typeface??Wa2MenuTypography.Heading;
+    internal float NaturalWidth=>WidthAt(FontSize);
+    internal float WidthAt(int fontSize)
+    {
+        if(Typeface!=null)return Face.GetStringSize(Text,fontSize:fontSize).X;
+        float width=0;
+        foreach(var run in BuildRuns(fontSize))width+=Face.GetStringSize(run.text,fontSize:run.size).X;
+        return width;
+    }
     private static Texture2D _sourceInk;
     private ShaderMaterial _ink;
     private string _text="";
@@ -18,6 +26,16 @@ public partial class Wa2MenuSmallCaps : Control
     public int FontSize=17;
     public bool Centered;
     public bool UseCaptionInk=true;
+    private float _inkLift;
+    public float InkLift
+    {
+        get=>_inkLift;
+        set
+        {
+            _inkLift=value;
+            _ink?.SetShaderParameter("ink_lift",value);
+        }
+    }
     private Color _tint=Colors.White;
     public Color Tint {get=>_tint;set{_tint=value;QueueRedraw();}}
     public override void _Ready(){
@@ -36,22 +54,39 @@ public partial class Wa2MenuSmallCaps : Control
                 }
                 strip.SetPixel(0,y,new Color(best.R,best.G,best.B,1));
             }
+            // The atlas begins with dark outline rows. Carry the first
+            // readable stroke up to the cap line so it does not disappear.
+            int first=0;
+            while(first<19 && strip.GetPixel(0,first).R<.68f)first++;
+            for(int y=0;y<first;y++)strip.SetPixel(0,y,strip.GetPixel(0,first));
             _sourceInk=ImageTexture.CreateFromImage(strip);
         }
         _ink=new ShaderMaterial {Shader=GD.Load<Shader>("res://shader/menu_caption_ink.gdshader")};
         _ink.SetShaderParameter("ink_strip",_sourceInk);Material=_ink;
+        _ink.SetShaderParameter("ink_lift",InkLift);
+    }
+    private (int Size,float Width) FitCaption()
+    {
+        int size=FontSize;
+        float width=WidthAt(size);
+        while(width>Size.X-2 && size>10)width=WidthAt(--size);
+        return (size,width);
+    }
+    private float Baseline(int size)=>(Size.Y-Face.GetHeight(size))/2+Face.GetAscent(size);
+    private float CapHeight(int size)=>Math.Max(1,Face.GetAscent(size)*.90f);
+    internal float InkCenterY()
+    {
+        var (size,_)=FitCaption();
+        return Baseline(size)-CapHeight(size)/2;
     }
     public override void _Draw()
     {
-        int large=FontSize;float width;List<(string text,int size)> runs;
-        do{
-            runs=Typeface!=null?new(){(Text,large)}:BuildRuns(large);width=0;
-            foreach(var run in runs)width+=Face.GetStringSize(run.text,fontSize:run.size).X;
-            if(width<=Size.X-2 || large<=10)break;large--;
-        }while(true);
-        float x=Centered?(Size.X-width)/2:0,baseline=(Size.Y-(Face.GetAscent(large)+Face.GetDescent(large)))/2+Face.GetAscent(large);
-        _ink?.SetShaderParameter("ink_top",baseline-large*.72f);
-        _ink?.SetShaderParameter("ink_height",large*.72f);
+        var (large,width)=FitCaption();
+        List<(string text,int size)> runs=Typeface!=null?[(Text,large)]:BuildRuns(large);
+        float x=Centered?(Size.X-width)/2:0,baseline=Baseline(large);
+        float capHeight=CapHeight(large);
+        _ink?.SetShaderParameter("ink_top",baseline-capHeight);
+        _ink?.SetShaderParameter("ink_height",capHeight);
         foreach(var run in runs){
             // Shape complete same-size runs. Drawing individual letters loses
             // the original serif face's kerning (notably AV, VA and AT pairs).

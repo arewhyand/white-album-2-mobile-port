@@ -4,6 +4,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <PDFKit/PDFKit.h>
 #import <CoreHaptics/CoreHaptics.h>
+#import <GameController/GameController.h>
 #import <UIKit/UIGestureRecognizerSubclass.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -199,7 +200,7 @@ static WA2PhoneView *WA2Phone;
 @property(nonatomic, strong) UIStackView *homeStack;
 @property(nonatomic, strong) UIButton *movieTapArea;
 @property(nonatomic, strong) UITapGestureRecognizer *movieDoubleTap;
-@property(nonatomic, strong) UILongPressGestureRecognizer *holdSkip;
+@property(nonatomic, strong) UILongPressGestureRecognizer *readerHold;
 @property(nonatomic, strong) UINavigationController *menu;
 @property(nonatomic, strong) WA2MenuController *platformServices;
 @property(nonatomic, strong) UIView *notice;
@@ -397,6 +398,7 @@ static NSDictionary *WA2PhonePreferences(void) {
 // underlying game view receive the original buttons without also advancing text.
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
     NSArray *rect=self.state[@"sharedDockTouchRect"];
+    NSArray *recovery=self.state[@"sharedDockRecoveryRect"];
     NSArray *readerRect=self.state[@"sharedReaderRect"];
     NSArray *choiceRect=self.state[@"sharedChoiceRect"];
     NSArray *movieSkipRect=self.state[@"sharedMovieSkipRect"];
@@ -408,6 +410,8 @@ static NSDictionary *WA2PhonePreferences(void) {
         CGRectContainsPoint(CGRectMake([readerRect[0] doubleValue],[readerRect[1] doubleValue],[readerRect[2] doubleValue],[readerRect[3] doubleValue]),point)) return NO;
     if (!self.menu && [self.state[@"sharedDock"] boolValue] && rect.count==4 &&
         CGRectContainsPoint(CGRectMake([rect[0] doubleValue],[rect[1] doubleValue],[rect[2] doubleValue],[rect[3] doubleValue]),point)) return NO;
+    if (!self.menu && recovery.count==4 &&
+        CGRectContainsPoint(CGRectMake([recovery[0] doubleValue],[recovery[1] doubleValue],[recovery[2] doubleValue],[recovery[3] doubleValue]),point)) return NO;
     return [super pointInside:point withEvent:event];
 }
 
@@ -581,10 +585,10 @@ static NSDictionary *WA2PhonePreferences(void) {
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(advance:)];
     tap.delegate = self;
     [self addGestureRecognizer:tap];
-    self.holdSkip = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(holdToSkip:)];
-    self.holdSkip.minimumPressDuration = 0.6; self.holdSkip.delegate = self;
-    [self addGestureRecognizer:self.holdSkip];
-    [tap requireGestureRecognizerToFail:self.holdSkip];
+    self.readerHold = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(performReaderHold:)];
+    self.readerHold.minimumPressDuration = 0.6; self.readerHold.delegate = self;
+    [self addGestureRecognizer:self.readerHold];
+    [tap requireGestureRecognizerToFail:self.readerHold];
     [self refreshFonts];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(orientationChanged:)
         name:UIDeviceOrientationDidChangeNotification object:nil];
@@ -649,7 +653,7 @@ static NSDictionary *WA2PhonePreferences(void) {
     // empty scene space when enabled. UIKit must not advance a second time.
     if ([self.state[@"sharedReader"] boolValue]) return NO;
     if (!self.reader.hidden && !CGRectContainsPoint(self.reader.bounds,[touch locationInView:self.reader]) &&
-        (gesture == self.holdSkip || ![self.state[@"tapAnywhere"] boolValue])) return NO;
+        (gesture == self.readerHold || ![self.state[@"tapAnywhere"] boolValue])) return NO;
     for (UIView *view = touch.view; view && view != self; view = view.superview)
         if ([view isKindOfClass:UIControl.class]) return NO;
     return YES;
@@ -675,9 +679,9 @@ static NSDictionary *WA2PhonePreferences(void) {
     CGFloat overflow = CGRectGetMaxY(ink) + self.dialogue.textContainerInset.top - self.dialogue.bounds.size.height;
     return overflow > 1 ? ceil(overflow) + 4 : 0;
 }
-- (void)holdToSkip:(UILongPressGestureRecognizer *)gesture {
-    if (gesture.state == UIGestureRecognizerStateBegan) WA2Enqueue(@"hold_skip:start");
-    else if (gesture.state == UIGestureRecognizerStateEnded || gesture.state == UIGestureRecognizerStateCancelled || gesture.state == UIGestureRecognizerStateFailed) WA2Enqueue(@"hold_skip:stop");
+- (void)performReaderHold:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state == UIGestureRecognizerStateBegan) WA2Enqueue(@"hold_action:start");
+    else if (gesture.state == UIGestureRecognizerStateEnded || gesture.state == UIGestureRecognizerStateCancelled || gesture.state == UIGestureRecognizerStateFailed) WA2Enqueue(@"hold_action:stop");
 }
 - (void)safeAreaInsetsDidChange { [super safeAreaInsetsDidChange]; [self setNeedsLayout]; }
 - (void)layoutSubviews {
@@ -846,7 +850,7 @@ static NSDictionary *WA2PhonePreferences(void) {
     NSDictionary *old = self.state;
     self.state = state;
     [(WA2MenuController *)self.menu.topViewController updatePlayback];
-    self.holdSkip.enabled = [state[@"holdSkip"] boolValue] && !self.menu;
+    self.readerHold.enabled = [state[@"readerHold"] boolValue] && !self.menu;
     self.panel.alpha = state[@"windowOpacity"] ? [state[@"windowOpacity"] doubleValue] * 0.5 : 0.5;
     self.ornament.alpha = state[@"windowOpacity"] ? [state[@"windowOpacity"] doubleValue] : 1;
     self.dock.alpha = state[@"dockOpacity"] ? MAX(0.15, [state[@"dockOpacity"] doubleValue]) : 1;
@@ -1358,10 +1362,10 @@ static NSDictionary *WA2PhonePreferences(void) {
         __weak WA2MenuController *weakSelf=self;
         UIStackView *tabs = [[UIStackView alloc] init]; tabs.distribution = UIStackViewDistributionFillEqually; tabs.spacing = 6;
         tabs.frame = CGRectMake(0, 0, self.view.bounds.size.width, 52);
-        NSArray *labels = @[@"Reading", @"Audio", @"Voices", @"Phone"];
+        NSArray *labels = @[@"Option 1", @"Option 2", @"Option 3", @"Option 4"];
         for (NSInteger n = 0; n < 4; n++) {
             UIButton *tab = WA2Button(labels[n],nil,nil); tab.selected = self.settingsPage == n;
-            UITextView *caption = (UITextView *)[tab viewWithTag:901]; caption.font = [UIFont monospacedSystemFontOfSize:16 weight:UIFontWeightRegular]; WA2StyleText(caption);
+            UITextView *caption = (UITextView *)[tab viewWithTag:901]; WA2StyleText(caption);
             WA2TintCaption(caption,tab.selected);
             tab.accessibilityLabel = labels[n]; tab.accessibilityTraits |= self.settingsPage == n ? UIAccessibilityTraitSelected : 0;
             [tab addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
@@ -1643,6 +1647,7 @@ static NSDictionary *WA2PhonePreferences(void) {
     if (sliderRow) {
         WA2LevelControl *slider = [[WA2LevelControl alloc] initWithFrame:CGRectMake(20,height-50,cardWidth-40,44)];
         slider.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        if ([row[@"maximum"] floatValue] > 0) slider.maximum=[row[@"maximum"] floatValue];
         slider.value=[row[@"value"] floatValue]; slider.accessibilityLabel=row[@"title"];
         [slider addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
             WA2Enqueue([NSString stringWithFormat:@"%@:%d",row[@"action"],(int)((WA2LevelControl *)action.sender).value]);
@@ -1761,7 +1766,7 @@ static NSDictionary *WA2PhonePreferences(void) {
             [WA2Phone applyPhonePreference:@"native_orientation" index:index];
         }];
     } else if ([action isEqual:@"native_text_size"]) {
-        [self options:@"Text size" choices:@[@"Small", @"Default", @"Large"] handler:^(NSInteger index) {
+        [self options:@"Text size" choices:@[@"Small", @"Normal", @"Large"] handler:^(NSInteger index) {
             [WA2Phone applyPhonePreference:@"native_text_size" index:index];
         }];
     } else if ([action isEqual:@"native_text_layout"]) {
@@ -1818,23 +1823,56 @@ static NSDictionary *WA2PhonePreferences(void) {
 // Mark exported functions as linker roots in prepare_ios_project.py as well:
 // NativeAOT resolves these by name rather than a conventional static reference.
 #define WA2_EXPORT extern "C" __attribute__((visibility("default"), used))
-WA2_EXPORT void wa2_phone_haptic(const uint8_t *bytes, int length) {
+static bool WA2PlayStoryPattern(CHHapticEngine *engine, NSData *pattern) {
+    if (!engine) return false;
+    NSError *error = nil;
+    if (![engine startAndReturnError:&error] || ![engine playPatternFromData:pattern error:&error]) {
+        NSLog(@"WA2 story haptic failed: %@", error);
+        return false;
+    }
+    return true;
+}
+
+static GCController *WA2StoryController(NSString *name) {
+    if (!name.length) return nil;
+    NSArray<GCController *> *controllers = GCController.controllers;
+    for (GCController *controller in controllers) {
+        BOOL matchesVendor = controller.vendorName.length && [controller.vendorName caseInsensitiveCompare:name] == NSOrderedSame;
+        BOOL matchesCategory = controller.productCategory.length && [controller.productCategory caseInsensitiveCompare:name] == NSOrderedSame;
+        if (controller.haptics && (matchesVendor || matchesCategory)) return controller;
+    }
+    GCController *only = controllers.count == 1 ? controllers.firstObject : nil;
+    return only.haptics ? only : nil;
+}
+
+WA2_EXPORT void wa2_phone_haptic(const uint8_t *bytes, int length, const char *controllerName) {
     if (!bytes || length <= 0) return;
     // The managed buffer is pinned only for the duration of this call.
     NSData *pattern = [NSData dataWithBytes:bytes length:(NSUInteger)length];
+    NSString *selectedController = controllerName ? [NSString stringWithUTF8String:controllerName] : nil;
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive ||
-            ![CHHapticEngine capabilitiesForHardware].supportsHaptics) return;
-        static CHHapticEngine *engine;
-        NSError *error = nil;
-        if (!engine) {
-            engine = [[CHHapticEngine alloc] initAndReturnError:&error];
-            engine.playsHapticsOnly = YES;
-            engine.autoShutdownEnabled = YES;
+        if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+        static NSMapTable<GCController *, CHHapticEngine *> *controllerEngines;
+        if (!controllerEngines) controllerEngines = [NSMapTable weakToStrongObjectsMapTable];
+        if (GCController *controller = WA2StoryController(selectedController)) {
+            CHHapticEngine *engine = [controllerEngines objectForKey:controller];
+            if (!engine) {
+                engine = [controller.haptics createEngineWithLocality:GCHapticsLocalityDefault];
+                engine.playsHapticsOnly = YES;
+                engine.autoShutdownEnabled = YES;
+                if (engine) [controllerEngines setObject:engine forKey:controller];
+            }
+            if (WA2PlayStoryPattern(engine, pattern)) return;
+            [controllerEngines removeObjectForKey:controller];
         }
-        if (!engine || ![engine startAndReturnError:&error] || ![engine playPatternFromData:pattern error:&error]) {
-            NSLog(@"WA2 story haptic failed: %@", error);
-            engine = nil;
+        if ([CHHapticEngine capabilitiesForHardware].supportsHaptics) {
+            static CHHapticEngine *engine;
+            if (!engine) {
+                engine = [[CHHapticEngine alloc] initAndReturnError:nullptr];
+                engine.playsHapticsOnly = YES;
+                engine.autoShutdownEnabled = YES;
+            }
+            if (!WA2PlayStoryPattern(engine, pattern)) engine = nil;
         }
     });
 }

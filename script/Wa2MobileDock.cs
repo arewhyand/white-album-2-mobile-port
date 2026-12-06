@@ -16,22 +16,29 @@ public partial class Wa2MobileDock : Control
     private bool _leftHanded, _showQuickShortcuts, _showStorageActions;
     private ulong _nextQuickLoadCheck;
     private Wa2Button _drawerButton,_heldButton;
+    private Wa2Button _settingsRecovery;
+    private bool _protectSettings;
     private Texture2D _footer;
     private float _footerOpacity;
     private float _portraitOffset;
     private Vector2 _placement;
     private Texture2D _drawerOpen,_drawerOpenPressed,_drawerClose,_drawerClosePressed;
     private Wa2DockStyle _style;
-    private bool _expanded,_showFullDock;
+    private bool _expanded,_showFullDock,_controllerRevealed,_lastControllerReveal;
     private bool? _restoreDrawer;
     internal bool DrawerExpanded => _expanded;
     internal void RestoreDrawerAfterEditing(bool expanded) => _restoreDrawer=expanded;
     internal Wa2Button DrawerButton => _drawerButton;
+    internal Wa2Button ControllerDefault=>_buttons[2];
+    internal System.Collections.Generic.IEnumerable<Wa2Button> ControllerButtons=>_buttons;
+    internal Wa2Button RecoveryButton=>_settingsRecovery;
+    internal bool ControllerButtonInView(Wa2Button button)=>_safe.HasPoint(button.GetGlobalRect().GetCenter());
     internal float DefaultTop {get;private set;}
     internal float ReaderAnchorTop {get;private set;}
     internal float DialogueDockTop {get;private set;}
     public Rect2 InputRect => GetGlobalRect();
     public Rect2 TouchRect => _style==Wa2DockStyle.Immersive && !_showFullDock ? _drawerButton.GetGlobalRect() : InputRect;
+    public Rect2 RecoveryRect => _settingsRecovery?.IsVisibleInTree()==true?_settingsRecovery.GetGlobalRect():default;
     public Wa2Button QuickSave => _buttons[0];
     public Wa2Button QuickLoad => _buttons[1];
     public void Initialize(Wa2EngineMain engine, Action<string> command)
@@ -46,6 +53,7 @@ public partial class Wa2MobileDock : Control
             if(!QuickSave.IsVisibleInTree() || QuickSave.Disabled)return;
             command("quick_save");
             _nextQuickLoadCheck=0;
+            if(_quickPreview.Visible)_quickPreview.Refresh(_engine);
         };
         QuickLoad.Pressed+=()=>{
             if(QuickLoad.IsVisibleInTree() && !QuickLoad.Disabled)command("confirm_quick_load");
@@ -57,17 +65,26 @@ public partial class Wa2MobileDock : Control
             button.CustomMinimumSize=Vector2.Zero;button.IgnoreTextureSize=true;
             button.StretchMode=TextureButton.StretchModeEnum.KeepCentered;
             button.FocusMode=FocusModeEnum.None;button.AccessibilityName=labels[i];button.SelfModulate=Colors.White;
-            button.TooltipText=OS.GetName()=="iOS"?"":labels[i];
+            button.TooltipText="";
             button.MouseFilter=MouseFilterEnum.Stop;
             BindFooterPress(button);
             if(button.TextureNormal is AtlasTexture atlas)
             {
                 button.TexturePressed=new AtlasTexture{Atlas=atlas.Atlas,Region=new Rect2(atlas.Region.Position+new Vector2(0,40),atlas.Region.Size)};
+                button.ControllerHoverArtwork=button.TexturePressed;
+                if(i==5)
+                {
+                    using var ink=atlas.GetImage();
+                    ink.AdjustBcs(1.28f,1.07f,1.18f);
+                    button.TexturePressed=button.ControllerHoverArtwork=ImageTexture.CreateFromImage(ink);
+                }
                 // Touch emulation leaves the pointer over the last tap. Do not
                 // leave a hover highlight stuck on Auto/Skip after release.
                 button.TextureHover=button.TextureNormal;button.TextureFocused=button.TextureNormal;
             }
+            BindOriginalHover(button);
         }
+        InitializeOriginalHover();
         _indicators=new[]{adv.IsReadTexture,adv.AutoModeTexture,adv.SkipModeTexture};
         foreach(var indicator in _indicators)
         {
@@ -86,9 +103,10 @@ public partial class Wa2MobileDock : Control
     }
     public void Configure(Vector2 viewport, Rect2 safe, Rect2 content, Vector2 sceneSpan, bool hidden)
     {
-        bool visible=!hidden && !_engine.DemoMode && _engine.State==Wa2EngineMain.GameState.GAME && !_engine.IsMovieActive &&
-            !_engine.UiMgr.Transition.Busy && _engine.UiMgr.UiQueue.TryPeek(out var page) && (page==_engine.AdvMain || _engine.Prefs.Placement.Editing);
         var adv=_engine.AdvMain;
+        bool visible=!hidden && adv.IsVisibleInTree() && adv.Modulate.A>.05f && !_engine.DemoMode &&
+            _engine.State==Wa2EngineMain.GameState.GAME && !_engine.IsMovieActive &&
+            !_engine.UiMgr.Transition.Busy && _engine.UiMgr.UiQueue.TryPeek(out var page) && (page==_engine.AdvMain || _engine.Prefs.Placement.Editing);
         var prefs=_engine.Prefs;
         var style=(prefs.Placement.PreviewDockStyle ?? prefs.GetConfig("dock_style")) switch {
             (int)Wa2DockStyle.Compact=>Wa2DockStyle.Compact,(int)Wa2DockStyle.Immersive=>Wa2DockStyle.Immersive,
@@ -101,17 +119,20 @@ public partial class Wa2MobileDock : Control
             _restoreDrawer=null;
         }
         bool editing=prefs.Placement.Editing;
-        bool full=style==Wa2DockStyle.Classic || _expanded || (editing && !prefs.Placement.Previewing);
+        if(!visible || editing)_controllerRevealed=false;
+        bool full=style==Wa2DockStyle.Classic || _expanded || _controllerRevealed || (editing && !prefs.Placement.Previewing);
         bool leftHanded=prefs.GetConfig("dock_left_handed")==1;
         bool storage=_engine.ReplayMode==0 && !_engine.DemoMode;
         bool quick=storage && prefs.GetConfig("dock_quick_shortcuts")==1;
         float portraitOffset=Wa2PhoneOptions.PortraitOffset(prefs,"portrait_dock_y",viewport.Y>viewport.X,18);
         var placement=prefs.Placement.Offset(viewport,"dock");
         var factor=prefs.Placement.Factor(viewport,"dock");
-        bool layoutChanged=Scale!=factor || placement!=_placement || _viewport!=viewport || _safe!=safe || _content!=content || _sceneSpan!=sceneSpan ||
+        bool protect=prefs.Placement.ProtectsDock(viewport);
+        bool layoutChanged=Scale!=factor || protect!=_protectSettings || placement!=_placement || _viewport!=viewport || _safe!=safe || _content!=content || _sceneSpan!=sceneSpan ||
             _leftHanded!=leftHanded || _showQuickShortcuts!=quick || _showStorageActions!=storage || _style!=style || _showFullDock!=full ||
-            _portraitOffset!=portraitOffset;
+            _portraitOffset!=portraitOffset || _lastControllerReveal!=_controllerRevealed;
         if(layoutChanged || (Visible && !visible)){
+            ClearOriginalHover();
             foreach(var button in _buttons)button.CancelHeldPhonePress();
             _drawerButton?.CancelHeldPhonePress();
         }
@@ -120,7 +141,7 @@ public partial class Wa2MobileDock : Control
         if(_drawerButton!=null)_drawerButton.Visible=style!=Wa2DockStyle.Classic;
 
         float opacity=prefs.GetConfig("win_alpha_command")/256f;
-        var artTint=new Color(1,1,1,editing?Math.Max(.65f,opacity):opacity*adv.Modulate.A);
+        var artTint=new Color(1,1,1,editing || _controllerRevealed?Math.Max(.65f,opacity):opacity*adv.Modulate.A);
         float footerOpacity=_engine.DemoMode && !editing?0:artTint.A;
         if(_footerOpacity!=footerOpacity)
         {
@@ -147,21 +168,85 @@ public partial class Wa2MobileDock : Control
         _indicators[0].Visible=editing || _engine.HasReadMessage && adv.Visible;
         _indicators[1].Visible=editing || _engine.AutoMode && adv.Visible;
         _indicators[2].Visible=editing || (_engine.SkipMode || _engine.Skipping) && adv.Visible;
-        if(!layoutChanged)return;
+        if(!layoutChanged)
+        {
+            UpdateSettingsRecovery(visible && !editing);
+            return;
+        }
 
         _viewport=viewport;_safe=safe;_content=content;_sceneSpan=sceneSpan;
         _portraitOffset=portraitOffset;
         _placement=placement;
+        _lastControllerReveal=_controllerRevealed;
+        _protectSettings=protect;
         Scale=factor;
         _leftHanded=leftHanded;_showQuickShortcuts=quick;_showStorageActions=storage;_style=style;_showFullDock=full;
         if(style==Wa2DockStyle.Classic)LayoutClassic();
         else LayoutDrawer();
+        if(protect && safe.Intersects(GetGlobalRect()))KeepSettingsInside();
+        if(_controllerRevealed && safe.Intersects(GetGlobalRect()))KeepControllerButtonsInside();
+        UpdateSettingsRecovery(visible && !editing);
         QueueRedraw();
+    }
+
+    internal void RevealForController(bool reveal,bool collapseDrawer=false)
+    {
+        if(_controllerRevealed==reveal || reveal && (!IsVisibleInTree() || _engine.Prefs.Placement.Editing))return;
+        if(collapseDrawer)_expanded=false;
+        _controllerRevealed=reveal;
+        Configure(_viewport,_safe,_content,_sceneSpan,hidden:!Visible);
+    }
+
+    private void KeepControllerButtonsInside()
+    {
+        Rect2 bounds=default;
+        foreach(var button in _buttons)
+        {
+            if(!button.Visible)continue;
+            Rect2 rect=button.GetGlobalRect();
+            bounds=bounds.HasArea()?bounds.Merge(rect):rect;
+        }
+        if(bounds.HasArea() && bounds.Size.X<=_safe.Size.X && bounds.Size.Y<=_safe.Size.Y)
+            Position+=bounds.Position.Clamp(_safe.Position,_safe.End-bounds.Size)-bounds.Position;
+    }
+
+    private Wa2Button SettingsAccess => _style==Wa2DockStyle.Immersive && !_showFullDock ? _drawerButton : _buttons[2];
+
+    private void KeepSettingsInside()
+    {
+        Rect2 target=SettingsAccess.GetGlobalRect();
+        if(target.Size.X<=_safe.Size.X && target.Size.Y<=_safe.Size.Y)
+            Position+=target.Position.Clamp(_safe.Position,_safe.End-target.Size)-target.Position;
+    }
+
+    private void UpdateSettingsRecovery(bool reading)
+    {
+        Rect2 target=SettingsAccess.GetGlobalRect();
+        bool canReach=_safe.Encloses(target) && target.Size.X>=40 && target.Size.Y>=40 &&
+            SettingsAccess.Modulate.A>=.25f;
+        if(!reading || canReach)
+        {
+            _settingsRecovery?.Hide();
+            return;
+        }
+        if(_settingsRecovery==null)
+        {
+            var gear=_buttons[2];
+            _settingsRecovery=new Wa2Button {Name="RecoverReadingSettings",TopLevel=true,ZIndex=12,
+                AccessibilityName="Options",IgnoreTextureSize=true,StretchMode=TextureButton.StretchModeEnum.KeepCentered,
+                ActionMode=BaseButton.ActionModeEnum.Release,ClickStream=gear.ClickStream,
+                TextureNormal=gear.TextureNormal,TextureHover=gear.TextureNormal,TexturePressed=gear.TexturePressed};
+            AddChild(_settingsRecovery);
+            _settingsRecovery.Pressed+=()=>_engine.AdvMain.OnOptionButtonDown();
+        }
+        _settingsRecovery.Size=new Vector2(48,48);
+        _settingsRecovery.Position=new Vector2(_leftHanded?_safe.Position.X+8:_safe.End.X-56,_safe.End.Y-52);
+        _settingsRecovery.Show();
     }
 
     private void BindFooterPress(Wa2Button button)
     {
-        button.ButtonDown+=()=>{_heldButton=button;QueueRedraw();};
+        button.ButtonDown+=()=>{_heldButton=button;_heldSince=Time.GetTicksMsec();QueueRedraw();};
         button.ButtonUp+=()=>{if(_heldButton==button){_heldButton=null;QueueRedraw();}};
     }
 
@@ -212,7 +297,7 @@ public partial class Wa2MobileDock : Control
         _drawerClosePressed=ReflectDrawerGlyph(atlas,pressed,ClockDirection.Counterclockwise);
         _drawerButton.Pressed+=()=>{
             if(!_drawerButton.IsVisibleInTree() || !_engine.UiMgr.UiQueue.TryPeek(out var page) || page!=_engine.AdvMain)return;
-            _expanded=!_expanded;
+            _expanded=!_showFullDock;
             Configure(_viewport,_safe,_content,_sceneSpan,hidden:false);
         };
     }
@@ -266,9 +351,11 @@ public partial class Wa2MobileDock : Control
         float toggleX=_leftHanded?0:width-buttonWidth;
         _drawerButton.Position=new Vector2(toggleX,height-44);
         _drawerButton.Size=new Vector2(buttonWidth,44);
-        _drawerButton.TextureNormal=_drawerButton.TextureHover=_expanded?_drawerClose:_drawerOpen;
-        _drawerButton.TexturePressed=_expanded?_drawerClosePressed:_drawerOpenPressed;
-        _drawerButton.AccessibilityName=_expanded?"Collapse the reading dock":"Show all reading controls";
+        var idleGlyph=_showFullDock?_drawerClose:_drawerOpen;
+        var activeGlyph=_showFullDock?_drawerClosePressed:_drawerOpenPressed;
+        _drawerButton.TextureNormal=_drawerButton.TextureHover=_drawerButton.TextureFocused=_controllerRevealed?activeGlyph:idleGlyph;
+        _drawerButton.TexturePressed=activeGlyph;
+        _drawerButton.AccessibilityName=_showFullDock?"Collapse the reading dock":"Show all reading controls";
         _drawerButton.TooltipText=OS.GetName()=="iOS"?"":_drawerButton.AccessibilityName;
         if(utility.Length>0)PlaceDrawerRow(utility,_leftHanded?0:readGutter,width-readGutter,height-88);
         float gutter=statusBeside?statusWidth:inlinePortrait?badgeWidth+(stacked?0:readGutter):0;

@@ -224,6 +224,7 @@ public partial class Wa2DramaPlayer : Control
             TextureNormal=exitIdle,TextureHover=exitIdle,
             TexturePressed=Wa2SpecialMenu.Region(exitSheet,48,56,24),ClickStream=Wa2Resource.GetSeStream(8905)};
         AddChild(_exit);_exit.Pressed+=Close;
+        Wa2ControllerPrompt.Attach(_exit,Wa2ControllerAction.Back,backCaption:true,enabled:()=>_usesMobileLayout);
         LayoutViewport(new Vector2(1280,720),new Rect2(0,0,1280,720));
         AddChild(_audio); _audio.Finished += OnAudioFinished;
         RefreshTransport();UpdateCaptionSpace();

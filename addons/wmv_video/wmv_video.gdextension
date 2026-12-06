@@ -18,6 +18,8 @@ ios.debug = "res://addons/wmv_video/bin/ios/libwmv_video_v0_6.ios.template_debug
 ios.release = "res://addons/wmv_video/bin/ios/libwmv_video_v0_6.ios.template_release.xcframework"
 android.debug.arm64 = "res://addons/wmv_video/bin/android/arm64-v8a/libwmv_video_v0_6.android.template_debug.arm64.so"
 android.release.arm64 = "res://addons/wmv_video/bin/android/arm64-v8a/libwmv_video_v0_6.android.template_release.arm64.so"
+android.debug.arm32 = "res://addons/wmv_video/bin/android/armeabi-v7a/libwmv_video_v0_6.android.template_debug.arm32.so"
+android.release.arm32 = "res://addons/wmv_video/bin/android/armeabi-v7a/libwmv_video_v0_6.android.template_release.arm32.so"
 android.debug.x86_64 = "res://addons/wmv_video/bin/android/x86_64/libwmv_video_v0_6.android.template_debug.x86_64.so"
 android.release.x86_64 = "res://addons/wmv_video/bin/android/x86_64/libwmv_video_v0_6.android.template_release.x86_64.so"
 
@@ -96,32 +98,4 @@ ios.release = {
     "res://addons/wmv_video/bin/ios/libavutil.xcframework": "",
     "res://addons/wmv_video/bin/ios/libswresample.xcframework": "",
     "res://addons/wmv_video/bin/ios/libswscale.xcframework": ""
-}
-android.debug.arm64 = {
-    "res://addons/wmv_video/bin/android/arm64-v8a/libavcodec.so": "",
-    "res://addons/wmv_video/bin/android/arm64-v8a/libavformat.so": "",
-    "res://addons/wmv_video/bin/android/arm64-v8a/libavutil.so": "",
-    "res://addons/wmv_video/bin/android/arm64-v8a/libswresample.so": "",
-    "res://addons/wmv_video/bin/android/arm64-v8a/libswscale.so": ""
-}
-android.release.arm64 = {
-    "res://addons/wmv_video/bin/android/arm64-v8a/libavcodec.so": "",
-    "res://addons/wmv_video/bin/android/arm64-v8a/libavformat.so": "",
-    "res://addons/wmv_video/bin/android/arm64-v8a/libavutil.so": "",
-    "res://addons/wmv_video/bin/android/arm64-v8a/libswresample.so": "",
-    "res://addons/wmv_video/bin/android/arm64-v8a/libswscale.so": ""
-}
-android.debug.x86_64 = {
-    "res://addons/wmv_video/bin/android/x86_64/libavcodec.so": "",
-    "res://addons/wmv_video/bin/android/x86_64/libavformat.so": "",
-    "res://addons/wmv_video/bin/android/x86_64/libavutil.so": "",
-    "res://addons/wmv_video/bin/android/x86_64/libswresample.so": "",
-    "res://addons/wmv_video/bin/android/x86_64/libswscale.so": ""
-}
-android.release.x86_64 = {
-    "res://addons/wmv_video/bin/android/x86_64/libavcodec.so": "",
-    "res://addons/wmv_video/bin/android/x86_64/libavformat.so": "",
-    "res://addons/wmv_video/bin/android/x86_64/libavutil.so": "",
-    "res://addons/wmv_video/bin/android/x86_64/libswresample.so": "",
-    "res://addons/wmv_video/bin/android/x86_64/libswscale.so": ""
 }

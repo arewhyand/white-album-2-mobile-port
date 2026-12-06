@@ -42,6 +42,7 @@ public partial class Wa2PhoneUi : Node
     internal Wa2Button SharedMovieSkip {get;private set;}
     private Vector2? _moviePressOrigin;
     private (Vector2 Point, ulong Time)? _firstMovieTap;
+    private (int Device,ulong Time,(Wa2EngineMain.GameState State,int Request) Media)? _controllerMoviePress,_firstControllerMovieTap;
     private ulong _moviePressStarted;
     private const ulong MovieTapInterval=450;
     private Rect2 _movieSkipLayout;
@@ -180,6 +181,8 @@ public partial class Wa2PhoneUi : Node
             ["sharedReaderRect"] = SharedReader?.AcceptsInput == true ? new GArray {SharedReader.TouchRect.Position.X,SharedReader.TouchRect.Position.Y,SharedReader.TouchRect.Size.X,SharedReader.TouchRect.Size.Y} : new GArray(),
             ["sharedDockRect"] = SharedDock?.Visible == true ? new GArray {SharedDock.InputRect.Position.X,SharedDock.InputRect.Position.Y,SharedDock.InputRect.Size.X,SharedDock.InputRect.Size.Y} : new GArray(),
             ["sharedDockTouchRect"] = dockTouchRect.HasArea() ? new GArray {dockTouchRect.Position.X,dockTouchRect.Position.Y,dockTouchRect.Size.X,dockTouchRect.Size.Y} : new GArray(),
+            ["sharedDockRecoveryRect"] = SharedDock?.RecoveryRect is Rect2 recovery && recovery.HasArea()
+                ? new GArray {recovery.Position.X,recovery.Position.Y,recovery.Size.X,recovery.Size.Y} : new GArray(),
             ["read"] = game?.HasReadMessage ?? false,
             ["novel"] = game?.NovelMode ?? false,
             ["fullPageCaptionClearance"] = Wa2MobileReader.FullPageCaptionClearance,
@@ -189,7 +192,7 @@ public partial class Wa2PhoneUi : Node
             ["novelOpacity"] = game == null ? 0.5f :
                 game.NovelMode ? game.Prefs.GetConfig("win_alpha_novel") / 256f : game.Prefs.FullPageTint,
             ["dockOpacity"] = game == null ? 1f : game.Prefs.GetConfig("win_alpha_command") / 256f,
-            ["holdSkip"] = game?.Prefs.GetConfig("checkskip") == 1,
+            ["readerHold"] = story && !game.IsMovieActive && !game.DemoMode,
             ["readerSpacing"] = game?.Prefs.GetConfig("reader_spacing") ?? 1,
             ["confirmDialogs"] = game?.Prefs.GetConfig("yes_no") != 0,
             ["marker"] = marker, ["markerPage"] = game?.AdvMain.WaitSprite.Animation == "page2" ? "page_02" : "page_01",
@@ -295,7 +298,8 @@ public partial class Wa2PhoneUi : Node
         int windowPixels=keyboardPixels>0 ? DisplayServer.WindowGetSize().Y : 0;
         game.UiMgr.MobileKeyboardTop=keyboardPixels>0 && windowPixels>0
             ? Math.Max(0,size.Y*(1-keyboardPixels/(float)windowPixels)) : null;
-        bool settingsOpen=SharedExtras?.IsTabbed==true || metrics.TryGetValue("settingsMenu",out var settingsMenu) && settingsMenu.AsBool();
+        bool settingsOpen=game.UiMgr.UiQueue.Contains(game.UiMgr.OptionsMenu) ||
+            metrics.TryGetValue("settingsMenu",out var settingsMenu) && settingsMenu.AsBool();
         if(settingsOpen && game.UiMgr.MobileLowPowerActive!=lowPower)_refreshPowerSettings=true;
         game.UiMgr.MobileLowPowerActive=lowPower;
         game.SetMobileIdleRendering(lowPower && !game.IsMovieActive);
@@ -340,6 +344,7 @@ public partial class Wa2PhoneUi : Node
             experimental:metrics.TryGetValue("portraitReflow", out var reflow) && reflow.AsBool(),
             softBackdrop:softBackdrop,winterBackdrop:winterBackdrop);
         game.UiMgr.SetArtworkBackdrop(softBackdrop,winterBackdrop);
+        game.UiMgr.OptionsMenu.PhoneSettings=this;
         UpdateMenuViewport(size,safe);
         // VoiceOver owns the accessible native dock along with the reader.
         // Its buttons must not lose their hit area to the canvas controls.
@@ -349,13 +354,12 @@ public partial class Wa2PhoneUi : Node
         float readerFont=metrics.TryGetValue("readerFont",out var font) ? font.AsSingle() : 19;
         ConfigureSharedReader(game,size,safe,hudArt,readerFont,_hidden || accessible,bookMode);
         ConfigureSharedChoices(game,size,safe,_hidden || _modal!=null || accessible,readerFont);
+        GetTree().Root.GetNodeOrNull<Wa2RemoteNavigation>("RemoteNavigationLayer/RemoteNavigation")?.UsePhoneUi(this);
         ConfigureSharedMovieSkip(game,size,accessible);
         _hudEditor?.Arrange(size,safe,experimental,layeredScene && (!experimental || LayoutSample!=null || _stage.MovableCast),SharedReader.FullPage);
         game.UiMgr.Transition.RevealStartup();
         game.UiMgr.OptionsMenu.MobileTitleRequested-=RequestReturnToTitle;
         game.UiMgr.OptionsMenu.MobileTitleRequested+=RequestReturnToTitle;
-        game.UiMgr.OptionsMenu.MobileExtrasRequested-=ShowMobileExtras;
-        game.UiMgr.OptionsMenu.MobileExtrasRequested+=ShowMobileExtras;
         if(!settingsOpen)_refreshPowerSettings=false;
         else if(_refreshPowerSettings && (SharedExtras==null ||
                 !SharedExtras.PageTransitionBusy && !SharedExtras.AnimationPlayer.IsPlaying() &&
@@ -364,6 +368,51 @@ public partial class Wa2PhoneUi : Node
             _refreshPowerSettings=false;
             ShowSettings();
         }
+    }
+
+    internal Vector2 ControllerViewport=>_screen;
+    internal Rect2 ControllerSafeArea=>_safeArea;
+    internal bool ControllerOwnsCanvas=>!_voiceOver && !_noticeActive && (_modal==null || _modal==SharedExtras);
+    internal Control ControllerSetupScope=>_launcher?.SharedPhoneSetupVisible==true?_launcher:null;
+    internal Wa2HudEditor ControllerHudEditor=>_hudEditor?.IsVisibleInTree()==true?_hudEditor:null;
+    internal bool HasHudEditor=>_hudEditor!=null;
+    internal void ControllerReturnToTitle()=>RequestReturnToTitle();
+    internal void ControllerSkip()=>Act("skip",false);
+    internal void ControllerAdvance(Wa2EngineMain game)
+    {
+        Act("advance",false);
+    }
+
+    internal bool HandleControllerMovie(Wa2EngineMain game,int device,JoyButton? button=null,bool pressed=false)
+    {
+        if(game==null || !IsOpening(game) && !game.IsMovieActive)
+        {
+            _controllerMoviePress=_firstControllerMovieTap=null;
+            return false;
+        }
+        if(button!=Wa2ControllerSettings.Button(Wa2ControllerAction.Confirm))return true;
+        if(!CanUseMovieSkip(game))
+        {
+            _controllerMoviePress=_firstControllerMovieTap=null;
+            return true;
+        }
+        var media=MovieSkipMedia(game);
+        ulong now=Time.GetTicksMsec();
+        if(pressed){_controllerMoviePress=(device,now,media);return true;}
+        var press=_controllerMoviePress;
+        _controllerMoviePress=null;
+        if(press is not { } start || start.Device!=device || start.Media!=media || now-start.Time>MovieTapInterval)
+        {
+            _firstControllerMovieTap=null;
+            return true;
+        }
+        if(_firstControllerMovieTap is { } first && first.Media==media && first.Device==device && now-first.Time<=MovieTapInterval)
+        {
+            _firstControllerMovieTap=null;
+            Act("skip_movie",false);
+        }
+        else _firstControllerMovieTap=(device,now,media);
+        return true;
     }
 
 #if DEBUG
@@ -392,7 +441,7 @@ public partial class Wa2PhoneUi : Node
         {
             SharedReader=new Wa2MobileReader{Name="MobileDialogue"};
             game.UiMgr.AddChild(SharedReader);
-            SharedReader.Initialize(game,()=>Act("advance",false),()=>Act("history",false));
+            SharedReader.Initialize(game,()=>Act("advance",false),()=>Act("history",false),StartReaderHold);
             // Full-page shading belongs below the dock, not over its icons.
             if(SharedDock!=null)game.UiMgr.MoveChild(SharedReader,SharedDock.GetIndex());
         }
@@ -448,7 +497,10 @@ public partial class Wa2PhoneUi : Node
 
     public override void _Notification(int what)
     {
-        if(what==NotificationApplicationPaused || what==NotificationApplicationFocusOut) { ResetMovieTaps(); _androidTapStart=null; }
+        if(what==NotificationApplicationPaused || what==NotificationApplicationFocusOut)
+        {
+            ResetMovieTaps();_controllerMoviePress=_firstControllerMovieTap=null;_androidTapStart=null;
+        }
         if(what==NotificationWMGoBackRequest && OS.GetName()=="Android") AndroidBack();
     }
 
@@ -630,15 +682,23 @@ public partial class Wa2PhoneUi : Node
         if(command=="phone_mobile_defaults_restored")
         {
             _phonePreferences.Clear();
-            if(SharedExtras?.IsTabbed==true)ShowSettings();
+            ShowSettings();
             return;
         }
         if(command.StartsWith("phone_applied:")) {
             var fields=command.Split(':');
-            if(fields.Length==3 && int.TryParse(fields[2],out int index)){_phonePreferences[fields[1]]=index;if(SharedExtras?.IsTabbed!=true)SharedExtras?.Close();ShowSettings();}return;
+            if(fields.Length==3 && int.TryParse(fields[2],out int index))
+            {
+                _phonePreferences[fields[1]]=index;
+                game?.UiMgr.OptionsMenu.RefreshRelocatedOptions();
+                if(_voiceOver)ShowSettings();
+            }
+            return;
         }
         if(command.StartsWith("phone_import_error:")){ShowTranslations(command[19..]);return;}
         if(command=="phone_import_cancelled")return;
+        if(command=="edit_hud_layout"){OpenHudEditor();return;}
+        if(command=="controller:open" && game!=null){ActivateControllerOption(command,game);return;}
         if (command == "translations") { ShowTranslations(); return; }
         if (command == "languages") { ShowLanguages(); return; }
         if (command == "resource_diagnostics" && game!=null) { ShowResourceDiagnostics(game); return; }
@@ -672,7 +732,7 @@ public partial class Wa2PhoneUi : Node
         if (command == "launch") { if (game == null && !_openSavedGameWhenReady) _launcher.PhonePlay(); return; }
         if (command == "game_setup" && game!=null && _launcher!=null) { RequestGameSetup(game); return; }
         if (command == "resume") { Resume(); RestoreSharedMenu(); return; }
-        if (command == "dismiss") { EndSpecials(); game?.SoundMgr.PlaySysSe(Wa2Resource.GetSeStream(9213)); Resume(); Dismiss(); RestoreSharedMenu(); return; }
+        if (command == "dismiss") { EndSpecials(); game?.SoundMgr.PlayMenuCue(Wa2Resource.GetSeStream(9213)); Resume(); Dismiss(); RestoreSharedMenu(); return; }
         if (command == "licenses")
         {
             var document=new GDict { ["title"]="About & licenses",["rows"]=new GArray(),
@@ -692,12 +752,12 @@ public partial class Wa2PhoneUi : Node
                 _ => DisplayServer.ScreenOrientation.Sensor });
             return;
         }
-        if (command == "hold_skip:stop") { game?.EndPhoneHoldSkip(this); return; }
+        if (command == "hold_action:stop") { game?.EndPhoneHoldSkip(this); return; }
         if (game == null || game.UiMgr.Transition.Busy) return;
         if ((command=="specials" || command.StartsWith("extras:",StringComparison.Ordinal)) &&
             (game.State!=Wa2EngineMain.GameState.TITLE || !game.SpecialsUnlocked)) return;
         if (playClick && command is "ui_click" or "menu" or "settings" or "saves" or "loads" or "history" or "auto" or "skip" or "hide" or "chapters" or "continue" or "specials")
-            game.SoundMgr.PlaySysSe(Wa2Resource.GetSeStream(9212));
+            game.SoundMgr.PlayMenuCue(Wa2Resource.GetSeStream(9212));
         if (command == "advance")
         {
             if (_modal != null || IsOpening(game) || game.IsMovieActive || game.DemoMode) return;
@@ -826,7 +886,7 @@ public partial class Wa2PhoneUi : Node
             if (!Wa2PhoneOptions.TrySet(game.Prefs, parts[1], value)) return;
             // Direct voice switches do not pass through the option picker's
             // ui_click event. Match the original character settings buttons.
-            if (parts[1].StartsWith("char_voice")) game.SoundMgr.PlaySysSe(Wa2Resource.GetSeStream(9212));
+            if (parts[1].StartsWith("char_voice")) game.SoundMgr.PlayMenuCue(Wa2Resource.GetSeStream(9212));
             if (parts[1] == "read_per_translation") { game.StopSkip(); game.RefreshReadPolicy(); }
             game.Prefs.Save();
             if (Wa2PhoneOptions.RefreshesSelection(parts[1])) ShowSettings();
@@ -852,7 +912,7 @@ public partial class Wa2PhoneUi : Node
             for (int n = 0; n < keys.Length; n++) game.Prefs.SetVolume(n, game.Prefs.GetConfig(keys[n]));
             ShowSettings();
         }
-        else if (command == "hold_skip:start" && _modal == null && !_hidden) game.TryStartPhoneHoldSkip(this);
+        else if (command == "hold_action:start") StartReaderHold(this);
         else if (command.StartsWith("volume:"))
         {
             var fields = command.Split(':'); game.Prefs.SetVolume(int.Parse(fields[1]), int.Parse(fields[2])); game.Prefs.Save();
@@ -1016,25 +1076,34 @@ public partial class Wa2PhoneUi : Node
         if(_screen.X>0)game.UiMgr.LoadSaveMenu.ConfigureMobileViewport(_screen,_safeArea);
         if(saving)game.UiMgr.OpenSaveMenu();else game.UiMgr.OpenLoadMenu();
     }
+    private void StartReaderHold(Node owner)
+    {
+        var game=Wa2EngineMain.Engine;
+        if(game==null || _modal!=null || _hidden || game.IsMovieActive || game.DemoMode ||
+            game.Prefs.Placement.Editing || game.UiMgr.Transition.Busy ||
+            !game.AdvMain.IsVisibleInTree() || game.AdvMain.SelectMessageContainer.Visible ||
+            !game.UiMgr.UiQueue.TryPeek(out var top) || top!=game.AdvMain)return;
+        switch(game.Prefs.HoldAction)
+        {
+            case Wa2HoldAction.HideMessage:Act("hide",false);break;
+            case Wa2HoldAction.ShowOptions:OpenSharedOptions();break;
+            case Wa2HoldAction.ShowSaveMenu:OpenSharedSaves(true);break;
+            case Wa2HoldAction.Skip:game.TryStartPhoneHoldSkip(owner);break;
+        }
+    }
+
     public void OpenSharedOptions()
     {
         var game=Wa2EngineMain.Engine;
         if(game==null || game.UiMgr.UiQueue.Count>0 && game.UiMgr.UiQueue.Peek()==game.UiMgr.OptionsMenu)return;
         game.StopAutoMode();game.StopSkip();Resume();Dismiss();_legacyUi=true;
+        game.UiMgr.OptionsMenu.PhoneSettings=this;
         game.UiMgr.OptionsMenu.MobileTitleRequested-=RequestReturnToTitle;
         game.UiMgr.OptionsMenu.MobileTitleRequested+=RequestReturnToTitle;
-        game.UiMgr.OptionsMenu.MobileExtrasRequested-=ShowMobileExtras;
-        game.UiMgr.OptionsMenu.MobileExtrasRequested+=ShowMobileExtras;
         // Layout is supplied by UIKit metrics on device, the same method that
         // the Windows production inspection calls with simulated safe areas.
         if(_screen.X>0)game.UiMgr.OptionsMenu.ConfigureMobileViewport(_screen,_safeArea);
         game.UiMgr.OpenOptionsMenu();
-    }
-    private void ShowMobileExtras()
-    {
-        _extrasCategory="";
-        var options=Wa2EngineMain.Engine.UiMgr.OptionsMenu;
-        options.FadePageContent(ShowSettings,3);
     }
     private void RestoreSharedMenu()
     {
@@ -1072,7 +1141,13 @@ public partial class Wa2PhoneUi : Node
             string detail; bool available;
             try { new Wa2GameData(Wa2EngineMain.Engine==null ? _launcher.PhoneResourceDirectory : Wa2GameData.Current.Directory, id).ValidateArchives(); detail = id == active ? "Selected" : Wa2EngineMain.Engine==null?"Installed · Available when you play":"Installed · Opens the title screen"; available = true; }
             catch (Exception ex) { detail = ex.Message; available = false; }
-            rows.Add(Row(name + (id == active ? "  [ACTIVE]" : ""), "language:" + id, detail, available && atTitle && id != active));
+            var row=Row(name,"language:"+id,detail,available && atTitle && id!=active);
+            if(id==active)
+            {
+                row["badge"]="Active";
+                row["buttonCaption"]="Current";
+            }
+            rows.Add(row);
         }
         bool companion = Wa2EngineMain.Engine == null ? Wa2TranslationProfiles.IsSpecialFolder(_launcher.PhoneResourceDirectory) : Wa2GameData.Current.IsSpecialContents;
         string profiles = companion ? "Japanese, Todokanai and MAO use separate Special Contents saves and reading positions." :
@@ -1101,7 +1176,7 @@ public partial class Wa2PhoneUi : Node
         catch (Exception ex) { Present("Language could not be opened", new GArray(), ex.Message + "\nYour original resources and saves were kept."); }
         finally { _reloading = false; }
     }
-    private void ShowSettings()
+    private GArray BuildSettingsRows()
     {
         var game = Wa2EngineMain.Engine;
         var rows = new GArray();
@@ -1139,6 +1214,8 @@ public partial class Wa2PhoneUi : Node
         var feedback = Row("Touch feedback", "native_tap_feedback", IsPowerLocked("native_tap_feedback") ?
             "Off while Low Power Mode is active" : "An optional snowflake at the point you tap", !IsPowerLocked("native_tap_feedback")); feedback["page"] = 3;
         rows.Add(feedback);
+        rows.Add(Row("Controller configuration","controller:open","Choose controller icons and set reading and menu hotkeys."));
+        rows.Add(Row("Customize layout",LayoutOption,"Drag to move or pinch to resize the reading HUD.",CanOpenHudEditor));
         var languageRow = Row("Game language", "languages", "Original Japanese or an installed language pack"); languageRow["page"] = 3;
         rows.Add(languageRow);
         var notices = Row("Restore dismissed notices", "restore_notices", "Show translation information again"); notices["page"] = 3;
@@ -1156,34 +1233,41 @@ public partial class Wa2PhoneUi : Node
         rows.Add(about);
         // Put related controls together rather than exposing construction order.
         string[] order = {
-            "native_text_layout", "native_text_size", "setting:reader_page_tint", "native_speed", "setting:auto_max",
-            "native_skip_policy", "setting:read_per_translation", "setting:checkskip",
+            "native_text_layout", "native_text_size", "setting:"+Wa2Prefs.PageTintPercentKey, "native_speed", "setting:auto_max",
+            "native_skip_policy", "setting:read_per_translation",
             "setting:win_alpha", "setting:win_alpha_vis", "setting:win_alpha_novel",
-            "volume:0", "volume:1", "volume:3", "volume:2", "setting:page_voice", "setting:ero_voice",
-            "native_orientation", "native_scene_layout", "native_backdrop", "setting:hide_character_portraits", "setting:background_dim", "native_low_power",
+            HoldActionOption, "volume:0", "volume:1", "volume:3", "volume:2", "setting:page_voice", "setting:ero_voice",
+            "native_orientation", "native_scene_layout", "native_backdrop", "setting:hide_character_portraits", "setting:"+Wa2Prefs.SceneDimPercentKey, "native_low_power",
             "setting:portrait_scene_y","setting:portrait_reader_y","setting:portrait_dock_y","setting:win_alpha_command",
             "setting:dock_style", "setting:dock_left_handed", "setting:dock_quick_shortcuts", "setting:reader_tap_anywhere", "setting:reader_next_swipe", "setting:reader_backlog_swipe",
             "native_animations", "native_tap_feedback", "languages", "translations",
-            "setting:auto_resume", "setting:yes_no", "setting:hide_save_previews", "save_transfers", "setting:translation_notices", "restore_notices", "restore_settings", "confirm_title", "game_setup", "resource_diagnostics", "licenses"
+            "setting:auto_resume", "setting:yes_no", "save_transfers", "setting:translation_notices", "restore_notices", "restore_settings", "confirm_title", "game_setup", "resource_diagnostics", "licenses"
         };
         rows = new GArray(rows.Select(r => r.AsGodotDictionary()).OrderBy(r => {
             int index = Array.IndexOf(order, r["action"].AsString()); return index < 0 ? 0 : index;
         }).Select(r => Variant.From(r)));
-        var groups = new System.Collections.Generic.Dictionary<int, string>();
-        foreach (GDict row in rows) {
-            int page = row["page"].AsInt32(); string action = row["action"].AsString();
-            string group = page switch {
-                0 => action.Contains("win_alpha") ? "Visual settings" : action.Contains("skip") || action.Contains("read_per") ? "Read & skip" : "Text settings",
-                1 => action.StartsWith("volume:") ? "Volume" : "Voice playback",
-                2 => "Character voices",
-                _ => action is "languages" or "translations" ? "Language & translation" :
-                    action is "setting:yes_no" or "setting:auto_resume" or "setting:hide_save_previews" or "save_transfers" || action.Contains("notice") ? "Progress & confirmations" :
-                    action is "restore_settings" or "resource_diagnostics" or "licenses" ? "Defaults & information" : "Display & interface"
-            };
-            if (!groups.TryGetValue(page, out string previous) || previous != group) row["group"] = group;
-            groups[page] = group;
+        foreach(GDict row in rows)
+        {
+            string action=row["action"].AsString();
+            if(TextOptions.Contains(action) || FullPageOptions.Contains(action) || VisualOptions.Contains(action) ||
+                ScreenOptions.Contains(action) || DockOptions.Contains(action) || action==LayoutOption ||
+                action is "setting:win_alpha_command" or "setting:portrait_scene_y" or "setting:portrait_reader_y" or "setting:portrait_dock_y")
+                row["page"]=0;
+            if(action==AudioMixOption || action=="setting:yes_no")row["page"]=1;
+            foreach(var group in SystemOptionGroups)
+                if(group.actions.Contains(action)){row["page"]=3;break;}
         }
-        if(!_voiceOver && _screen.X>0)PresentPhoneSettings(rows);else Present("Settings", rows);
+        return rows;
+    }
+    private void ShowSettings()
+    {
+        if(!_voiceOver && _screen.X>0)
+        {
+            var options=Wa2EngineMain.Engine.UiMgr.OptionsMenu;
+            options.RefreshRelocatedOptions();
+            return;
+        }
+        Present("Settings",BuildSettingsRows());
     }
 
     private GArray BuildTranslationRows(out string explanation)
@@ -1244,7 +1328,6 @@ public partial class Wa2PhoneUi : Node
     }
     private void ShowTranslations(string message = "")
     {
-        if(message.Length==0 && SharedExtras?.IsTabbed==true && _extrasCategory=="System"){ShowSettings();return;}
         var rows=BuildTranslationRows(out string explanation);
         Present("Translation",rows,message.Length>0?message:explanation);
     }

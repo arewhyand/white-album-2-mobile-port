@@ -100,8 +100,11 @@ public partial class Wa2UiMgr : Control
 		{
 			Control ui = UiQueue.Pop();
 			ui.Hide();
-			if (UiQueue.TryPeek(out var underlying) && underlying == TitleMenu)
-				TitleMenu.ClearCoveredSelection();
+			if (UiQueue.TryPeek(out var underlying))
+			{
+				if (underlying == TitleMenu) TitleMenu.ReturnFromCoveredPage();
+				if (underlying is Wa2SpecialMenu catalog) catalog.ReturnFromCoveredPage();
+			}
 		}
 	}
 	public void OpenOptionsMenu()

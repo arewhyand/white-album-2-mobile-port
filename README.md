@@ -10,6 +10,7 @@ An unofficial mobile port of the Windows visual novel WHITE ALBUM 2 for Android 
 
 - **Mobile reading.** Read in portrait or landscape with adjustable dialogue and full-page text, customizable layouts, and touch controls.
 - **Resume on launch.** Pick up from your last reading position when automatic resume is enabled.
+- **Controller support.** Use a gamepad to read, navigate menus, and customize the HUD. Configure hotkeys, icons, and vibration under **Options → Option 4 → Controller Configuration**.
 - **Story haptics.** Optional vibration feedback on supported devices.
 - **Game setup and translations.** Check your game files and import supported English patches.
 - **Special Contents.** Launch the companion edition from Game Setup.
@@ -27,7 +28,7 @@ An unofficial mobile port of the Windows visual novel WHITE ALBUM 2 for Android 
 
 ### iOS devices
 
-Download [iOS IPA for 0.4.3 Build 62][wa2-ios]. This public preview is unsigned and requires signing during installation. [SHA-256 checksums][wa2-checksums]
+Download [iOS IPA for 0.5.0 Build 63][wa2-ios]. This public preview is unsigned and requires signing during installation. [SHA-256 checksums][wa2-checksums]
 
 1. Install [Sideloadly](https://sideloadly.io/) on a Mac or Windows PC. On Windows, follow the prerequisites on the download page.
 2. Connect your iOS device by USB, unlock it, and accept the computer trust prompt if shown.
@@ -36,7 +37,7 @@ Download [iOS IPA for 0.4.3 Build 62][wa2-ios]. This public preview is unsigned 
 
 ### Android
 
-**Android 0.4.3 Build 62** is available as a public preview for compatible ARM64 phones and tablets running Android 7.0 or later with Vulkan. [Download the Android APK][wa2-android]
+**Android 0.5.0 Build 63** is available as a public preview for compatible ARM64 phones and tablets running Android 7.0 or later with Vulkan. [Download the Android APK][wa2-android]
 
 [Android release notes][wa2-release] · [SHA-256 checksums][wa2-checksums]
 
@@ -50,7 +51,7 @@ On your iOS device, transfer the folder to **WHITE ALBUM 2** using Finder or App
 
 On Android, copy the prepared folder to a location available in Android Files. Open **Game Setup**, select an edition, and choose **Import game folder**. Keep enough space for an app-private copy of the archives in addition to the source folder.
 
-In **Game Setup**, select **Main game** or **Special Contents**, select a language, and use **Check files** before **Play**. To return to Game Setup while playing, open **Options → Mobile → System → Game setup**.
+In **Game Setup**, select **Main game** or **Special Contents**, select a language, and use **Check files** before **Play**. To return to Game Setup while playing, open **Options → Option 4 → Game setup**.
 
 ## Translations and Special Contents
 
@@ -59,14 +60,14 @@ In **Game Setup**, select **Main game** or **Special Contents**, select a langua
 | Main game (`Wa2Res`) | Japanese and verified Todokanai or MAO TL 2.1.0 English revisions. The two verified English patches share saves. Japanese uses a separate profile. |
 | Special Contents (`Wa2SC`) | Japanese and verified Todokanai or MAO TL English patches use separate companion saves. Import the companion patch with Special Contents selected. Keep the original Digital Novel folder alongside the companion archives to use document editions. |
 
-Open **Translations** in Game Setup or **Options → Mobile → System**. Import the edition’s `en.pak` or a supported patch ZIP through Files. For the verified English main-game patches, **Apply & reload** restores the current passage under the selected translation. [Supported patch revisions and save compatibility](docs/TRANSLATION_PROFILES.txt)
+Open **Translations** in Game Setup or **Options → Option 4**. Import the edition’s `en.pak` or a supported patch ZIP through Files. For the verified English main-game patches, **Apply & reload** restores the current passage under the selected translation. [Supported patch revisions and save compatibility](docs/TRANSLATION_PROFILES.txt)
 
 Open imported Todokanai PDFs and supported local text from **Digital Novel** in Special Contents. Supplementary captions depend on your edition and media files. [Subtitle setup](SUBTITLE_NOTICE.md)
 
 ## Import Windows saves
 
 1. Copy an original Windows `.sav` file to your Android or iOS device.
-2. Open the main game with matching game files and translation. Go to **Options → Mobile → System → Save transfers → Import a save → Browse** and select the `.sav`.
+2. Open the main game with matching game files and translation. Go to **Options → Option 4 → Save transfers → Import a save → Browse** and select the `.sav`.
 3. Choose an empty slot and open it in **Load**.
 
 Starting in 0.4.3, you can also bring over gallery unlocks and completed endings. Copy the Windows main game's `Sys.sav` and choose **Import Sys.sav** from the same **Save transfers** screen. Review the additions before merging them with your existing mobile progress.
@@ -77,7 +78,7 @@ Starting in 0.4.3, you can also bring over gallery unlocks and completed endings
 
 - **Missing or invalid files.** On iOS, place the prepared folder directly inside the app’s Documents folder. On Android, use **Import game folder**. Select **Check files** to identify missing archives or an incorrect edition.
 - **English patch fails to import.** Check the supported revision and edition. If the ZIP is rejected, select its `en.pak` directly.
-- **Save backup and transfer.** On either platform, use **Options → Mobile → System → Save transfers** to export and import numbered slots as `.sav` files. Back up the iOS `saves` folder before changing signing accounts or reinstalling. Portable saves require a matching edition and compatible script revision.
+- **Save backup and transfer.** On either platform, use **Options → Option 4 → Save transfers** to export and import numbered slots as `.sav` files. Back up the iOS `saves` folder before changing signing accounts or reinstalling. Portable saves require a matching edition and compatible script revision.
 - **Reporting an issue.** In the repository’s Issues tab, include the app build, device, OS, orientation, game edition, language or patch, and steps to reproduce.
 
 ## Credits and licenses
@@ -88,8 +89,8 @@ The iOS app uses FFmpeg 7.1.5 under the GNU LGPL version 2.1 or later. [FFmpeg s
 
 OpenAI Codex was used in the development of this application.
 
-[wa2-ios]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.3-build.62/WA2-Mobile-0.4.3-build62.ipa
-[wa2-android]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.3-build.62/WA2-Mobile-0.4.3-build62.apk
-[wa2-release]: https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.4.3-build.62
-[wa2-checksums]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.3-build.62/SHA256SUMS.txt
-[wa2-ffmpeg]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.4.3-build.62/ffmpeg-7.1.5.tar.xz
+[wa2-ios]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.0-build.63/WA2-Mobile-0.5.0-build63.ipa
+[wa2-android]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.0-build.63/WA2-Mobile-0.5.0-build63.apk
+[wa2-release]: https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.5.0-build.63
+[wa2-checksums]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.0-build.63/SHA256SUMS.txt
+[wa2-ffmpeg]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.0-build.63/ffmpeg-7.1.5.tar.xz

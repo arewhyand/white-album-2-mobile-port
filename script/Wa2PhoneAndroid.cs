@@ -80,6 +80,9 @@ public partial class Wa2PhoneUi
     private void ProcessAndroid(double delta)
     {
         ReadAndroidResult();
+#if DEBUG
+        Wa2ControllerSettings.RefreshPreviewControllerFamily();
+#endif
         if (_reloading) return;
         _elapsed += delta;
         if (_elapsed < 1.0 / 60) return;

@@ -2,6 +2,25 @@ using System.Collections.Generic;
 using Godot;
 public partial class BackLogItem : Control
 {
+  private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D,Texture2D> SmallIcons=new();
+  private bool _compactVoiceArtwork;
+
+  internal static Texture2D CompactVoiceIcon(Texture2D texture)=>texture==null?null:SmallIcons.GetValue(texture,source=>{
+    using var image=source.GetImage();
+    var size=source.GetSize()*0.82f;
+    image.Resize(Mathf.RoundToInt(size.X),Mathf.RoundToInt(size.Y),Image.Interpolation.Lanczos);
+    return ImageTexture.CreateFromImage(image);
+  });
+
+  internal void CompactVoiceArtwork()
+  {
+    if(_compactVoiceArtwork)return;
+    _compactVoiceArtwork=true;
+    VoiceBtn.TextureNormal=CompactVoiceIcon(VoiceBtn.TextureNormal);
+    VoiceBtn.TexturePressed=CompactVoiceIcon(VoiceBtn.TexturePressed);
+    VoiceBtn.TextureHover=CompactVoiceIcon(VoiceBtn.TextureHover);
+    VoiceBtn.TextureDisabled=CompactVoiceIcon(VoiceBtn.TextureDisabled);
+  }
   [Export]
   public Wa2Button VoiceBtn;
   [Export]

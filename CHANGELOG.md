@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0 Build 63
+
+### Controller support
+
+- Added gamepad support on Android and iOS, with automatic controller detection, selectable button icons, and remappable hotkeys under **Options → Option 4 → Controller Configuration**.
+- Navigate settings, saves, the reading dock, and the layout editor with a controller. Settings browse by row, and the backlog supports scrolling and replaying voiced dialogue.
+- Added controller shortcuts for Skip and save deletion. Deleting a numbered save or Quick Save still asks for confirmation.
+- Added optional controller vibration for story haptics. Supported controllers can play the cue in place of handset vibration while the controller is in use.
+
+### Special Contents and menus
+
+- Enlarged Continue, Options, and Return in the Special Contents catalog. Where the footer fits on one row, Left and Right move between those buttons.
+- Digital Novels and Voice Dramas have distinct list focus. The catalog restores your previous highlight when you back out of Options, Load, or a voice drama.
+- Aligned settings labels, dotted leaders, footer prompts, and controller focus across portrait and landscape. Scrollbars brighten during scrolling and fade when idle.
+
+### Reading and saves
+
+- Grouped settings under the four numbered Options pages. Added sliders for scene dimming and full-page reader tint, and combined hold gestures under **Hold Action**.
+- Added a way back to Options if a customized reading dock is out of reach. Expanded controller support for moving and resizing the HUD.
+- Refined the Quick Save and Quick Load previews, with a slower fade above the dock and a thin outline that follows the card’s bevel.
+
 ## 0.4.3 build 62
 
 - Import and export Windows `Sys.sav` under **Save transfers**. Import adds gallery unlocks and completed endings to the existing mobile profile.

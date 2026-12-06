@@ -156,7 +156,7 @@ public partial class Wa2PhoneUi
         if (game?.State != Wa2EngineMain.GameState.TITLE) return;
         var part = command.Split(':');
         int n = part.Length > 2 && int.TryParse(part[2], out int parsed) ? parsed : 0;
-        game.SoundMgr.PlaySysSe(Wa2Resource.GetSeStream(9212));
+        game.SoundMgr.PlayMenuCue(Wa2Resource.GetSeStream(9212));
         switch (part[1]) {
             case "gallery": ShowGallery(n); break;
             case "cg": if (part.Length == 4 && int.TryParse(part[3], out int v)) ShowCg(n, v); break;

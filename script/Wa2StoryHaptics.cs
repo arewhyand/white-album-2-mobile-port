@@ -34,7 +34,7 @@ internal static class Wa2StoryHaptics
     ];
 
     [DllImport("__Internal")]
-    private static extern void wa2_phone_haptic([In] byte[] pattern, int length);
+    private static extern void wa2_phone_haptic([In] byte[] pattern,int length,[MarshalAs(UnmanagedType.LPUTF8Str)] string controller);
 
     private static bool Enabled(Wa2EngineMain game) =>
         game.Script != null && game.Prefs.GetConfig(Preference) == 1 && !game.CanSkip();
@@ -111,20 +111,21 @@ internal static class Wa2StoryHaptics
     private static void PlayPattern(Wa2Script script, int sound, Pulse[] pulses)
     {
         if (pulses is not { Length: > 0 }) return;
+        string controller=Wa2ControllerSettings.ActiveDevice is int device && Wa2ControllerSettings.StoryVibration?Input.GetJoyName(device):null;
         if (OS.GetName() == "Android" && Engine.HasSingleton("Wa2Android"))
-            PlayAndroid(pulses, Engine.GetSingleton("Wa2Android"));
+            PlayAndroid(pulses,Engine.GetSingleton("Wa2Android"),controller);
 #if DEBUG
         if (Wa2UiInspection.Enabled)
             GD.Print($"Story haptic {script.ScriptName} {sound} {System.Text.Encoding.UTF8.GetString(Encode(pulses))}");
 #endif
         if (OS.GetName() != "iOS") return;
         byte[] pattern=Encode(pulses);
-        wa2_phone_haptic(pattern,pattern.Length);
+        wa2_phone_haptic(pattern,pattern.Length,controller);
     }
 
     private static float AndroidDuration(Pulse pulse) => pulse.Duration > 0 ? pulse.Duration : .025f;
 
-    private static void PlayAndroid(Pulse[] pulses, GodotObject android)
+    private static void PlayAndroid(Pulse[] pulses,GodotObject android,string controller)
     {
         // Sample the authored envelope once. Android accepts it as a single waveform,
         // so a second pulse can overlap the first without replacing it.
@@ -150,7 +151,7 @@ internal static class Wa2StoryHaptics
             if (amplitudes.Count > 0 && amplitudes[^1] == amplitude) timings[^1] += duration;
             else { timings.Add(duration); amplitudes.Add(amplitude); }
         }
-        android.Call("playStoryHaptic", timings.ToArray(), amplitudes.ToArray());
+        android.Call("playStoryHaptic",timings.ToArray(),amplitudes.ToArray(),controller??"");
     }
     private static byte[] Encode(Pulse[] pulses)
     {

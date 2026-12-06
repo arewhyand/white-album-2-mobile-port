@@ -50,7 +50,7 @@ public partial class Wa2PhoneUi
         };
         if(CanTransferProgress(Wa2EngineMain.Engine))
         {
-            const string progress="Gallery & endings";
+            const string progress="Gallery & progress";
             rows.Add(TransferRow("Import Sys.sav","save_transfer:progress-import","Browse","Add unlocks and clears from a Windows file.",progress));
             rows.Add(TransferRow("Export Sys.sav","save_transfer:progress-export","Export","Copy this profile’s unlocks and clears.",progress));
             rows.Add(TransferRow("Reset progress","save_transfer:progress-reset","Reset","Clear this profile’s unlocks and clears.",progress));

@@ -55,7 +55,7 @@ def default_arch(platform_name):
 
 
 def abi_for_arch(arch):
-    return {"arm64": "arm64-v8a", "x86_64": "x86_64"}.get(arch, arch)
+    return {"arm64": "arm64-v8a", "arm32": "armeabi-v7a"}.get(arch, arch)
 
 
 def default_ffmpeg_root(platform_name, arch):

@@ -67,6 +67,9 @@ public partial class Wa2Launcher
         _phoneScroll=new ScrollContainer {Name="SetupScroll",HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};
         _phoneSetup.AddChild(_phoneScroll);
         var track=_phoneScroll.GetVScrollBar();
+        var fade=new Wa2MobileBacklogTrack {Name="SetupScrollFade",Bar=track,Indicator=track,MouseFilter=MouseFilterEnum.Ignore};
+        _phoneSetup.AddChild(fade);
+        track.GuiInput+=input=>{if(input is InputEventMouseButton {Pressed:true} || input is InputEventScreenDrag)fade.FlashScrollIndicator();};
         track.AddThemeStyleboxOverride("scroll",new StyleBoxFlat
         {
             BgColor=new Color(.045f,.13f,.17f,.9f),ContentMarginLeft=6,ContentMarginRight=6
@@ -251,6 +254,13 @@ public partial class Wa2Launcher
         _readiness.Modulate=ready && _phoneLaunchError.Length==0?new Color(.71f,1,.94f):new Color(1,.85f,.54f);
         _instructions.Text=_phoneLaunchError.Length>0 && ready?_phoneLaunchError:
             string.Join("\n\n",new[]{_phoneLaunchError,detail}.Where(s=>s.Length>0));
+        if(!ready && _phoneLaunchError.Length==0)
+        {
+            string size=main?"8–9 GB":"4–5 GB";
+            _instructions.Text+="\n\n"+(OS.GetName()=="Android"
+                ? $"Allow about {size} of free internal space for the app’s copy, in addition to the source folder."
+                : $"Allow about {size} of free storage for this edition. The exact size depends on your files.");
+        }
         _fileDiagnostics.Text=string.Join("\n\n",new[]{missingDetails,_phoneStorageWarning}.Where(s=>s.Length>0));
         _fileDiagnostics.Visible=_fileDiagnostics.Text.Length>0;
         _phonePlay.Disabled=!ready || _androidImportBusy ||

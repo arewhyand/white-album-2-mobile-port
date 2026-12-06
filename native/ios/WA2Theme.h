@@ -246,27 +246,30 @@ static UIImage *WA2PanelArt(CGSize size, BOOL selected, BOOL save) {
 // VoiceOver adjustment. No platform slider appearance leaks into the game.
 @interface WA2LevelControl : UIControl
 @property(nonatomic) float value;
+@property(nonatomic) float maximum;
 @end
 @implementation WA2LevelControl
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     self.backgroundColor = UIColor.clearColor; self.isAccessibilityElement = YES;
     self.accessibilityTraits = UIAccessibilityTraitAdjustable;
+    _maximum = 256;
     return self;
 }
 - (void)setValue:(float)value {
-    _value = MAX(0, MIN(256, value));
-    self.accessibilityValue = [NSString stringWithFormat:@"%d percent", (int)round(_value / 256 * 100)];
+    _value = MAX(0, MIN(self.maximum, value));
+    self.accessibilityValue = [NSString stringWithFormat:@"%d percent", (int)round(_value / self.maximum * 100)];
     [self setNeedsDisplay];
 }
 - (void)change:(float)value { self.value = value; [self sendActionsForControlEvents:UIControlEventValueChanged]; }
-- (void)accessibilityIncrement { [self change:self.value + 13]; }
-- (void)accessibilityDecrement { [self change:self.value - 13]; }
+- (float)levelStep { return round(self.maximum * 0.05); }
+- (void)accessibilityIncrement { [self change:self.value + [self levelStep]]; }
+- (void)accessibilityDecrement { [self change:self.value - [self levelStep]]; }
 - (void)track:(UITouch *)touch first:(BOOL)first {
     CGFloat x = [touch locationInView:self].x, width = self.bounds.size.width;
-    if (x < 44) { if (first) [self change:self.value - 13]; }
-    else if (x > width - 44) { if (first) [self change:self.value + 13]; }
-    else [self change:(x - 48) / MAX(1, width - 96) * 256];
+    if (x < 44) { if (first) [self change:self.value - [self levelStep]]; }
+    else if (x > width - 44) { if (first) [self change:self.value + [self levelStep]]; }
+    else [self change:(x - 48) / MAX(1, width - 96) * self.maximum];
 }
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self track:touches.anyObject first:YES]; }
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self track:touches.anyObject first:NO]; }
@@ -279,7 +282,7 @@ static UIImage *WA2PanelArt(CGSize size, BOOL selected, BOOL save) {
     CGRect track = CGRectMake(48,13,MAX(1,width-96),18);
     [bar drawInRect:track blendMode:kCGBlendModeNormal alpha:0.22];
     CGContextRef context = UIGraphicsGetCurrentContext(); CGContextSaveGState(context);
-    CGContextClipToRect(context, CGRectMake(track.origin.x,track.origin.y,track.size.width*self.value/256,track.size.height));
+    CGContextClipToRect(context, CGRectMake(track.origin.x,track.origin.y,track.size.width*self.value/self.maximum,track.size.height));
     [activeBar drawInRect:track]; CGContextRestoreGState(context);
 }
 @end
