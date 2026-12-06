@@ -57,6 +57,20 @@ class MobileReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'development material'):
             mobile_release.check_player_package(filename, index)
 
+    def test_universal_apk_checks_the_index_in_each_runtime(self):
+        filename = self.root / 'WA2-Mobile.apk'
+        index = b'shared chapter index'
+        for arm32_payload in (index, b'missing index'):
+            with self.subTest(arm32_payload=arm32_payload):
+                with zipfile.ZipFile(filename, 'w') as archive:
+                    archive.writestr('assets/.godot/mono/publish/arm64/wa2.dll', index)
+                    archive.writestr('assets/.godot/mono/publish/arm32/wa2.dll', arm32_payload)
+                if arm32_payload == index:
+                    mobile_release.check_player_package(filename, index)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'shared chapter index'):
+                        mobile_release.check_player_package(filename, index)
+
     def test_ios_checks_resources_inside_the_godot_pack(self):
         filename = self.root / 'WA2-Mobile.ipa'
         for path, rejected in [('scene/Launcher.tscn', False), ('tools/mobile_release.json', True)]:

@@ -21,7 +21,7 @@ An unofficial mobile port of the Windows visual novel WHITE ALBUM 2 for Android 
 | Item | Target |
 | --- | --- |
 | iOS devices | ARM64 devices running iOS 15 or later |
-| Android | ARM64 phones and tablets running Android 7.0 or later with Vulkan |
+| Android | ARM64 or ARMv7 phones and tablets running Android 7.0 or later with compatible Vulkan graphics |
 | Orientation | Portrait, landscape left, and landscape right |
 
 ## Installation
@@ -37,7 +37,7 @@ Download [iOS IPA for 0.5.0 Build 63][wa2-ios]. This public preview is unsigned 
 
 ### Android
 
-**Android 0.5.0 Build 63** is available as a public preview for compatible ARM64 phones and tablets running Android 7.0 or later with Vulkan. [Download the Android APK][wa2-android]
+**Android 0.5.0 Build 63** is available as a single APK for compatible ARM64 and ARMv7 devices. [Download the Android APK][wa2-android]
 
 [Android release notes][wa2-release] · [SHA-256 checksums][wa2-checksums]
 

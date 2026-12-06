@@ -180,7 +180,8 @@ def check_player_package(filename, chapter_index=None):
         if chapter_index is not None:
             suffix = '/wa2.dll' if filename.suffix == '.apk' else '/wa2.framework/wa2'
             runtimes = [name for name in archive.namelist() if name.lower().endswith(suffix)]
-            if len(runtimes) != 1 or chapter_index not in archive.read(runtimes[0]):
+            if (not runtimes or (filename.suffix == '.ipa' and len(runtimes) != 1)
+                    or any(chapter_index not in archive.read(runtime) for runtime in runtimes)):
                 raise ValueError(f'{filename.name} does not embed the shared chapter index.')
 
 
