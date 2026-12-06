@@ -22,6 +22,8 @@ An unofficial mobile port of the Windows visual novel WHITE ALBUM 2 for Android 
 | --- | --- |
 | iOS devices | ARM64 devices running iOS 15 or later |
 | Android | ARM64 or ARMv7 phones and tablets running Android 7.0 or later with compatible Vulkan graphics |
+| Controllers | Gamepads recognized by Android or iOS, with PlayStation, Xbox, Nintendo Switch, and generic button prompts |
+| Phone resolutions | Responsive layout. Example portrait resolutions include 720 × 1600, 1080 × 1920, 1080 × 2400, 1170 × 2532, 1320 × 2868, and 1440 × 3200 pixels. |
 | Orientation | Portrait, landscape left, and landscape right |
 
 ## Installation
