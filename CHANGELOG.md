@@ -2,24 +2,13 @@
 
 ## 0.5.0 Build 63
 
-### Controller support
+The Android download is one APK for compatible ARM64 and ARMv7 devices with Vulkan graphics.
 
-- Added gamepad support on Android and iOS, with automatic controller detection, selectable button icons, and remappable hotkeys under **Options → Option 4 → Controller Configuration**.
-- Navigate settings, saves, the reading dock, and the layout editor with a controller. Settings browse by row, and the backlog supports scrolling and replaying voiced dialogue.
-- Added controller shortcuts for Skip and save deletion. Deleting a numbered save or Quick Save still asks for confirmation.
-- Added optional controller vibration for story haptics. Supported controllers can play the cue in place of handset vibration while the controller is in use.
-
-### Special Contents and menus
-
-- Enlarged Continue, Options, and Return in the Special Contents catalog. Where the footer fits on one row, Left and Right move between those buttons.
-- Digital Novels and Voice Dramas have distinct list focus. The catalog restores your previous highlight when you back out of Options, Load, or a voice drama.
-- Aligned settings labels, dotted leaders, footer prompts, and controller focus across portrait and landscape. Scrollbars brighten during scrolling and fade when idle.
-
-### Reading and saves
-
-- Grouped settings under the four numbered Options pages. Added sliders for scene dimming and full-page reader tint, and combined hold gestures under **Hold Action**.
-- Added a way back to Options if a customized reading dock is out of reach. Expanded controller support for moving and resizing the HUD.
-- Refined the Quick Save and Quick Load previews, with a slower fade above the dock and a thin outline that follows the card’s bevel.
+- Added controller support on Android and iOS, with automatic detection, selectable button icons, and remappable shortcuts. Configure them in **Options → Option 4 → Controller Configuration**.
+- Added optional vibration for story events on supported controllers.
+- Reorganized Options and expanded reading controls with adjustable scene dimming, full-page reader tint, and configurable hold actions.
+- Refined the interface across portrait and landscape, including Special Contents, HUD customization, and the Save and Load screens.
+- Improved Quick Save and Quick Load previews and added a way back to Options if a customized dock is out of reach.
 
 ## 0.4.3 build 62
 
