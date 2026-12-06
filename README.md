@@ -12,7 +12,7 @@ An unofficial native mobile port of the Windows visual novel WHITE ALBUM 2 for A
 - **Resume on launch.** Pick up from your last reading position when automatic resume is enabled.
 - **Controller support.** Use a gamepad to read, navigate menus, and customize the HUD. Configure hotkeys, icons, and vibration under **Options → Option 4 → Controller Configuration**.
 - **Story haptics.** Optional vibration feedback on supported devices.
-- **Game setup and translations.** Check your game files and import supported English patches.
+- **Game setup and translations.** Check your game files, import supported English patches, and switch between MAO TL and Todokanai while reading the main game.
 - **Special Contents.** Launch the companion edition from Game Setup.
 - **Save transfers.** Import supported Windows saves or move numbered saves between Android and iOS. [Windows save import](PC_SAVE_IMPORT.md)
 
@@ -62,9 +62,15 @@ In **Game Setup**, select **Main game** or **Special Contents**, select a langua
 | Main game (`Wa2Res`) | Japanese and verified Todokanai or MAO TL 2.1.0 English revisions. The two verified English patches share saves. Japanese uses a separate profile. |
 | Special Contents (`Wa2SC`) | Japanese and verified Todokanai or MAO TL English patches use separate companion saves. Import the companion patch with Special Contents selected. Keep the original Digital Novel folder alongside the companion archives to use document editions. |
 
-Open **Translations** in Game Setup or **Options → Option 4**. Import the edition’s `en.pak` or a supported patch ZIP through Files. For the verified English main-game patches, **Apply & reload** restores the current passage under the selected translation. [Supported patch revisions and save compatibility](docs/TRANSLATION_PROFILES.txt)
+Open **Translations** in Game Setup or **Options → Option 4**. Import the edition’s `en.pak` or a supported patch ZIP through Files. [Supported patch revisions and save compatibility](docs/TRANSLATION_PROFILES.txt)
 
 Open imported Todokanai PDFs and supported local text from **Digital Novel** in Special Contents. Supplementary captions depend on your edition and media files. [Subtitle setup](SUBTITLE_NOTICE.md)
+
+### Switch translations mid-playthrough
+
+In the main game, open **Options → Option 4 → Translations**, select your installed MAO TL or Todokanai patch, and choose **Apply & reload**. The two verified English patches share saves, so you can switch and continue from the same passage.
+
+Japanese uses a separate save profile. Special Contents keeps separate saves and reading positions for each language or translation.
 
 ## Import Windows saves
 
