@@ -47,7 +47,7 @@ public partial class Wa2PhoneUi
             editor.QueueFree();
             if(IsInstanceValid(page))page.Show();
         });
-        _hudEditor.Arrange(_screen,_safeArea,_stage?.Recomposed==true,game.BgInfo.Type!=1,SharedReader?.FullPage==true);
+        _hudEditor.Arrange(_screen,_safeArea,_stage?.Recomposed==true,game.BgInfo.Type!=1,SharedReader.ReaderLayout);
     }
 }
 
@@ -61,11 +61,15 @@ public partial class Wa2HudEditor : Control
     private Control _chrome,_toolbarIcon;
     private Wa2HudControllerHints _controllerHint;
     private Wa2MenuSmallCaps _contextHint;
+    private Wa2MobileChoices _choiceSample;
     private readonly Dictionary<string,Wa2Button> _controls=new();
-    private static readonly string[] ElementTabs=["Scene","Dialogue","Dock","Toolbar"];
-    private string _lastShoulderTab;
+    private static readonly string[] ElementTabs=["Scene","Dialogue","Choices","Dock","Toolbar"];
+    private const float RowHeight=44,ToolbarHeight=3*RowHeight;
+    private string _lastShoulderTab="Dialogue";
     private string _group="dialogue";
-    private bool _preview, _experimental, _layered, _book;
+    private bool _preview, _showChoices, _experimental, _layered;
+    private Wa2ReaderLayout _readerLayout;
+    private bool FullPage=>_readerLayout!=Wa2ReaderLayout.Dialogue;
     private Rect2 _safe;
     private (bool Scene,bool Reader,bool Dock)? _availability;
     private int? _pointer,_second;
@@ -93,6 +97,7 @@ public partial class Wa2HudEditor : Control
     private float? _guideX,_guideY;
     internal bool ControllerAdjusting=>_adjustment.HasValue;
     internal bool InPreview=>_preview;
+    internal Wa2ReaderLayout? ReaderPreview {get;private set;}
     internal BaseButton LastControllerTool {get;set;}
 
     internal void Initialize(Wa2PhoneUi bridge,Wa2EngineMain game,Action<bool> finish)
@@ -100,18 +105,17 @@ public partial class Wa2HudEditor : Control
         _game=game;_bridge=bridge;_finish=finish;
         MouseFilter=MouseFilterEnum.Stop;
         _chrome=new Control {MouseFilter=MouseFilterEnum.Ignore,Modulate=IdleControls};AddChild(_chrome);
-        foreach(string label in new[]{"Scene","Dialogue","Dock","Toolbar","Move","Size","Snap","Restore","Preview","Reset","Cancel","Apply","Edit"})
+        foreach(string label in new[]{"Scene","Dialogue","Choices","Dock","Toolbar","Move","Size","Snap","Restore","Preview","Reset","Cancel","Apply","Edit"})
         {
             var button=new Wa2Button {Name=label, AccessibilityName=label, IgnoreTextureSize=true,
                 ClickStream=Wa2Resource.GetSeStream(9212),
                 ActionMode=BaseButton.ActionModeEnum.Release,FocusMode=FocusModeEnum.All};
             _chrome.AddChild(button);_controls.Add(label,button);
             button.SetMeta("hud_toolbar",true);
-            bool tab=label is "Scene" or "Dialogue" or "Dock" or "Toolbar";
+            bool tab=Array.IndexOf(ElementTabs,label)>=0;
             var art=Wa2MobileSettingsButtonArt.AddCaption(button,label,15,26,tab,15);
-            var glyph=new Control {MouseFilter=MouseFilterEnum.Ignore};
+            var glyph=new Control {Name="Glyph",MouseFilter=MouseFilterEnum.Ignore};
             art.AddChild(glyph);
-            glyph.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             glyph.Draw+=()=>DrawToolIcon(glyph,label);
             button.Resized+=glyph.QueueRedraw;
             if(label=="Toolbar")_toolbarIcon=glyph;
@@ -127,10 +131,9 @@ public partial class Wa2HudEditor : Control
 
     private void DrawToolIcon(Control art,string command)
     {
-        // The tools share the same pictograms and leading inset as the
-        // Subahibi editor. WA2 supplies their ink, plate and active states.
-        float factor=art.Size.X<77?.65f:.76f;
-        var center=new Vector2(art.Size.X<77?12:14,art.Size.Y/2);
+        // Keep the pictograms centered in the strip beside each caption.
+        const float factor=.72f;
+        var center=art.Size/2;
         var ink=new Color(.72f,.93f,.94f);
         void Path(params Vector2[] points)
         {
@@ -139,7 +142,7 @@ public partial class Wa2HudEditor : Control
         }
         void Outline(float x,float y,float width,float height)=>
             art.DrawRect(new Rect2(center+new Vector2(x,y)*factor,new Vector2(width,height)*factor),ink,false,1.2f,true);
-        float stroke=art.Size.X<68?1.1f:1.35f;
+        const float stroke=1.25f;
         void JoinedPath(params Vector2[] points)
         {
             for(int i=0;i<points.Length;i++)points[i]=center+points[i]*factor;
@@ -157,6 +160,13 @@ public partial class Wa2HudEditor : Control
                 Outline(-9,-6,18,12);
                 Path(new(-6,0),new(6,0));
                 if(command=="Dock")Path(new(-6,4),new(6,4));
+                break;
+            case "Choices":
+                foreach(int y in new[]{-5,0,5})
+                {
+                    art.DrawCircle(center+new Vector2(-7,y)*factor,1,ink,antialiased:true);
+                    Path(new(-3,y),new(7,y));
+                }
                 break;
             case "Toolbar":
                 Path(new(-9,-4),new(9,-4));
@@ -197,6 +207,26 @@ public partial class Wa2HudEditor : Control
             case "Apply":
                 Path(new(-7,0),new(-2,5),new(8,-6));break;
         }
+    }
+
+    private static void CenterToolCaption(Wa2MobileSettingsButtonArt art)
+    {
+        var caption=art.Caption;
+        var glyph=art.GetNode<Control>("Glyph");
+        const float iconWidth=17,gap=3;
+        float textWidth=caption.NaturalWidth+4;
+        float contentWidth=iconWidth+gap+textWidth;
+        float scale=Math.Min(1,Math.Max(1,art.Button.Size.X-10)/contentWidth);
+        float left=(art.Button.Size.X-contentWidth*scale)/2;
+        var contentScale=Vector2.One*scale;
+        glyph.Size=new Vector2(iconWidth,RowHeight);
+        glyph.Scale=contentScale;
+        glyph.Position=new Vector2(left,(RowHeight-RowHeight*scale)/2);
+        glyph.QueueRedraw();
+        caption.Size=new Vector2(textWidth,RowHeight);
+        caption.Scale=contentScale;
+        caption.Position=new Vector2(left+(iconWidth+gap)*scale,RowHeight/2-caption.InkCenterY()*scale);
+        caption.QueueRedraw();
     }
     internal void Cancel() {
         if(_pending!=Confirmation.None)_game.UiMgr.UIConfirm.OnCancelBtnDown();
@@ -287,6 +317,7 @@ public partial class Wa2HudEditor : Control
 
     public override void _Process(double delta)
     {
+        if(_toolsBelow && _controllerHint.Visible!=Wa2ControllerSettings.ControllerPresent)StyleButtons();
         if(_game==null || !IsVisibleInTree())return;
         UpdateContextHint();
         if(_preview || _pending!=Confirmation.None ||
@@ -374,6 +405,8 @@ public partial class Wa2HudEditor : Control
     }
     private void Command(string label)
     {
+        bool repeatDialogue=label=="Dialogue" && _lastShoulderTab==label && !_showChoices &&
+            _group is "dialogue" or "reader";
         if(Array.IndexOf(ElementTabs,label)>=0)_lastShoulderTab=label;
         EndControllerAdjustment();
         EndDrag();
@@ -384,8 +417,10 @@ public partial class Wa2HudEditor : Control
                 Ask(Confirmation.Discard,"Discard unsaved layout changes?");return;
             case "Preview":_game.Prefs.Placement.Previewing=_preview=true;break;
             case "Edit":_game.Prefs.Placement.Previewing=_preview=false;break;
+            case "Choices":_showChoices=!_showChoices;break;
             case "Dock":
-                if(_group=="dock")_game.Prefs.Placement.PreviewDockStyle=((_game.Prefs.Placement.PreviewDockStyle??_game.Prefs.GetConfig("dock_style"))+1)%3;
+                if(!_showChoices && _group=="dock")_game.Prefs.Placement.PreviewDockStyle=((_game.Prefs.Placement.PreviewDockStyle??_game.Prefs.GetConfig("dock_style"))+1)%3;
+                _showChoices=false;
                 _group="dock";break;
             case "Toolbar":_toolsBelow=!_toolsBelow;_toolbarIcon.QueueRedraw();break;
             case "Move":_resize=false;break;
@@ -393,34 +428,73 @@ public partial class Wa2HudEditor : Control
             case "Snap":_snap=!_snap;break;
             case "Restore":
                 _resetView=Size;_resetGroup=_group;
-                Ask(Confirmation.Element,"Restore "+(_group=="cast"?"portraits":_group)+" in "+(Size.Y>Size.X?"portrait?":"landscape?"));return;
+                string element=_group switch {"cast"=>"立ち絵","reader"=>"全画面テキスト","dialogue"=>"テキスト","dock"=>"コマンドアイコン",_=>"シーン"};
+                Ask(Confirmation.Element,Wa2MenuText.Local("Restore "+(_group=="cast"?"portraits":_group)+" in "+(Size.Y>Size.X?"portrait?":"landscape?"),
+                    $"{(Size.Y>Size.X?"縦画面":"横画面")}の{element}を初期設定に戻しますか？"));return;
             case "Reset":Ask(Confirmation.All,"Reset all elements in both orientations?");return;
             case "Scene":
-                if(_bridge.LayoutSample!=null && Size.Y>Size.X && _group is "scene" or "cast")
+                if(!_showChoices && _bridge.LayoutSample!=null && Size.Y>Size.X && _group is "scene" or "cast")
                 {
                     _bridge.LayoutSample.PreviewPortraits=_group=="scene";
                     _group=_group=="scene"?"cast":"scene";
                 }
                 else _group=_experimental?"cast":"scene";
+                _showChoices=false;
                 break;
-            case "Dialogue":_group=_book?"reader":"dialogue";break;
+            case "Dialogue":
+                _showChoices=false;
+                if(repeatDialogue)ReaderPreview=_readerLayout switch {
+                    Wa2ReaderLayout.Dialogue=>Wa2ReaderLayout.Book,
+                    Wa2ReaderLayout.Book=>Wa2ReaderLayout.Scripted,
+                    _=>Wa2ReaderLayout.Dialogue
+                };
+                _group=FullPage?"reader":"dialogue";
+                break;
             default:_group=label.ToLowerInvariant();break;
         }
         StyleButtons();
     }
-    internal void Arrange(Vector2 size,Rect2 safe,bool experimental,bool layered,bool book)
+
+    internal void ArrangeChoicePreview(Rect2 artwork,float dockTop,float font)
+    {
+        if(!_showChoices)
+        {
+            _choiceSample?.Hide();
+            return;
+        }
+        if(_choiceSample==null)
+        {
+            _choiceSample=new Wa2MobileChoices {Name="MaximumChoicePreview",ZIndex=10};
+            AddChild(_choiceSample);
+            _choiceSample.InitializePreview(_game);
+        }
+        // A choice replaces the reading panel. The real reader retains
+        // its layout and state while the editor draws the sample instead.
+        _bridge.SharedReader.Modulate=Colors.Transparent;
+        Rect2 safe=_safe;
+        if(!_preview)
+        {
+            float tools=ToolbarHeight+(_controllerHint.Visible?24:0);
+            safe.Size=new Vector2(safe.Size.X,safe.Size.Y-tools);
+            if(!_toolsBelow)safe.Position+=new Vector2(0,tools);
+        }
+        dockTop=Math.Clamp(dockTop,safe.Position.Y+Math.Min(64,safe.Size.Y),safe.End.Y);
+        _choiceSample.ArrangePreview(Size,safe,dockTop,artwork,font);
+        _choiceSample.Show();
+    }
+
+    internal void Arrange(Vector2 size,Rect2 safe,bool experimental,bool layered,Wa2ReaderLayout readerLayout)
     {
         bool sceneAvailable=layered;
         var available=(sceneAvailable,_bridge.SharedReader?.IsVisibleInTree()==true,_bridge.SharedDock?.IsVisibleInTree()==true);
-        if(Size==size && _safe==safe && _experimental==experimental && _layered==layered && _book==book && _availability==available){QueueRedraw();return;}
+        if(Size==size && _safe==safe && _experimental==experimental && _layered==layered && _readerLayout==readerLayout && _availability==available){QueueRedraw();return;}
         _availability=available;EndControllerAdjustment(cancel:true);EndDrag();
         Size=size; Position=Vector2.Zero;_safe=safe;
-        _experimental=experimental;_layered=layered;_book=book;
-        if(_group=="dialogue" && book)_group="reader";
-        if(_group=="reader" && !book)_group="dialogue";
+        _experimental=experimental;_layered=layered;_readerLayout=readerLayout;
+        if(_group is "dialogue" or "reader")_group=FullPage?"reader":"dialogue";
         if(_group=="scene" && experimental)_group="cast";
         if(_group=="cast" && !experimental)_group="scene";
-        if((_group=="cast" || _group=="scene") && !SceneAvailable())_group=book?"reader":"dialogue";
+        if((_group=="cast" || _group=="scene") && !SceneAvailable())_group=FullPage?"reader":"dialogue";
         StyleButtons();
     }
     private bool SceneAvailable() => _availability?.Scene==true;
@@ -431,7 +505,7 @@ public partial class Wa2HudEditor : Control
         apply.Disabled=!_game.Prefs.Placement.HasUnsavedChanges;
         apply.Modulate=apply.Disabled?DisabledTint:Colors.White;
         var restore=_controls["Restore"];
-        restore.Disabled=!_game.Prefs.Placement.CanResetElement(Size,_group);
+        restore.Disabled=_showChoices || !_game.Prefs.Placement.CanResetElement(Size,_group);
         restore.Modulate=restore.Disabled?DisabledTint:Colors.White;
         var reset=_controls["Reset"];
         reset.Disabled=!_game.Prefs.Placement.CanResetAll;
@@ -442,16 +516,29 @@ public partial class Wa2HudEditor : Control
         if(_contextHint==null)return;
         bool controller=Wa2ControllerSettings.ControllerPresent;
         _controllerHint.Visible=controller;
+        _controllerHint.Position=new Vector2(_safe.Position.X+8,_safe.End.Y-26);
+        _controllerHint.Size=new Vector2(_safe.Size.X-16,24);
         if(controller)_controllerHint.SetMode(_preview?"preview":ControllerAdjusting?_resize?"resize":"move":"toolbar",
             !_controls["Restore"].Disabled);
         if(_preview)_controls["Edit"].Visible=!controller;
-        string detail=_group switch {
-            "dock"=>$"{(Wa2DockStyle)(_game.Prefs.Placement.PreviewDockStyle??_game.Prefs.GetConfig("dock_style"))} dock · Select Dock again to switch preview",
+        string detail=_showChoices?"":_group switch {
+            "dock"=>DockPreviewHint(),
+            "dialogue"=>Wa2MenuText.Local("Select Dialogue again for the full-page reader","テキストをもう一度選ぶと全画面表示になります"),
+            "reader" when _readerLayout==Wa2ReaderLayout.Scripted=>Wa2MenuText.Local("Select Scripted again for the dialogue window","脚本表示をもう一度選ぶとテキストウィンドウに戻ります"),
+            "reader"=>Wa2MenuText.Local("Select Reader again for scripted full-page scenes","リーダーをもう一度選ぶと脚本の全画面表示になります"),
             "scene" or "cast" when _bridge.LayoutSample!=null && Size.Y>Size.X=>
                 _group=="scene"?"Select Scene again to preview portraits":"Select Portraits again to preview the original framing",
             _=>""};
         _contextHint.Text=detail;
-        _contextHint.Visible=detail.Length>0 && !_preview && !controller;
+        bool overlapsReader=_group=="reader" && _bridge.SharedReader.InputRect.Intersects(_contextHint.GetGlobalRect());
+        _contextHint.Visible=detail.Length>0 && !_preview && !controller && !overlapsReader;
+    }
+
+    private string DockPreviewHint()
+    {
+        string style=((Wa2DockStyle)(_game.Prefs.Placement.PreviewDockStyle??_game.Prefs.GetConfig("dock_style"))).ToString();
+        return Wa2MenuText.Local($"{style} dock · Select Dock again to switch preview",
+            $"{Wa2MenuText.Display(style)}・コマンドをもう一度選ぶと表示を切り替えます");
     }
 
     private void StyleButtons()
@@ -459,18 +546,39 @@ public partial class Wa2HudEditor : Control
         if(_controls.Count==0)return;
         var shown=new HashSet<Wa2Button>();
         _chrome.Modulate=IdleControls;
-        const float rowHeight=44,toolbarHeight=3*rowHeight;
         float width=Math.Min(390,_safe.Size.X-12);
         float x=_safe.GetCenter().X-width/2;
-        float top=_toolsBelow?_safe.End.Y-toolbarHeight:_safe.Position.Y;
-        var hintPosition=new Vector2(x,_preview?_safe.End.Y-26:_toolsBelow?top-24:top+toolbarHeight);
-        _controllerHint.Position=_contextHint.Position=hintPosition;
-        _controllerHint.Size=_contextHint.Size=new Vector2(width,24);
+        float top=_toolsBelow?_safe.End.Y-ToolbarHeight-(Wa2ControllerSettings.ControllerPresent?24:0):_safe.Position.Y;
+        var hintPosition=new Vector2(x,_preview?_safe.End.Y-26:_toolsBelow?top-24:top+ToolbarHeight);
+        _contextHint.Position=hintPosition;
+        _contextHint.Size=new Vector2(width,24);
+
+        string Caption(string label)=>label switch {
+            "Scene" when _experimental=>"Portraits",
+            "Dialogue" when _readerLayout==Wa2ReaderLayout.Scripted=>"Scripted",
+            "Dialogue" when FullPage=>"Reader","Size"=>"Resize",_=>label};
 
         void Row(string[] labels,float y)
         {
             float cell=width/labels.Length;
             float xPosition=x;
+            bool tabs=ReferenceEquals(labels,ElementTabs);
+            bool tabIcons=cell>=72;
+            float tabLeft=tabIcons?23:5;
+            const float tabRight=14;
+            var tabWidths=new float[labels.Length];
+            float tabTotal=0;
+            if(tabs)
+            {
+                for(int i=0;i<labels.Length;i++)
+                {
+                    var caption=_controls[labels[i]].GetChild<Wa2MobileSettingsButtonArt>(0).Caption;
+                    caption.Text=Caption(labels[i]);
+                    caption.FontSize=labels[i]=="Choices"?13:14;
+                    tabWidths[i]=caption.NaturalWidth+tabLeft+tabRight+8;
+                    tabTotal+=tabWidths[i];
+                }
+            }
             // Longer tool captions need more room beside the icon on a
             // compact phone. Keep the short tools full-height and readable.
             float captionRoom=labels.Length==5?Mathf.Clamp((72-cell)*.55f,0,6):0;
@@ -478,30 +586,51 @@ public partial class Wa2HudEditor : Control
             {
                 string label=labels[i];
                 var button=_controls[label];
-                float span=cell+(label switch {
+                float span=tabs?width*tabWidths[i]/tabTotal:cell+(label switch {
                     "Restore" or "Preview"=>captionRoom,
                     "Move" or "Snap"=>-captionRoom,
                     _=>0});
                 button.Position=new Vector2(xPosition+1.5f,y);
-                button.Size=new Vector2(span-3,rowHeight);
+                button.Size=new Vector2(span-3,RowHeight);
                 xPosition+=span;
                 button.Show();shown.Add(button);
                 button.Disabled=label switch {
                     "Scene"=>!SceneAvailable(),"Dialogue"=>_availability?.Reader!=true,"Dock"=>_availability?.Dock!=true,
-                    "Restore"=>!_game.Prefs.Placement.CanResetElement(Size,_group),"Reset"=>!_game.Prefs.Placement.CanResetAll,_=>false};
+                    "Move" or "Size" or "Snap"=>_showChoices,
+                    "Reset"=>!_game.Prefs.Placement.CanResetAll,_=>false};
                 button.Modulate=button.Disabled?DisabledTint:Colors.White;
-                string caption=label switch {
-                    "Scene" when _experimental=>"Portraits","Dialogue" when _book=>"Reader","Size"=>"Resize",_=>label};
+                string caption=Caption(label);
                 button.AccessibilityName=label switch {
                     "Toolbar"=>_toolsBelow?"Raise toolbar":"Lower toolbar",
                     "Snap"=>_snap?"Snap on":"Snap off",
                     "Restore"=>"Restore selected element",
                     "Reset"=>"Reset all elements",
+                    "Choices"=>"Preview three dialogue choices",
                     _=>caption};
                 var art=button.GetChild<Wa2MobileSettingsButtonArt>(0);
                 art.Caption.Text=caption;
+                if(tabs)
+                {
+                    // Keep the caption clear of the glyph and the sloping
+                    // edge without clipping the outer characters.
+                    var glyph=art.GetNode<Control>("Glyph");
+                    glyph.Visible=tabIcons;
+                    glyph.Position=new Vector2(4,0);
+                    glyph.Size=new Vector2(17,RowHeight);
+                    glyph.QueueRedraw();
+                    float available=Math.Max(1,button.Size.X-tabLeft-tabRight);
+                    float textWidth=art.Caption.NaturalWidth+4;
+                    float scale=Math.Min(1,available/textWidth);
+                    art.Caption.Position=new Vector2(tabLeft,(RowHeight-RowHeight*scale)/2);
+                    art.Caption.Size=new Vector2(available/scale,RowHeight);
+                    art.Caption.Scale=new Vector2(scale,scale);
+                    art.Caption.QueueRedraw();
+                }
+                else CenterToolCaption(art);
                 art.Selected=label switch {
-                    "Scene"=>_group is "scene" or "cast","Dialogue"=>_group is "reader" or "dialogue","Dock"=>_group=="dock",
+                    "Scene"=>!_showChoices && _group is "scene" or "cast",
+                    "Dialogue"=>!_showChoices && _group is "reader" or "dialogue",
+                    "Choices"=>_showChoices,"Dock"=>!_showChoices && _group=="dock",
                     "Snap"=>_snap,"Size"=>_resize,"Move"=>!_resize,"Toolbar"=>_toolsBelow,_=>false};
                 art.QueueRedraw();
             }
@@ -512,12 +641,13 @@ public partial class Wa2HudEditor : Control
             var edit=_controls["Edit"];
             edit.Position=new Vector2(_safe.End.X-86,_toolsBelow?_safe.End.Y-44:_safe.Position.Y);
             edit.Size=new Vector2(82,44);edit.Show();shown.Add(edit);
+            CenterToolCaption(edit.GetChild<Wa2MobileSettingsButtonArt>(0));
         }
         else
         {
             Row(ElementTabs,top);
-            Row(new[]{"Move","Size","Snap","Restore","Preview"},top+rowHeight);
-            Row(new[]{"Reset","Cancel","Apply"},top+2*rowHeight);
+            Row(new[]{"Move","Size","Snap","Restore","Preview"},top+RowHeight);
+            Row(new[]{"Reset","Cancel","Apply"},top+2*RowHeight);
             UpdateApply();
         }
         foreach(var button in _controls.Values)
@@ -531,7 +661,7 @@ public partial class Wa2HudEditor : Control
         "cast"=>_bridge.CastPlacementBand,
         _=>_bridge.LayoutSample?.SceneFrame??new Rect2(_game.Position,_game.Size*_game.Scale)
     };
-    private bool GroupVisible()=>_group switch {"scene" or "cast"=>SceneAvailable(),"dock"=>_availability?.Dock==true,_=>_availability?.Reader==true};
+    private bool GroupVisible()=>!_showChoices && (_group switch {"scene" or "cast"=>SceneAvailable(),"dock"=>_availability?.Dock==true,_=>_availability?.Reader==true});
     public override void _Draw()
     {
         if(_game==null || _preview || _pending!=Confirmation.None || !GroupVisible())return;
@@ -584,7 +714,7 @@ public partial class Wa2HudEditor : Control
             if(neighbor){Match(start+length,lo-6);if(!resize)Match(start,hi+6);}
         }
         Compare(_safe,false);
-        foreach(string other in new[]{_experimental?"cast":"scene",_book?"reader":"dialogue","dock"}){
+        foreach(string other in new[]{_experimental?"cast":"scene",FullPage?"reader":"dialogue","dock"}){
             if(other==_group || (other is "cast" or "scene") && !SceneAvailable())continue;
             var rect=TargetRect(other);
             if(rect.HasArea())Compare(rect,true);

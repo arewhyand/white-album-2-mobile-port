@@ -34,7 +34,7 @@ public partial class OptionsMenu
         var guide=new NinePatchRect {
             Name=name,ClipContents=true,
             MouseFilter=MouseFilterEnum.Ignore,SelfModulate=new Color(1.12f,1.33f,1.37f),
-            Texture=new AtlasTexture { Atlas=atlas,Region=new Rect2(0,432,1024,32) },
+            Texture=new AtlasTexture { Atlas=atlas,Region=new Rect2(0,432,1024,32),FilterClip=true },
             // Keep the complete Japanese/English caption on its own slice.
             // Extra height and width come from the unprinted body of the strip.
             PatchMarginLeft=260,PatchMarginRight=32,PatchMarginTop=27,PatchMarginBottom=3
@@ -52,7 +52,7 @@ public partial class OptionsMenu
         text.Material=ink;
         var caption=text;
         caption.Draw+=()=>{
-            var face=Wa2MenuTypography.Context;
+            var face=caption.GetThemeFont("font");
             int fontSize=caption.GetThemeFontSize("font_size");
             float pitch=face.GetHeight(fontSize);
             float height=Math.Max(1,caption.GetVisibleLineCount())*pitch;
@@ -75,19 +75,23 @@ public partial class OptionsMenu
 
     internal static void SizeOptionsGuide(NinePatchRect guide,Label text,Vector2 size)
     {
-        guide.Scale=Vector2.One;
-        guide.PatchMarginLeft=Math.Min(260,(int)size.X-32);
-        guide.Size=size;
-        // The atlas caption uses the first 19 pixels. Center the description
-        // across the band below it at every width, including landscape.
+        // Keep both cap slices intact. Moving the patch boundary into the
+        // left cap would stretch the tail of the bilingual guide heading.
+        float minimumWidth=guide.PatchMarginLeft+guide.PatchMarginRight+1;
+        float scale=Math.Min(1,size.X/minimumWidth);
+        guide.Scale=Vector2.One*scale;
+        guide.Size=size/scale;
         const float inset=12, captionBottom=23, lowerMargin=4;
-        text.Position=new Vector2(inset,captionBottom);
+        text.Scale=Vector2.One/scale;
+        text.Position=new Vector2(inset,captionBottom)/scale;
         text.Size=size-new Vector2(inset*2,captionBottom+lowerMargin);
         SetOptionsGuideText(text,text.Text);
     }
 
     internal static void SetOptionsGuideText(Label text,string description)
     {
+        description=Wa2MenuText.Display(description);
+        text.AddThemeFontOverride("font",Wa2MenuTypography.ForText(Wa2MenuTypography.Context,description,Wa2MenuText.Japanese));
         text.Text=description;
         int size=text.Size.X>=546?15:text.Size.X<276?12:13;
         for(;size>=10;size--)
@@ -117,7 +121,8 @@ public partial class OptionsMenu
                 !_engine.UiMgr.UiQueue.TryPeek(out var top) || top!=this)return;
             SetOptionsGuideText(_optionDetailText,action==null?help:PhoneSettings.ConfigurationDetail(action,help));
         }
-        if(OS.GetName()!="iOS")target.MouseEntered+=Describe;
+        if(target is Wa2Button wa2Button)wa2Button.DescribeHover+=Describe;
+        else if(OS.GetName()!="iOS")target.MouseEntered+=Describe;
         target.FocusEntered+=Describe;
         if(target is BaseButton button)button.Pressed+=Describe;
         else target.GuiInput+=input=>{

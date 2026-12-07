@@ -22,11 +22,14 @@ public partial class Wa2RemoteNavigation : Control
     private Wa2PhoneUi _phone;
     private Wa2MobileDock _controllerDock;
     private (int Device,ulong Started)? _recoveryHold;
+    private (int Device,JoyButton Button)? _recoveryChoice;
 
     private Wa2ControllerAssignment Assignment=>ActiveScope() as Wa2ControllerAssignment;
     private Wa2Button _lastDockButton;
     private BaseButton _heldConfirm;
     private Wa2Button _heldChoice;
+    private Action _clearConfirmVisual;
+    private CGViewer _heldGalleryArtwork;
     private (int Device,JoyButton Button)? _confirmInput;
     private Vector2I _stick;
     private (Control Scope,string Page,int Device,JoyButton? Button,Vector2I Direction)? _heldNavigation;
@@ -39,6 +42,7 @@ public partial class Wa2RemoteNavigation : Control
     private Wa2ControllerFocusLight _rowLight,_fadingRowLight;
     private readonly HashSet<int> _touchContacts=new();
     private readonly Dictionary<Control,string> _titleFocus=new();
+    private readonly Dictionary<BasePage,BaseButton> _extrasFocus=new();
     private Control _clearedTitle;
     private ulong _lastBacklogInput;
     private readonly HashSet<(int Device,JoyAxis Axis)> _heldTriggers=new();
@@ -54,6 +58,7 @@ public partial class Wa2RemoteNavigation : Control
     {
         Input.JoyConnectionChanged-=OnJoyConnection;
         ResetTouchContacts();
+        EndConfirm(false);
         ClearFocusLight();
     }
     internal void UsePhoneUi(Wa2PhoneUi phone)
@@ -67,6 +72,7 @@ public partial class Wa2RemoteNavigation : Control
     {
         if(!connected)_heldTriggers.RemoveWhere(trigger=>trigger.Device==device);
         if(!connected && _recoveryHold?.Device==device)_recoveryHold=null;
+        if(!connected && _recoveryChoice?.Device==device)_recoveryChoice=null;
         if(!connected && Assignment is { } assignment && assignment.Device==device)assignment.Cancel();
         if(!connected && Wa2ControllerSettings.ActiveDevice==device)StopControllerInput();
         Wa2ControllerSettings.RefreshConnectedControllers();
@@ -83,6 +89,8 @@ public partial class Wa2RemoteNavigation : Control
             _heldSetting=null;
             _heldNavigation=null;
             _recoveryHold=null;
+            _recoveryChoice=null;
+            _heldTriggers.Clear();
             Assignment?.Cancel();
             _stick=Vector2I.Zero;
             _historyStick=0;
@@ -125,6 +133,9 @@ public partial class Wa2RemoteNavigation : Control
             !scope.IsAncestorOf(button) || setting?.CanFocus()==false)return false;
         if(scope is Wa2MobileDock dock && button is Wa2Button dockButton &&
             dockButton!=dock.RecoveryButton && !dock.ControllerButtonInView(dockButton))return false;
+        if(scope is CGModeMenu {UsesExtrasController:true,CGViewer.Visible:true} ||
+            scope is VoiceMessageMenu {UsesExtrasController:true,VoiceTexture.Visible:true} voice && button!=voice.ControllerZoom)
+            return false;
         for (Node node = button; node != null; node = node.GetParent())
         {
             if (node is CanvasItem item && item.Modulate.A < 0.1f) return false;
@@ -138,6 +149,21 @@ public partial class Wa2RemoteNavigation : Control
         if(scope==null || scope is Wa2ControllerAssignment or Wa2HudEditor { InPreview:true })return new();
         if(UseConfigurationNavigation(scope))return ConfigurationButtons(scope);
         if(Wa2ControllerSettings.ControllerPresent && IsMobileHistory(scope))return BacklogVoices(scope);
+        if(Wa2ControllerSettings.ActiveDevice.HasValue && scope is BasePage {UsesExtrasController:true} extras)
+        {
+            if(extras.AnimationPlayer.IsPlaying())return new();
+            IEnumerable<Wa2Button> content=extras switch {
+                CGModeMenu {CGViewer.Visible:true}=>Array.Empty<Wa2Button>(),
+                BasePage {MobileGallery:{ } gallery}=>gallery.VisibleTiles,
+                CGModeMenu cg=>cg.CGSlots.GetChildren().OfType<Wa2Button>(),
+                SceneReplayMenu replay=>replay.SceneSlots.GetChildren().OfType<Wa2Button>(),
+                BgmModeMenu music=>music.NavigationTracks(0),
+                VoiceMessageMenu {VoiceTexture.Visible:true} voice=>new[]{voice.ControllerZoom},
+                VoiceMessageMenu voice=>voice.CharacterButtons,
+                _=>Array.Empty<Wa2Button>()
+            };
+            return content.Where(button=>Available(button,scope)).Cast<BaseButton>().ToList();
+        }
         if(scope is Wa2MobileDock dock)
         {
             var buttons=dock.ControllerButtons.Where(button=>Available(button,dock)).Cast<BaseButton>().ToList();
@@ -158,6 +184,8 @@ public partial class Wa2RemoteNavigation : Control
             _heldSetting=null;
         }
         _focused = button;
+        if(_scope is BasePage {UsesExtrasController:true} extras &&
+            (extras is not VoiceMessageMenu voice || button!=voice.ControllerZoom))_extrasFocus[extras]=button;
         if(IsTitleScope(_scope))_titleFocus[_scope]=SettingKey(button);
         if(_scope is Wa2HudEditor editor)editor.LastControllerTool=button;
         if(_scope is BackLogMenu {UsesSharedMobileLayout:true} history)history.RevealControllerVoice(button);
@@ -392,6 +420,7 @@ public partial class Wa2RemoteNavigation : Control
         {
             if(touch.Pressed && !touch.Canceled)
             {
+                Wa2Button.ClearPointerHover();
                 _touchContacts.Add(touch.Index);
                 if(Wa2ControllerSettings.ControllerPresent)Wa2ControllerSettings.KeepControllerFooterForTouch=true;
                 StopControllerInput();
@@ -399,7 +428,11 @@ public partial class Wa2RemoteNavigation : Control
             else
             {
                 _touchContacts.Remove(touch.Index);
-                if(_touchContacts.Count==0)Wa2ControllerSettings.KeepControllerFooterForTouch=false;
+                if(_touchContacts.Count==0 && Wa2ControllerSettings.KeepControllerFooterForTouch)
+                {
+                    Wa2ControllerSettings.KeepControllerFooterForTouch=false;
+                    if(Phone is { } phone)Callable.From(phone.RefreshControllerMenuLayout).CallDeferred();
+                }
             }
             return;
         }
@@ -485,7 +518,7 @@ public partial class Wa2RemoteNavigation : Control
 
     private void HandleControllerAxis(InputEventJoypadMotion axis)
     {
-        if(ControllerInputCovered())return;
+        if(ControllerInputCovered()){EndConfirm(false);return;}
         var game=Wa2EngineMain.Engine;
         if(game?.UiMgr.Transition.Busy==true || Phone?.HandleControllerMovie(game,axis.Device)==true)return;
         var axisScope=ActiveScope();
@@ -530,7 +563,7 @@ public partial class Wa2RemoteNavigation : Control
             ControllerUsed(axis.Device);
             var direction=new Vector2I(axis.Axis==JoyAxis.LeftX?step:0,axis.Axis==JoyAxis.LeftY?step:0);
             MoveControllerFocus(direction.X,direction.Y);
-            if(direction.X!=0 && axisScope is not Wa2HudEditor)BeginSettingRepeat(axis.Device,null,step);
+            if(direction.X!=0 && axisScope is not (Wa2HudEditor or BasePage {UsesExtrasController:true}))BeginSettingRepeat(axis.Device,null,step);
             else BeginNavigationRepeat(axis.Device,null,direction);
         }
         GetViewport().SetInputAsHandled();
@@ -613,16 +646,18 @@ public partial class Wa2RemoteNavigation : Control
         var tabs=settings?PrimarySettingsTabs(scope):null;
         bool savePages=scope is LoadSaveMenu { HasControllerSaveGroups:true };
         bool history=IsMobileHistory(scope);
-        bool pageShortcuts=tabs!=null || savePages || history || scope is Wa2MobileExtrasMenu { IsControllerBindings:true };
+        bool extras=scope is BasePage {UsesExtrasController:true};
+        bool pageShortcuts=tabs!=null || savePages || history || extras || scope is Wa2MobileExtrasMenu { IsControllerBindings:true };
         JoyButton Key(Wa2ControllerAction action)=>pageShortcuts?Wa2ControllerSettings.OptionsButton(action):Wa2ControllerSettings.Button(action);
-        if((tabs!=null || savePages || history) && button.ButtonIndex is JoyButton.LeftShoulder or JoyButton.RightShoulder)
+        if((tabs!=null || savePages || history || extras) && button.ButtonIndex is JoyButton.LeftShoulder or JoyButton.RightShoulder)
         {
             EndConfirm(false);
             LeaveSetting();
             int direction=button.ButtonIndex==JoyButton.LeftShoulder?-1:1;
             if(history)ScrollControllerHistory(scope,direction,pageTurn:true);
             else if(tabs!=null)tabs.Adjust(direction);
-            else ((LoadSaveMenu)scope).StepControllerPage(direction);
+            else if(savePages)((LoadSaveMenu)scope).StepControllerPage(direction);
+            else StepExtrasControllerPage((BasePage)scope,direction);
         }
         else if(button.ButtonIndex==Key(Wa2ControllerAction.Confirm))
         {
@@ -678,7 +713,7 @@ public partial class Wa2RemoteNavigation : Control
             {
                 _heldSetting=null;
                 MoveControllerFocus(direction.X,direction.Y);
-                if(direction.X!=0)BeginSettingRepeat(button.Device,button.ButtonIndex,direction.X);
+                if(direction.X!=0 && !extras)BeginSettingRepeat(button.Device,button.ButtonIndex,direction.X);
                 else BeginNavigationRepeat(button.Device,button.ButtonIndex,direction);
             }
         }
@@ -719,25 +754,37 @@ public partial class Wa2RemoteNavigation : Control
     {
         if(ActiveScope() is UIConfirm prompt && prompt.HasMeta("controller_recovery"))
         {
-            if(!input.Pressed)
+            if(input.ButtonIndex is not (JoyButton.A or JoyButton.B))return true;
+            var choice=(input.Device,input.ButtonIndex);
+            if(input.Pressed)_recoveryChoice=choice;
+            else if(_recoveryChoice==choice)
             {
+                _recoveryChoice=null;
                 if(input.ButtonIndex==JoyButton.A)prompt.OnConfirmBtnDown();
-                if(input.ButtonIndex==JoyButton.B)prompt.OnCancelBtnDown();
+                else prompt.OnCancelBtnDown();
             }
             return true;
         }
+        _recoveryChoice=null;
         if(input.ButtonIndex!=JoyButton.DpadRight || ActiveScope() is not Wa2MobileExtrasMenu { IsControllerBindings:true } settings)
         {
             if(input.Pressed)_recoveryHold=null;
             return false;
         }
-        if(input.Pressed)_recoveryHold??=(input.Device,Time.GetTicksMsec());
+        if(input.Pressed)
+        {
+            ControllerUsed(input.Device);
+            _recoveryHold??=(input.Device,Time.GetTicksMsec());
+        }
         else
         {
             var held=_recoveryHold;
             _recoveryHold=null;
             if(held is { } press && press.Device==input.Device && Time.GetTicksMsec()-press.Started>=700)
+            {
+                Wa2Haptics.Hold();
                 settings.RestoreControllerBindings?.Invoke();
+            }
         }
         return true;
     }
@@ -745,11 +792,15 @@ public partial class Wa2RemoteNavigation : Control
     private void ControllerUsed(int device)
     {
         if(IsMobileHistory(ActiveScope()))_lastBacklogInput=Time.GetTicksMsec();
-        if(!Wa2ControllerSettings.ActiveDevice.HasValue && ActiveScope() is LoadSaveMenu saves)
-            saves.ClearMobilePointerHover();
+        Wa2Button.ClearPointerHover();
+        if(ActiveScope() is OptionsMenu options)options.ClearPointerMeter();
         if(Wa2ControllerSettings.ActiveDevice!=device){EndConfirm(false);_heldSetting=null;_heldNavigation=null;Phone?.ControllerHudEditor?.ClearControllerSticks();}
+        bool entering=!Wa2ControllerSettings.ControllerPresent;
         Wa2ControllerSettings.ActiveDevice=device;
         _remoteActive=true;
+        // Let the input reach the current menu before its footer reflows and
+        // temporarily marks the save and music page controls as unavailable.
+        if(entering && Phone is { } phone)Callable.From(phone.RefreshControllerMenuLayout).CallDeferred();
     }
 
     private void StopControllerInput()
@@ -760,6 +811,7 @@ public partial class Wa2RemoteNavigation : Control
         _historyFreeScroll=false;
         Phone?.ControllerHudEditor?.EndControllerAdjustment(cancel:true);
         _recoveryHold=null;
+        _recoveryChoice=null;
         EndConfirm(false);
         _heldSetting=null;
         _heldNavigation=null;
@@ -770,6 +822,7 @@ public partial class Wa2RemoteNavigation : Control
             CloseControllerDock();
             ReleaseCurrentFocus();
             _focused=null;
+            Phone?.RefreshControllerMenuLayout();
         }
         _remoteActive=false;
         _stick=Vector2I.Zero;
@@ -797,6 +850,12 @@ public partial class Wa2RemoteNavigation : Control
             else Advance(game);
             return;
         }
+        if(scope is CGModeMenu {CGViewer.Visible:true} gallery)
+        {
+            _heldGalleryArtwork=gallery.CGViewer;
+            _confirmInput=(input.Device,input.ButtonIndex);
+            return;
+        }
         if(IsMobileHistory(scope) && !CanReplayControllerVoice(scope,_focused))return;
         var buttons=Buttons(scope);
         if(buttons.Count==0)return;
@@ -808,18 +867,60 @@ public partial class Wa2RemoteNavigation : Control
             if(EditingSetting(setting) && setting.Meter==null)
             {
                 _heldChoice=EditedChoice(setting);
-                _heldChoice?.EmitSignal(BaseButton.SignalName.ButtonDown);
+                if(_heldChoice!=null)BeginConfirmVisual(_heldChoice);
             }
         }
-        else _heldConfirm.EmitSignal(BaseButton.SignalName.ButtonDown);
+        else BeginConfirmVisual(_heldConfirm);
+    }
+
+    private void BeginConfirmVisual(BaseButton button)
+    {
+        // Install the hover artwork before borrowing the pressed variant.
+        if(_visualTarget!=button && Phone?.ControllerOwnsCanvas!=false)
+            UpdateFocusLight(button,0,true);
+        if(button is Wa2Button wa2)wa2.ControllerPressHeld=true;
+        if(button is TextureButton { TexturePressed:{ } pressed } texture)
+        {
+            var normal=texture.TextureNormal;
+            var focus=texture.TextureFocused;
+            texture.TextureNormal=pressed;
+            texture.TextureFocused=null;
+            _clearConfirmVisual=()=>{
+                if(!IsInstanceValid(texture))return;
+                if(texture.TextureNormal==pressed)texture.TextureNormal=normal;
+                if(texture.TextureFocused==null)texture.TextureFocused=focus;
+            };
+        }
+        else if(button is Button textButton)
+        {
+            // The setup screen uses native Godot styles instead of atlas artwork.
+            var normal=textButton.HasThemeStyleboxOverride("normal")?textButton.GetThemeStylebox("normal"):null;
+            var pressedStyle=textButton.GetThemeStylebox("pressed");
+            textButton.AddThemeStyleboxOverride("normal",pressedStyle);
+            _clearConfirmVisual=()=>{
+                if(!IsInstanceValid(textButton) || textButton.GetThemeStylebox("normal")!=pressedStyle)return;
+                if(normal!=null)textButton.AddThemeStyleboxOverride("normal",normal);
+                else textButton.RemoveThemeStyleboxOverride("normal");
+            };
+        }
+        button.EmitSignal(BaseButton.SignalName.ButtonDown);
     }
 
     private void EndConfirm(bool commit)
     {
         var button=_heldConfirm;
         _heldConfirm=null;_confirmInput=null;
+        var artwork=_heldGalleryArtwork;
+        _heldGalleryArtwork=null;
+        if(commit && IsInstanceValid(artwork) && ActiveScope() is CGModeMenu gallery && gallery.CGViewer==artwork)
+            artwork.ControllerAdvance();
         var heldChoice=_heldChoice;
         _heldChoice=null;
+        var actual=heldChoice??button as Wa2Button;
+        if(IsInstanceValid(actual))actual.ControllerPressHeld=false;
+        var restore=_clearConfirmVisual;
+        _clearConfirmVisual=null;
+        restore?.Invoke();
         if(IsInstanceValid(heldChoice))heldChoice.EmitSignal(BaseButton.SignalName.ButtonUp);
         if(!GodotObject.IsInstanceValid(button))return;
         var scope=ActiveScope();
@@ -864,14 +965,28 @@ public partial class Wa2RemoteNavigation : Control
             if(dy!=0)MoveThroughBacklog(scope,dy);
             return;
         }
+        if(dy!=0 && scope is Wa2SetupPage setup && setup.ScrollDocument(dy))return;
+        if(dy!=0 && scope is Wa2MobileExtrasMenu document && document.ScrollControllerDocument(dy))return;
         if(dy!=0 && scope is BackLogMenu or NovelBackLogMenu)
         {
             var bar=scope is BackLogMenu log?log.ScrollBar:((NovelBackLogMenu)scope).ScrollBar;
             bar.Value+=dy*Mathf.Max(1,(float)bar.Page*.16f);
             return;
         }
-        var buttons=Buttons(scope);
-        if(buttons.Count==0)return;
+        var gallery=scope is CGModeMenu {CGViewer.Visible:true}?null:(scope as BasePage)?.MobileGallery;
+        var music=scope as BgmModeMenu;
+        var extrasButtons=gallery?.NavigationTiles(dy)??music?.NavigationTracks(dy);
+        var buttons=extrasButtons!=null && _focused!=null?
+            extrasButtons.Where(button=>Available(button,scope)).Cast<BaseButton>().ToList():Buttons(scope);
+        if(buttons.Count==0)
+        {
+            if(dy!=0)
+            {
+                gallery?.ScrollController(dy);
+                music?.ScrollControllerTracks(dy);
+            }
+            return;
+        }
         if(UseConfigurationNavigation(scope))
         {
             if(dy!=0)_heldSetting=null;
@@ -881,8 +996,47 @@ public partial class Wa2RemoteNavigation : Control
         int index=buttons.IndexOf(_focused);
         var bounds=buttons.Select(ControllerBounds).ToArray();
         _scope=scope;
-        int next=scope is Wa2MobileDock or Wa2HudEditor?Wa2FocusNavigation.NextInRows(bounds,index,dx,dy):Wa2FocusNavigation.Next(bounds,index,dx,dy);
+        bool extras=scope is BasePage {UsesExtrasController:true};
+        bool spatial=extras || scope is Wa2MobileDock or Wa2HudEditor or TitleMenu {Special.Visible:true};
+        int next=spatial?Wa2FocusNavigation.NextInRows(bounds,index,dx,dy):Wa2FocusNavigation.Next(bounds,index,dx,dy);
+        if(extras && dy!=0 && next==index)
+        {
+            if(gallery!=null)
+            {
+                gallery.ScrollController(dy);
+                if(!gallery.TileInView((Wa2Button)buttons[index])){ReleaseCurrentFocus();_focused=null;}
+                return;
+            }
+            if(music!=null)
+            {
+                music.ScrollControllerTracks(dy);
+                if(!music.TrackInView((Wa2Button)buttons[index])){ReleaseCurrentFocus();_focused=null;}
+                return;
+            }
+        }
         Focus(buttons[next],playHover:true);
+    }
+
+    private void StepExtrasControllerPage(BasePage page,int direction)
+    {
+        if(page.AnimationPlayer.IsPlaying() || page is CGModeMenu {CGViewer.Visible:true})return;
+        var gallery=page.MobileGallery;
+        if(gallery!=null)
+        {
+            if(!gallery.StepPage(direction))return;
+        }
+        else if(page is BgmModeMenu music)
+        {
+            int previous=music.PageNumber;
+            (direction<0?music.PreBtn:music.NextBtn).EmitSignal(BaseButton.SignalName.Pressed);
+            if(music.PageNumber==previous)return;
+        }
+        else return;
+        ReleaseCurrentFocus();
+        _focused=null;
+        var buttons=gallery==null?Buttons(page):gallery.CurrentPageTiles
+            .Where(button=>gallery.TileInView(button) && Available(button,page)).Cast<BaseButton>().ToList();
+        if(buttons.Count>0)Focus(buttons[0]);
     }
 
     private void ToggleControllerDock(Wa2EngineMain game)
@@ -915,6 +1069,7 @@ public partial class Wa2RemoteNavigation : Control
         if(GodotObject.IsInstanceValid(_controllerDock)){CloseControllerDock();return;}
         EndConfirm(false);
         var scope=ActiveScope();
+        if(scope is Wa2SetupPage setup){setup.Close();return;}
         if(IsMobileHistory(scope))
         {
             _historyStick=0;
@@ -942,7 +1097,13 @@ public partial class Wa2RemoteNavigation : Control
         }
         if(scope is Wa2HudEditor editor){editor.ControllerBack();return;}
         if(scope is UIConfirm { Visible:true } prompt){prompt.OnCancelBtnDown();return;}
-        if(scope is Wa2MobileExtrasMenu { HasManualBack:true } extras){extras.Close();return;}
+        if(scope is Wa2MobileExtrasMenu extras){extras.Close();return;}
+        if(scope is BasePage {UsesExtrasController:true} extrasPage)
+        {
+            Wa2EngineMain.Engine?.SoundMgr.PlayMenuCue(extrasPage.ExitBtn.ClickStream??Wa2Resource.GetSeStream(9213));
+            extrasPage.Close();
+            return;
+        }
         if(scope is BasePage page && Available(page.ExitBtn,page)){page.ExitBtn.EmitSignal(BaseButton.SignalName.Pressed);return;}
         if(Phone!=null && Wa2EngineMain.Engine is { } game && game.UiMgr.UiQueue.TryPeek(out var top) && top==game.AdvMain)return;
         Back();

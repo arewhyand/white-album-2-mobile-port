@@ -23,10 +23,15 @@ public partial class DataSlot : Wa2Button
   public Wa2Label FirstSentenceLabel;
   private bool _hasStoryDate;
 
+  internal void SetSlotIndex(int index)
+  {
+    SlotIndex=index;
+    IdxLabel.Text=string.Format("{0:D2}",index+1);
+  }
+
   public void Update(int idx)
   {
-    SlotIndex=idx;
-    IdxLabel.Text = string.Format("{0:D2}", idx + 1);
+    SetSlotIndex(idx);
     var game=Wa2EngineMain.Engine;
     var saves=game.GameSav;
     string readablePath = saves.GetReadablePath(idx);

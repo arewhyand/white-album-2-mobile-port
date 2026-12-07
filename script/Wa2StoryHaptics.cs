@@ -1,18 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Runtime.InteropServices;
-using System.Text.Json;
 using Godot;
+using Pulse = Wa2Haptics.Pulse;
 
 internal static class Wa2StoryHaptics
 {
     internal const string Preference = "story_haptics";
-    private readonly record struct Pulse(float Strength, float Sharpness, float Duration = 0,
-        float Time = 0, float Attack = 0, float Release = 0);
-
     // The kick sound begins about 50 ms after the script starts the effect.
     private static readonly Pulse[] ShinKick = [
         new(.92f, .82f, Time: .050f),
@@ -33,11 +25,46 @@ internal static class Wa2StoryHaptics
         new(.68f, .46f, Time: .045f), new(.38f, .18f, .062f, .053f, Release: .020f)
     ];
 
-    [DllImport("__Internal")]
-    private static extern void wa2_phone_haptic([In] byte[] pattern,int length,[MarshalAs(UnmanagedType.LPUTF8Str)] string controller);
-
     private static bool Enabled(Wa2EngineMain game) =>
         game.Script != null && game.Prefs.GetConfig(Preference) == 1 && !game.CanSkip();
+
+    internal readonly record struct SceneCue(Wa2Script Script,uint Position,Wa2SceneFlashCues.Kind Kind);
+
+    internal static SceneCue? MatchSceneFlash(Wa2EngineMain game,Color color,bool holdWhite,int frames)
+    {
+        if(color!=Colors.White || !CanPlaySceneCue(game))return null;
+        var script=game.Script;
+        var kind=Wa2SceneFlashCues.Find(script.ScriptName,script.ScriptPos,holdWhite,frames);
+        return kind==Wa2SceneFlashCues.Kind.None?null:new SceneCue(script,script.ScriptPos,kind);
+    }
+
+    internal static void PlaySceneMessage(Wa2EngineMain game,int passage)
+    {
+        if(!CanPlaySceneCue(game))return;
+        var script=game.Script;
+        if(Wa2SceneFlashCues.IsVoicedAccent(script.ScriptName,script.ScriptPos,passage))
+            PlaySceneCue(game,new SceneCue(script,script.ScriptPos,Wa2SceneFlashCues.Kind.Accent),0);
+    }
+
+    internal static void PlaySceneCue(Wa2EngineMain game,SceneCue cue,float visibleSeconds)
+    {
+        if(!ReferenceEquals(game.Script,cue.Script) || !CanPlaySceneCue(game))return;
+        bool accent=cue.Kind==Wa2SceneFlashCues.Kind.Accent;
+        float duration=accent
+            ? Mathf.Clamp(visibleSeconds*.30f,.18f,.22f)
+            : Mathf.Clamp(visibleSeconds*.56f,.035f,.155f);
+        var pulse=accent
+            ? new Pulse(.66f,.31f,duration,Attack:.012f,Release:.050f)
+            : new Pulse(.38f,.55f,duration,Attack:.005f,Release:duration*.70f);
+        if(!Wa2Haptics.PlayStory([pulse]))return;
+#if DEBUG
+        if(Wa2UiInspection.Enabled)
+            GD.Print($"Story scene haptic {cue.Script.ScriptName} {cue.Position} {cue.Kind} {duration:F3}s");
+#endif
+    }
+
+    private static bool CanPlaySceneCue(Wa2EngineMain game) =>
+        game.State==Wa2EngineMain.GameState.GAME && !game.DemoMode && Enabled(game);
 
     // The common phone sounds retain the same meaning across the base and
     // localized banks. Shared landline/ringback sounds need scene context.
@@ -111,83 +138,10 @@ internal static class Wa2StoryHaptics
     private static void PlayPattern(Wa2Script script, int sound, Pulse[] pulses)
     {
         if (pulses is not { Length: > 0 }) return;
-        string controller=Wa2ControllerSettings.ActiveDevice is int device && Wa2ControllerSettings.StoryVibration?Input.GetJoyName(device):null;
-        if (OS.GetName() == "Android" && Engine.HasSingleton("Wa2Android"))
-            PlayAndroid(pulses,Engine.GetSingleton("Wa2Android"),controller);
+        if(!Wa2Haptics.PlayStory(pulses))return;
 #if DEBUG
         if (Wa2UiInspection.Enabled)
-            GD.Print($"Story haptic {script.ScriptName} {sound} {System.Text.Encoding.UTF8.GetString(Encode(pulses))}");
+            GD.Print($"Story haptic {script.ScriptName} {sound} {System.Text.Encoding.UTF8.GetString(Wa2Haptics.Encode(pulses))}");
 #endif
-        if (OS.GetName() != "iOS") return;
-        byte[] pattern=Encode(pulses);
-        wa2_phone_haptic(pattern,pattern.Length,controller);
-    }
-
-    private static float AndroidDuration(Pulse pulse) => pulse.Duration > 0 ? pulse.Duration : .025f;
-
-    private static void PlayAndroid(Pulse[] pulses,GodotObject android,string controller)
-    {
-        // Sample the authored envelope once. Android accepts it as a single waveform,
-        // so a second pulse can overlap the first without replacing it.
-        const int stepMillis = 5;
-        int endMillis = (int)Math.Ceiling(pulses.Max(pulse => pulse.Time + AndroidDuration(pulse)) * 1000);
-        var timings = new List<int>();
-        var amplitudes = new List<int>();
-        for (int elapsed = 0; elapsed < endMillis; elapsed += stepMillis)
-        {
-            float time = (elapsed + stepMillis * .5f) / 1000f;
-            float strength = 0;
-            foreach (var pulse in pulses)
-            {
-                float since = time - pulse.Time;
-                float remaining = AndroidDuration(pulse) - since;
-                if (since < 0 || remaining <= 0) continue;
-                float attack = pulse.Attack > 0 ? Math.Min(1, since / pulse.Attack) : 1;
-                float release = pulse.Release > 0 ? Math.Min(1, remaining / pulse.Release) : 1;
-                strength = Math.Max(strength, pulse.Strength * Math.Min(attack, release));
-            }
-            int amplitude = Mathf.RoundToInt(Mathf.Clamp(strength, 0, 1) * 255);
-            int duration = Math.Min(stepMillis, endMillis - elapsed);
-            if (amplitudes.Count > 0 && amplitudes[^1] == amplitude) timings[^1] += duration;
-            else { timings.Add(duration); amplitudes.Add(amplitude); }
-        }
-        android.Call("playStoryHaptic",timings.ToArray(),amplitudes.ToArray(),controller??"");
-    }
-    private static byte[] Encode(Pulse[] pulses)
-    {
-        using var buffer=new MemoryStream();
-        using(var writer=new Utf8JsonWriter(buffer))
-        {
-            writer.WriteStartObject();
-            writer.WriteNumber("Version",1);
-            writer.WriteStartArray("Pattern");
-            foreach(var pulse in pulses)
-            {
-                writer.WriteStartObject();
-                writer.WriteStartObject("Event");
-                writer.WriteString("EventType",pulse.Duration>0?"HapticContinuous":"HapticTransient");
-                writer.WriteNumber("Time",pulse.Time);
-                if(pulse.Duration>0)writer.WriteNumber("EventDuration",pulse.Duration);
-                writer.WriteStartArray("EventParameters");
-                Parameter(writer,"HapticIntensity",pulse.Strength);
-                Parameter(writer,"HapticSharpness",pulse.Sharpness);
-                if(pulse.Attack>0)Parameter(writer,"AttackTime",pulse.Attack);
-                if(pulse.Release>0)Parameter(writer,"ReleaseTime",pulse.Release);
-                writer.WriteEndArray();
-                writer.WriteEndObject();
-                writer.WriteEndObject();
-            }
-            writer.WriteEndArray();
-            writer.WriteEndObject();
-        }
-        return buffer.ToArray();
-    }
-
-    private static void Parameter(Utf8JsonWriter writer,string id,float value)
-    {
-        writer.WriteStartObject();
-        writer.WriteString("ParameterID",id);
-        writer.WriteNumber("ParameterValue",value);
-        writer.WriteEndObject();
     }
 }

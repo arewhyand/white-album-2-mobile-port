@@ -19,10 +19,9 @@ public partial class Wa2SpecialMenu : Control
     private TextureRect _street, _logo, _credit, _heading, _hint;
     private Texture2D _glows, _sectionArt, _letters;
     private Texture2D _hintSheet;
-    private Wa2Button _heldRow, _hoverRow, _focusRow, _hintRow, _touchHintRow;
+    private Wa2Button _hoverRow, _focusRow, _hintRow;
     private Wa2Button _coveredRow;
     private Texture2D _coveredRowNormal;
-    private Vector2 _hintTouchStart;
     private enum HintInput { Mouse, Touch, Focus }
     private HintInput _hintInput=HintInput.Mouse;
     private AudioStream _selectSound, _confirmSound;
@@ -33,9 +32,19 @@ public partial class Wa2SpecialMenu : Control
     private Tween _sectionFade;
     private int _destination;
     private static readonly string[] Sections = { "Title Menu", "Mini After Story", "Digital Novel", "Voice Drama", "Extra Episode" };
-    private static readonly string[] DramaNames = { "Before the Festival", "Day of the Festival", "One-Night Triumphant Return",
-        "Reunion and Redemption During New Year", "New Year’s Eve 2016", "Bedtime Stories" };
-    internal static string DramaTitle(int collection)=>DramaNames[collection-80];
+    private static readonly (string English,string Japanese)[] DramaNames = {
+        ("Before the Festival","祭りの前～ふたりの二十四時間～"),
+        ("Day of the Festival","祭りの日～舞台の下の物語～"),
+        ("One-Night Triumphant Return","一泊二日の凱旋"),
+        ("Reunion and Redemption During New Year","再会と贖罪のニューイヤー"),
+        ("New Year’s Eve 2016","2016年の大晦日"),
+        ("Bedtime Stories","幸せの日～ベッドの上の物語～")
+    };
+    internal static string DramaTitle(int collection)
+    {
+        var title=DramaNames[collection-80];
+        return Wa2MenuText.Local(title.English,title.Japanese);
+    }
     private static readonly string[][] Stories = {
         Array.Empty<string>(), new[]{"6001","6101"}, new[]{"5400","5000","5300","5200","5100","7300","7000","7100","7200"},
         Array.Empty<string>(), new[]{"4000"}
@@ -95,10 +104,12 @@ public partial class Wa2SpecialMenu : Control
         AddChild(_track);
         _track.Bar.Changed += RefreshTrack;
         _track.Bar.ValueChanged += _ => _track.QueueRedraw();
-        _touchList = new Wa2MobileTouchList { Scroll=_scroll, Buttons=()=>_entries.GetChildren().OfType<Wa2Button>().ToArray(), Active=CanInteract };
-        _touchList.PressCanceled=()=>{_touchHintRow=_heldRow=null;RefreshHint();};
+        _touchList = new Wa2MobileTouchList { Scroll=_scroll, Buttons=()=>_entries.GetChildren().OfType<Wa2Button>().ToArray(),
+            Active=CanInteract,ScrollGestureChanged=_track.SetScrollInteraction,ScrollAttempt=_track.FlashScrollIndicator };
+        _touchList.PressCanceled=()=>{_hoverRow=null;RefreshHint();};
         AddChild(_touchList);
         _track.UserInteraction=_touchList.CancelLayoutRestore;
+        _track.GripChanged=_touchList.SetScrollbarGrip;
         var backRow = new BoxContainer { Vertical=true, Name="Navigation", Alignment=BoxContainer.AlignmentMode.Center };
         backRow.AddThemeConstantOverride("separation",0);
         AddChild(backRow);
@@ -194,7 +205,7 @@ public partial class Wa2SpecialMenu : Control
             for(int i=0;i<DramaNames.Length;i++)
             {
                 int id=80+i;
-                var button=AddRow(_entries,DramaNames[i],"DramaCollection"+id,14+i,()=>OpenRadioDramas(id));
+                var button=AddRow(_entries,DramaTitle(id),"DramaCollection"+id,14+i,()=>OpenRadioDramas(id));
                 SetAvailable(button,Wa2DramaPlayer.HasAvailableAudio(id));
             }
         }
@@ -224,8 +235,8 @@ public partial class Wa2SpecialMenu : Control
         {
             var choices=_entries.GetChildren().OfType<Wa2Button>().Where(button=>!button.Disabled).ToArray();
             if(choices.Length>0)ControllerList=Wa2SettingFocus.Add(this,new Wa2SettingFocus {
-                Name="ControllerCatalogList",Key="catalog-list",AccessibilityName=Sections[section],
-                FocusFrame=_scroll,Choices=choices},_scroll.GetIndex()+1);
+                Name="ControllerCatalogList",Key="catalog-list",AccessibilityName=Wa2MenuText.Display(Sections[section]),
+                FocusFrame=_scroll,HighlightFrame=true,Choices=choices},_scroll.GetIndex());
         }
         if(_viewport.X>0)Layout(_viewport,_safe);
     }
@@ -251,6 +262,7 @@ public partial class Wa2SpecialMenu : Control
             int height=40;
             if(Wa2GameData.Current.Language=="en"){y=Math.Max(0,y-1);height=39;}
             var cell=Region(_letters,y,400,height);
+            if(navigation)cell.Region=NavigationInk(y,height);
             cell.FilterClip=true;
             lettering=Artwork(button,cell);
             lettering.Name="CatalogLettering";
@@ -263,11 +275,16 @@ public partial class Wa2SpecialMenu : Control
             button.CustomMinimumSize=new Vector2(0,NavigationButtonHeight);
             if(lettering!=null)
             {
-                // Keep the mounted lettering and its yellow focus variant.
-                lettering.Scale=Vector2.One*1.37f;
-                void CenterLettering()=>lettering.PivotOffset=lettering.Size/2;
-                lettering.Resized+=CenterLettering;
-                CenterLettering();
+                // Fit the visible lettering instead of scaling its full-width atlas cell.
+                lettering.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
+                void FitLettering()
+                {
+                    float height=Math.Min(24,button.Size.Y);
+                    lettering.Position=new Vector2(6,(button.Size.Y-height)/2);
+                    lettering.Size=new Vector2(Math.Max(1,button.Size.X-12),height);
+                }
+                button.Resized+=FitLettering;
+                FitLettering();
             }
             else if(button.FindChild("NavigationLabel",true,false) is Label caption)
                 caption.AddThemeFontSizeOverride("font_size",23);
@@ -275,18 +292,24 @@ public partial class Wa2SpecialMenu : Control
         if(row>=0)
         {
             button.SetMeta("caption_row",row);
-            if(lettering!=null)button.ControllerHoverFeedback=_=>RefreshHint();
-            // Touch-emulated mouse hover can linger after returning from the player.
-            button.TextureHover=name.StartsWith("DramaCollection",StringComparison.Ordinal)
+            button.HoverArtwork=name.StartsWith("DramaCollection",StringComparison.Ordinal)
                 ?button.TextureNormal:button.TexturePressed;
-            button.ButtonDown+=()=>{_heldRow=button;RefreshHint();};
-            button.ButtonUp+=()=>{if(_heldRow==button)_heldRow=null;RefreshHint();};
-            button.MouseEntered+=()=>{_hoverRow=button;RefreshHint();};
-            button.MouseExited+=()=>{if(_hoverRow==button)_hoverRow=null;RefreshHint();};
+            button.AuthoredHoverChanged+=active=>{if(active)_hoverRow=button;else if(_hoverRow==button)_hoverRow=null;RefreshHint();};
             button.FocusEntered+=()=>{_focusRow=button;RefreshHint();};
             button.FocusExited+=()=>{if(_focusRow==button)_focusRow=null;RefreshHint();};
         }
         return button;
+    }
+
+    private Rect2 NavigationInk(int y,int height)
+    {
+        var original=new Rect2I(0,y,400,height);
+        using var sheet=_letters.GetImage();
+        using var normal=sheet.GetRegion(original);
+        using var selected=sheet.GetRegion(new Rect2I(400,y,400,height));
+        var blank=new Rect2I(Vector2I.Zero,original.Size);
+        var ink=normal.GetUsedRect().Merge(selected.GetUsedRect()).Grow(1).Intersection(blank);
+        return ink.HasArea() ? new Rect2(ink.Position+original.Position,ink.Size) : original;
     }
 
     private static void FitTitleRow(Wa2Button button,string detail,TextureRect lettering,float minimumHeight)
@@ -336,23 +359,8 @@ public partial class Wa2SpecialMenu : Control
         if(!IsVisibleInTree())return;
         switch(input)
         {
-            case InputEventScreenTouch { Index:0 } touch:
+            case InputEventScreenTouch { Index:0 } or InputEventScreenDrag { Index:0 } or InputEventMouseButton {Device:-1}:
                 _hintInput=HintInput.Touch;
-                _touchHintRow=null;
-                if(touch.Pressed && !touch.Canceled && CanInteract())
-                {
-                    _hintTouchStart=touch.Position;
-                    if(_categoryContinue.IsVisibleInTree() && _categoryContinue.GetGlobalRect().HasPoint(touch.Position))_touchHintRow=_categoryContinue;
-                    else if(_categoryOptions.IsVisibleInTree() && _categoryOptions.GetGlobalRect().HasPoint(touch.Position))_touchHintRow=_categoryOptions;
-                    else if(_back.IsVisibleInTree() && _back.GetGlobalRect().HasPoint(touch.Position))_touchHintRow=_back;
-                    else if(_scroll.GetGlobalRect().HasPoint(touch.Position))
-                        _touchHintRow=_entries.GetChildren().OfType<Wa2Button>().FirstOrDefault(button=>
-                            !button.Disabled && button.GetGlobalRect().HasPoint(touch.Position));
-                }
-                break;
-            case InputEventScreenDrag { Index:0 } drag:
-                _hintInput=HintInput.Touch;
-                if(drag.Position.DistanceSquaredTo(_hintTouchStart)>64)_touchHintRow=null;
                 break;
             case InputEventMouseMotion { Device:not -1 } or InputEventMouseButton { Device:not -1 }:
                 _hintInput=HintInput.Mouse;
@@ -367,7 +375,7 @@ public partial class Wa2SpecialMenu : Control
 
     private void ClearHint()
     {
-        _heldRow=_hoverRow=_focusRow=_touchHintRow=null;
+        _hoverRow=_focusRow=null;
         CommitReturnedFocus();
         SetHint(null);
     }
@@ -375,6 +383,7 @@ public partial class Wa2SpecialMenu : Control
     internal void ReturnFromCoveredPage()
     {
         if(!Wa2ControllerSettings.ControllerPresent)CommitReturnedFocus();
+        ApplyMotion();
     }
 
     internal void CommitReturnedFocus()
@@ -394,8 +403,7 @@ public partial class Wa2SpecialMenu : Control
             return;
         }
         bool controller=Wa2ControllerSettings.ActiveDevice.HasValue;
-        var row=controller?_heldRow??_focusRow:
-            _hintInput==HintInput.Touch?_touchHintRow:_heldRow??(_hintInput==HintInput.Mouse?_hoverRow:_focusRow);
+        var row=controller?_focusRow:_hoverRow??(_hintInput==HintInput.Focus?_focusRow:null);
         if(!IsInstanceValid(row) || row.Disabled || !row.IsVisibleInTree() || !CanInteract())row=null;
         SetHint(row);
     }
@@ -407,7 +415,7 @@ public partial class Wa2SpecialMenu : Control
         {
             if(IsInstanceValid(button) && button.FindChild("CatalogLettering",true,false) is TextureRect art &&
                 art.Texture is AtlasTexture cell)
-                cell.Region=new Rect2(new Vector2(x,cell.Region.Position.Y),cell.Region.Size);
+                cell.Region=new Rect2(new Vector2(x+cell.Region.Position.X%400,cell.Region.Position.Y),cell.Region.Size);
         }
         Ink(_hintRow,0);
         _hintRow=row;
@@ -499,7 +507,10 @@ public partial class Wa2SpecialMenu : Control
             }
         }
         float center=stacked?safe.GetCenter().X:safe.Position.X+safe.Size.X*.69f;
-        float width=Math.Min(stacked?safe.Size.X-54:safe.Size.X*.52f,twoColumns?820:400);
+        float preferred=Math.Min(stacked?safe.Size.X-54:safe.Size.X*.52f,twoColumns?820:400);
+        var column=stacked?Wa2MenuColumn.Fit(safe,preferred)
+            :new Wa2MenuColumn(center-preferred/2,preferred,Math.Min(44,safe.End.X-center-preferred/2));
+        float width=column.Width;
         float logoWidth=Math.Min(stacked?safe.Size.X*.88f:safe.Size.X*.43f,540);
         if(twoColumns && safe.Size.Y<560)logoWidth=Math.Min(logoWidth,safe.Size.Y*.5f);
         _logo.Size=new Vector2(logoWidth,logoWidth*448/752);
@@ -516,7 +527,7 @@ public partial class Wa2SpecialMenu : Control
         float limit=Math.Max(44,end-start-36-navigationHeight);
         float height=Math.Min(_entries.GetCombinedMinimumSize().Y,limit);
         float top=start+Math.Max(0,limit-height)*(stacked?.25f:.5f);
-        _scroll.Position=new Vector2(center-width/2,top);
+        _scroll.Position=new Vector2(column.Left,top);
         _scroll.Size=new Vector2(width,height);
         _heading.Position=new Vector2(center-width/2,top+height+navigationHeight);
         _heading.Size=new Vector2(width,36);
@@ -525,8 +536,7 @@ public partial class Wa2SpecialMenu : Control
         float scale=Math.Min(width/288f,_heading.Size.Y/40f);
         _hint.Size=new Vector2(288,20)*scale;
         _hint.Position=(_heading.Size-new Vector2(288,40)*scale)/2;
-        _track.Position=new Vector2(_scroll.Position.X+width,_scroll.Position.Y);
-        _track.Size=new Vector2(Math.Min(44,safe.End.X-_track.Position.X),height);
+        column.PlaceTrack(_track,top,height);
         float navMin=safe.Position.X+12;
         float navLeft=Math.Clamp(center-navWidth/2,navMin,Math.Max(navMin,safe.End.X-12-navWidth));
         nav.Position=new Vector2(navLeft,_scroll.Position.Y+height);
@@ -539,6 +549,7 @@ public partial class Wa2SpecialMenu : Control
 
     internal static Wa2Button AddContentButton(Container parent,Texture2D glows,AudioStream sound,string title,string name,Action action)
     {
+        title=Wa2MenuText.Display(title);
         var button=new Wa2Button {Name=name,AccessibilityName=title,IgnoreTextureSize=true,
             StretchMode=TextureButton.StretchModeEnum.Scale,
             ActionMode=BaseButton.ActionModeEnum.Release,
@@ -555,10 +566,9 @@ public partial class Wa2SpecialMenu : Control
         button.AddChild(label);label.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         label.OffsetLeft=8;label.OffsetRight=-8;
         var selectedInk=new Color(1,.93f,.48f);
-        void RestoreInk()=>label.Modulate=button.ToggleMode && button.ButtonPressed?selectedInk:Colors.White;
+        void RestoreInk()=>label.Modulate=button.AuthoredHover || button.ToggleMode && button.ButtonPressed?selectedInk:Colors.White;
         button.Toggled+=_=>RestoreInk();
-        button.ButtonDown+=()=>label.Modulate=selectedInk;
-        button.ButtonUp+=RestoreInk;
+        button.AuthoredHoverChanged+=hovered=>{if(hovered)label.Modulate=selectedInk;else RestoreInk();};
         button.Pressed+=action;
         return button;
     }

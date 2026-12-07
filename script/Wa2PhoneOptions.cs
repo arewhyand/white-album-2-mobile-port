@@ -22,7 +22,7 @@ public static class Wa2PhoneOptions
     }
     public static readonly string[] Characters = { "Kitahara Haruki", "Ogiso Setsuna", "Touma Kazusa", "Sugiura Koharu",
         "Izumi Chiaki", "Kazaoka Mari", "Iizuka Takeya", "Mizusawa Io", "Other males", "Other females" };
-    private static readonly HashSet<string> Toggles = new() { "page_voice", "ero_voice", "yes_no", "reader_tap_anywhere", "checkskip", "auto_resume", Wa2StoryHaptics.Preference, "translation_notices", "read_per_translation", "dock_left_handed", "dock_quick_shortcuts", "hide_character_portraits" };
+    private static readonly HashSet<string> Toggles = new() { "page_voice", "ero_voice", "yes_no", "reader_tap_anywhere", "checkskip", "auto_resume", Wa2StoryHaptics.Preference, Wa2Haptics.ControlPreference, "translation_notices", "read_per_translation", "dock_left_handed", "dock_quick_shortcuts", "hide_character_portraits" };
     private static readonly HashSet<string> Levels = new() { "win_alpha", "win_alpha_vis", "win_alpha_novel", "win_alpha_command" };
     public static void RestoreMobileDefaults(Wa2Prefs prefs)
     {
@@ -31,7 +31,7 @@ public static class Wa2PhoneOptions
         using var config=defaults.ConfigFile;
         foreach(string key in new[]{"reader_spacing","reader_page_tint",Wa2Prefs.PageTintPercentKey,Wa2Prefs.SceneDimPercentKey,"dock_style","dock_left_handed","dock_quick_shortcuts",
             "reader_tap_anywhere","reader_next_swipe","reader_backlog_swipe","checkskip",Wa2Prefs.HoldActionKey,"read_per_translation","auto_resume",
-            "yes_no",Wa2StoryHaptics.Preference,"hide_character_portraits","background_dim","translation_notices",Wa2ChapterProgress.Preference})
+            "yes_no",Wa2StoryHaptics.Preference,Wa2Haptics.ControlPreference,"hide_character_portraits","background_dim","translation_notices",Wa2ChapterProgress.Preference})
             prefs.SetConfig(key,defaults.GetConfig(key));
         foreach(string key in PortraitPositionKeys)prefs.SetConfig(key,0);
         if(prefs.ConfigFile.HasSection("HudPlacement"))prefs.ConfigFile.EraseSection("HudPlacement");
@@ -110,7 +110,9 @@ public static class Wa2PhoneOptions
         PortraitPosition("Dock position","portrait_dock_y","Move the toolbar and its glow in portrait.");
         Toggle("Character sprites", "hide_character_portraits", 3, "Show", "Hide");
         Toggle("Resume reading at launch", "auto_resume", 3, "Show title screen", "Continue from recovery save");
-        Toggle("Translation notices", "translation_notices", 3, "Hidden", "Shown");
+        rows.Add(new GDict {["title"]="Translation notices",["action"]="setting:translation_notices",["kind"]="option",
+            ["enabled"]=true,["page"]=3,["detail"]="Show notices about the selected translation and optional content.",
+            ["choices"]=new GArray {"Hidden","Shown"},["values"]=new GArray {0,1} });
         Toggle("Tap anywhere to advance", "reader_tap_anywhere", 3, "Off", "On");
         var tapAnywhere=rows[rows.Count-1].AsGodotDictionary();
         tapAnywhere["choices"]=new GArray {"On","Off"};
@@ -122,6 +124,7 @@ public static class Wa2PhoneOptions
             ["enabled"] = true, ["choices"] = new GArray { "Classic", "Compact", "Immersive" },
             ["values"] = new GArray { 0, 1, 2 }, ["page"] = 3 });
         Toggle("Story haptics", Wa2StoryHaptics.Preference, 3, "Off", "On");
+        Toggle("Control haptics", Wa2Haptics.ControlPreference, 3, "Off", "On");
         Toggle("Left-handed controls", "dock_left_handed", 3, "Off", "On");
         Toggle("Quick save shortcuts", "dock_quick_shortcuts", 3, "Hide", "Show");
         foreach(var (title, key) in new[]{("Next passage swipe", "reader_next_swipe"), ("Backlog swipe", "reader_backlog_swipe")})
@@ -132,12 +135,13 @@ public static class Wa2PhoneOptions
                 ["detail"] = modes[Math.Clamp(prefs.GetConfig(key), 0, 2)] });
         }
         Toggle("Read history", "read_per_translation", 0, "Shared across translations", "Separate for each translation (tracked from this update)");
-        rows.Add(new GDict { ["title"] = "Progress Indicator", ["action"] = "setting:" + Wa2ChapterProgress.Preference, ["kind"] = "option",
-            ["enabled"] = true, ["page"] = 0, ["choices"] = new GArray { "Off", "Current Playthrough", "Chapter Completion" },
-            ["values"] = new GArray { 0, 1, 2 }, ["choiceDetails"] = new GArray {
-                "Hide reading progress information.",
-                "Display estimated progress through the current chapter playthrough, including the active narrative path.",
-                "Display the proportion of unique story content experienced across all scenarios within the chapter." } });
+        if(Wa2GameData.Current?.IsSpecialContents!=true)
+            rows.Add(new GDict { ["title"] = "Progress Indicator", ["action"] = "setting:" + Wa2ChapterProgress.Preference, ["kind"] = "option",
+                ["enabled"] = true, ["page"] = 0, ["choices"] = new GArray { "Off", "Current Playthrough", "Chapter Completion" },
+                ["values"] = new GArray { 0, 1, 2 }, ["choiceDetails"] = new GArray {
+                    "Hide reading progress information.",
+                    "Display estimated progress through the current chapter playthrough, including the active narrative path.",
+                    "Display the proportion of unique story content experienced across all scenarios within the chapter." } });
         rows.Add(new GDict { ["title"] = "Line spacing", ["action"] = "setting:reader_spacing", ["kind"] = "option",
             ["enabled"] = true, ["detail"] = "Adjust the space between lines in dialogue and history.",
             ["choices"] = new GArray { "Compact", "Normal", "Relaxed" }, ["values"] = new GArray { 0, 1, 2 }, ["page"] = 3 });

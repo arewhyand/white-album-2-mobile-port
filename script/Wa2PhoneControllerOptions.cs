@@ -15,7 +15,7 @@ public partial class Wa2PhoneUi
         var rows=new GArray {
             ControllerOption("Button icons","controller:icons",Wa2ControllerSettings.Families[(int)Wa2ControllerSettings.ChosenFamily],"BUTTON ICONS")};
         var vibration=ControllerOption("Controller vibration","controller:vibration",Wa2ControllerSettings.StoryVibration?"On":"Off","FEEDBACK");
-        vibration["detail"]="Play story haptics through a supported controller while using it.";
+        vibration["detail"]="Send vibration to a supported controller. While connected, story vibration is routed to the controller only.";
         rows.Add(vibration);
         foreach(var action in Enum.GetValues<Wa2ControllerAction>())
         {
@@ -58,7 +58,8 @@ public partial class Wa2PhoneUi
                 }
                 PresentSharedExtras(ControllerPage("Button icons",types));return;
             case "style" when parts.Length==3 && int.TryParse(parts[2],out int style) && style>=0 && style<Wa2ControllerSettings.Families.Length:
-                Wa2ControllerSettings.SetFamily((Wa2ControllerFamily)style);
+                try {Wa2ControllerSettings.SetFamily((Wa2ControllerFamily)style);}
+                catch(System.IO.IOException){game.UiMgr.OpenNotice("Unable to save the controller settings.");return;}
                 SharedExtras.ReturnToUpdatedParent(ControllerMenu());return;
             case "vibration":
                 try
@@ -110,7 +111,7 @@ public partial class Wa2PhoneUi
             var before=Wa2ControllerSettings.Button(action);
             if(!Wa2ControllerSettings.TryBind(action,button,out var changed))
                 return "That change would remove a required control.";
-            string feedback=changed is { } other?$"{Wa2ControllerSettings.Actions[(int)other]} now uses {Wa2ControllerSettings.ButtonName(Wa2ControllerSettings.Family,Wa2ControllerSettings.Button(other))}.":
+            string feedback=changed is { } other?BindingMoved(other):
                 before==button?"":button==Wa2ControllerSettings.Unassigned?"Assignment cleared.":"Binding updated.";
             SharedExtras.PreferredControllerAction=$"controller:bind:{(int)action}";
             if(manual)SharedExtras.ReturnToUpdatedParent(ControllerMenu(feedback));
@@ -120,13 +121,21 @@ public partial class Wa2PhoneUi
         catch(System.IO.IOException){return "Could not save the controller settings.";}
     }
 
+    private static string BindingMoved(Wa2ControllerAction action)
+    {
+        var title=Wa2ControllerSettings.Actions[(int)action];
+        var input=Wa2ControllerSettings.ButtonName(Wa2ControllerSettings.Family,Wa2ControllerSettings.Button(action));
+        return Wa2MenuText.Local($"{title} now uses {input}.",$"「{Wa2MenuText.Display(title)}」を {input} に割り当てました。");
+    }
+
     private void ConfirmControllerReset(Wa2EngineMain game,bool recovery)
     {
         string ask="Restore default controller settings?";
         if(recovery)
         {
             var family=Wa2ControllerSettings.Family;
-            ask+=$"\n{Wa2ControllerSettings.ButtonName(family,JoyButton.A)} confirms. {Wa2ControllerSettings.ButtonName(family,JoyButton.B)} cancels.";
+            string confirm=Wa2ControllerSettings.ButtonName(family,JoyButton.A),back=Wa2ControllerSettings.ButtonName(family,JoyButton.B);
+            ask+="\n"+Wa2MenuText.Local($"{confirm} confirms. {back} cancels.",$"{confirm} で決定、{back} でキャンセル。");
         }
         game.UiMgr.OpenConfirm(ask,"",true,()=>{
             try {Wa2ControllerSettings.Reset();PresentSharedExtras(ControllerMenu("Default bindings restored."));}

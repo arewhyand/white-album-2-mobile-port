@@ -32,7 +32,7 @@ public partial class OptionsMenu
             bool voice=n==1;var region=new Rect2(944,196+n*40,56,40);
             var button=new Wa2Button {Name=voice?"PreviewVoice":"PreviewEffects",Position=region.Position,Size=region.Size,
                 TextureNormal=new AtlasTexture {Atlas=normal,Region=region},
-                TextureHover=new AtlasTexture {Atlas=hover,Region=region},
+                HoverArtwork=new AtlasTexture {Atlas=hover,Region=region},
                 TexturePressed=new AtlasTexture {Atlas=selected,Region=region},
                 IgnoreTextureSize=true,StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered,
                 ActionMode=BaseButton.ActionModeEnum.Release,ClickStream=WaitNormalBtn.ClickStream};

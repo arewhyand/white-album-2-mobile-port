@@ -35,7 +35,7 @@ internal partial class Wa2NovelDocumentView : ColorRect
         heading.HorizontalAlignment = HorizontalAlignment.Center;
         heading.SelfModulate = new Color(.75f, .94f, .96f);
         _page.AddChild(heading);
-        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        var body = new Control { SizeFlagsVertical = SizeFlags.ExpandFill };
         _page.AddChild(body);
         var scroll = new ScrollContainer { Name = "ArticleScroll", SizeFlagsHorizontal = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, VerticalScrollMode = ScrollContainer.ScrollMode.ShowNever };
@@ -45,11 +45,23 @@ internal partial class Wa2NovelDocumentView : ColorRect
         paragraphs.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         scroll.AddChild(paragraphs);
         var track = new Wa2MobileBacklogTrack { Bar = scroll.GetVScrollBar(), Atlas = Wa2Resource.GetTgaImage("sys_00030.tga"),
-            CustomMinimumSize = new Vector2(36, 0), Active = IsVisibleInTree };
+            Active = IsVisibleInTree };
         body.AddChild(track);
+        void FitTextColumn()
+        {
+            var column=Wa2MenuColumn.Fit(new Rect2(Vector2.Zero,body.Size),body.Size.X-60,36);
+            scroll.Position=new Vector2(column.Left,0);
+            scroll.Size=new Vector2(column.Width,body.Size.Y);
+            column.PlaceTrack(track,0,body.Size.Y);
+        }
+        body.Resized+=FitTextColumn;
+        FitTextColumn();
         track.Bar.Changed += () => track.Visible = track.Bar.MaxValue > track.Bar.Page + 1;
         track.Bar.ValueChanged += _ => track.QueueRedraw();
-        body.AddChild(new Wa2MobileTouchList { Scroll = scroll, Buttons = Array.Empty<Wa2Button>, Active = IsVisibleInTree });
+        var input=new Wa2MobileTouchList {Scroll=scroll,Buttons=Array.Empty<Wa2Button>,Active=IsVisibleInTree,
+            ScrollGestureChanged=track.SetScrollInteraction,ScrollAttempt=track.FlashScrollIndicator};
+        body.AddChild(input);
+        track.UserInteraction=input.CancelLayoutRestore;
         if (excerpt)
         {
             var note = Caption("The remaining parts are outside this imported edition.", 16);

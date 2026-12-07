@@ -42,7 +42,7 @@ public partial class BackLogMenu
     {
         int font=_engine.UiMgr.MobileReaderFontSize, spacing=_engine.UiMgr.MobileHistoryLineSpacing;
         float? keyboardTop=_engine.UiMgr.MobileKeyboardTop;
-        bool changed=_mobileViewport!=viewport || _mobileSafe!=safeArea ||
+        bool changed=_mobileViewport!=viewport || _mobileSafe!=safeArea || !FooterMatchesInput ||
             _mobileFont!=font || _mobileSpacing!=spacing || _keyboardTop!=keyboardTop;
         if(!changed && _mobileClip!=null)return;
         _mobileViewport=viewport; _mobileSafe=safeArea;
@@ -86,11 +86,12 @@ public partial class BackLogMenu
         _search?.Layout(new Rect2(x+12,top+4,width-24,Wa2HistorySearchBar.Height),keyboardTop.HasValue);
         float readingTop=top+(_search==null?0:Wa2HistorySearchBar.Height)+10;
         float readingBottom=Math.Min(bottom,keyboardTop.GetValueOrDefault(bottom))-10;
-        _mobileReading=new Rect2(x,readingTop,width-44,Math.Max(0,readingBottom-readingTop));
+        var column=Wa2MenuColumn.Fit(panel,width-60);
+        _mobileReading=column.Bounds(readingTop,Math.Max(0,readingBottom-readingTop));
         backing.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft); backing.Position=panel.Position;
         backing.ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize; backing.Size=panel.Size;
         _mobileClip.Position=_mobileReading.Position; _mobileClip.Size=_mobileReading.Size;
-        _scrollTouch.Position=new Vector2(_mobileReading.End.X,_mobileReading.Position.Y); _scrollTouch.Size=new Vector2(44,_mobileReading.Size.Y);
+        column.PlaceTrack(_scrollTouch,readingTop,_mobileReading.Size.Y);
         _scrollTouch.Visible=!keyboardTop.HasValue || _mobileReading.Size.Y>=96;
         ScrollBar.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft); ScrollBar.Scale=Vector2.One*0.75f;
         ScrollBar.Position=_scrollTouch.Position+new Vector2(10,0); ScrollBar.Size=new Vector2(32,_mobileReading.Size.Y/0.75f);
@@ -218,6 +219,7 @@ public partial class Wa2MobileBacklogTrack : Control
     private bool _scrollInteraction;
     private bool _dragging;
     private bool _touchOwnsGrip;
+    private int _gripRevision;
     private float _grabOffset;
     private ulong _lastTouch;
     public override void _Ready()
@@ -287,6 +289,7 @@ public partial class Wa2MobileBacklogTrack : Control
         _dragging = false;
         _touchOwnsGrip = false;
         PressedPart = -1;
+        _gripRevision++;
         SetScrollInteraction(false);
         GripChanged?.Invoke(false);
         QueueRedraw();
@@ -308,6 +311,13 @@ public partial class Wa2MobileBacklogTrack : Control
         }
         GripChanged?.Invoke(true);
         QueueRedraw();
+        CueHeldTrack(++_gripRevision);
+    }
+    private async void CueHeldTrack(int revision)
+    {
+        await ToSignal(GetTree().CreateTimer(Wa2Haptics.HoldDelaySeconds,ignoreTimeScale:true),SceneTreeTimer.SignalName.Timeout);
+        if(IsInstanceValid(this) && revision==_gripRevision && PressedPart>=0 &&
+            IsVisibleInTree() && Active?.Invoke()!=false)Wa2Haptics.Hold();
     }
     private void DragTo(float y)
     {

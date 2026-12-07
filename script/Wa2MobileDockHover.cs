@@ -4,9 +4,9 @@ using System;
 
 public partial class Wa2MobileDock
 {
-    private Wa2Button _pointerHover,_controllerHover,_originalHover;
-    private ulong _heldSince;
+    private Wa2Button _hoverButton,_originalHover;
     private TextureRect _hoverCaption,_quickBadge;
+    private Wa2MenuSmallCaps _drawerCaption;
     private AtlasTexture _hoverInk,_quickInk;
     private readonly Rect2[] _captionRegions=new Rect2[11];
     private Wa2QuickSaveCard _quickPreview;
@@ -19,7 +19,8 @@ public partial class Wa2MobileDock
         using var pixels=atlas.GetImage();
         for(int row=0;row<_captionRegions.Length;row++)
         {
-            var cell=new Rect2I(112,row*16,96,16);
+            int left=Wa2MenuText.Japanese?0:112;
+            var cell=new Rect2I(left,row*16,208-left,16);
             using var ink=pixels.GetRegion(cell);
             var bounds=ink.GetUsedRect();
             _captionRegions[row]=bounds.HasArea()?new Rect2(cell.Position+bounds.Position,bounds.Size):cell;
@@ -43,29 +44,24 @@ public partial class Wa2MobileDock
 
     private void BindOriginalHover(Wa2Button button)
     {
-        button.ControllerHoverFeedback=on=>{
-            if(on)_controllerHover=button;
-            else if(_controllerHover==button)_controllerHover=null;
+        button.AuthoredHoverChanged+=active=>{
+            if(active)_hoverButton=button;
+            else if(_hoverButton==button)_hoverButton=null;
         };
-        button.GuiInput+=input=>{
-            if(input is not InputEventMouseMotion {Device:not -1} || _pointerHover==button)return;
-            ClearOriginalHover();
-            _pointerHover=button;
-            button.TextureHover=button.ControllerHoverArtwork;
-        };
-        button.MouseExited+=()=>{if(_pointerHover==button)ClearOriginalHover();};
     }
 
-    private void ClearOriginalHover()
+    private void BindDrawerHover()
     {
-        if(_pointerHover==null)return;
-        _pointerHover.TextureHover=_pointerHover.TextureNormal;
-        _pointerHover=null;
+        BindOriginalHover(_drawerButton);
+        _drawerCaption=new Wa2MenuSmallCaps {Name="DockDrawerCaption",FontSize=13,TopLevel=true,Visible=false,ZIndex=12};
+        AddChild(_drawerCaption);
     }
 
-    public override void _Input(InputEvent input)
+    private void UpdateDrawerCaption()
     {
-        if(input is InputEventScreenTouch {Pressed:true})ClearOriginalHover();
+        if(_drawerCaption.Text==_drawerButton.AccessibilityName)return;
+        _drawerCaption.Text=_drawerButton.AccessibilityName;
+        _drawerCaption.Size=new Vector2(_drawerCaption.NaturalWidth+4,16);
     }
 
     public override void _Process(double delta)
@@ -73,20 +69,19 @@ public partial class Wa2MobileDock
         if(_hoverCaption==null)return;
         bool active=IsVisibleInTree() && !_engine.Prefs.Placement.Editing && _footerOpacity>0 &&
             _engine.UiMgr.UiQueue.TryPeek(out var page) && page==_engine.AdvMain;
-        bool controller=Wa2ControllerSettings.ControllerPresent;
-        bool held=_heldButton!=null && Time.GetTicksMsec()-_heldSince>=120;
-        var button=active?(controller?_controllerHover:held?_heldButton:_pointerHover):null;
+        var button=active?_hoverButton:null;
         int index=button==null?-1:Array.IndexOf(_buttons,button);
-        if(index<0 || button.Disabled || !button.IsVisibleInTree())button=null;
+        if(button!=null && (index<0 && button!=_drawerButton || button.Disabled || !button.IsVisibleInTree()))button=null;
         if(button!=_originalHover)
         {
             bool previousQuick=_originalHover==QuickSave || _originalHover==QuickLoad;
             _originalHover=button;
             _hoverAge=0;
-            if(button!=null && index<2 && !previousQuick)_quickPreview.Refresh(_engine);
+            if(button!=null && index is 0 or 1 && !previousQuick)_quickPreview.Refresh(_engine);
         }
-        _hoverCaption.Visible=button!=null;
-        _quickPreview.Visible=_quickBadge.Visible=button!=null && index<2;
+        _hoverCaption.Visible=button!=null && index>=0;
+        if(_drawerCaption!=null)_drawerCaption.Visible=button!=null && button==_drawerButton;
+        _quickPreview.Visible=_quickBadge.Visible=button!=null && index is 0 or 1;
         if(button==null)return;
 
         // Keep the archive's trailing alignment and its separate quick-data badges.
@@ -97,22 +92,26 @@ public partial class Wa2MobileDock
             8=>10,
             _=>index
         };
-        var captionRegion=_captionRegions[row];
-        if(_hoverInk.Region!=captionRegion)_hoverInk.Region=captionRegion;
+        Control caption=index<0?_drawerCaption:_hoverCaption;
+        if(index>=0)
+        {
+            var region=_captionRegions[row];
+            if(_hoverInk.Region!=region)_hoverInk.Region=region;
+            caption.Size=region.Size;
+        }
         _hoverAge+=(float)delta;
         float motion=_engine.UiMgr.MobileMotionEnabled?Mathf.SmoothStep(0,1,_hoverAge/.16f):1;
         float direction=_leftHanded?1:-1;
         var dock=GetGlobalRect();
-        float x=_leftHanded?dock.Position.X+6:dock.End.X-captionRegion.Size.X-6;
+        float x=_leftHanded?dock.Position.X+6:dock.End.X-caption.Size.X-6;
         const float gap=5;
-        float y=dock.Position.Y-gap-captionRegion.Size.Y;
+        float y=dock.Position.Y-gap-caption.Size.Y;
         bool above=y>=_safe.Position.Y;
         if(!above)y=dock.End.Y+gap;
-        _hoverCaption.Size=captionRegion.Size;
-        _hoverCaption.Position=FitHoverPosition(new Vector2(x+direction*14*(1-motion),y),captionRegion.Size);
-        _hoverCaption.Visible=y+captionRegion.Size.Y<=_safe.End.Y;
-        _hoverCaption.Modulate=new Color(1,1,1,motion);
-        if(index<2)
+        caption.Position=FitHoverPosition(new Vector2(x+direction*14*(1-motion),y),caption.Size);
+        caption.Visible=y+caption.Size.Y<=_safe.End.Y;
+        caption.Modulate=new Color(1,1,1,motion);
+        if(index is 0 or 1)
         {
             float duration=QuickCardFadeSeconds*_engine.UiMgr.MobileMotionScale;
             float quickMotion=_engine.UiMgr.MobileMotionEnabled?Mathf.SmoothStep(0,1,_hoverAge/duration):1;
@@ -128,7 +127,7 @@ public partial class Wa2MobileDock
         float width=Math.Min(_viewport.X>_viewport.Y?218:208,_safe.Size.X*.60f);
         float scale=width/312;
         float height=48*scale;
-        float x=(_viewport.X-width)/2;
+        float x=_safe.GetCenter().X-width/2;
         const float rise=6,badgeDrop=8,gap=6;
         float badgeOffset=19*scale;
         float y=dock.Position.Y-height-gap;

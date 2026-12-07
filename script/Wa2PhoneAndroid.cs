@@ -144,7 +144,7 @@ public partial class Wa2PhoneUi
                 Callable.From(() => GD.Print("WA2_ANDROID_FRAME_READY")), (uint)GodotObject.ConnectFlags.OneShot);
         }
 #endif
-        bool keepScreenOn = game != null && !LowPowerActive;
+        bool keepScreenOn=_gameInstall!=null || game!=null && !LowPowerActive;
         if (_androidKeepScreenOn != keepScreenOn)
         {
             DisplayServer.ScreenSetKeepOn(keepScreenOn);
@@ -185,6 +185,7 @@ public partial class Wa2PhoneUi
 
     private void AndroidBack()
     {
+        if (_launcher?.CloseSetupPage()==true) return;
         if (IsInstanceValid(_androidSetupDialog) && _androidSetupDialog.Visible) { _androidSetupDialog.Hide(); return; }
         var game = Wa2EngineMain.Engine;
         if (game == null || game.IsMovieActive || game.UiMgr.Transition.Busy) return;
@@ -209,6 +210,7 @@ public partial class Wa2PhoneUi
         scroll.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         var column = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         scroll.AddChild(column);
+        Wa2MenuColumn.BalanceNativeScrollbar(scroll,column);
         if (message.Length > 0) column.AddChild(new Label { Text = message, AutowrapMode = TextServer.AutowrapMode.WordSmart });
         foreach (var value in rows)
         {
@@ -252,6 +254,9 @@ public partial class Wa2PhoneUi
                 Act("phone_mobile_defaults_restored");
                 ApplyAndroidOrientation();
                 break;
+            case "native_import_game_archive":
+                AndroidServices().Call("openGameArchive");
+                break;
             case "native_import_translation":
                 string patch = Path.Combine(OS.GetCacheDir(), $"translation-{Guid.NewGuid():N}");
                 AndroidServices().Call("openDocument", "patch", patch, 1_073_741_824L);
@@ -270,7 +275,7 @@ public partial class Wa2PhoneUi
 
     private void ImportAndroidGame()
     {
-        if (_androidImportTarget != null) return;
+        if (_androidImportTarget != null || GameInstallBusy) return;
         string target = _launcher.PhoneResourceDirectory;
         RestoreAndroidEdition(target);
         string staged = target + ".importing";
@@ -311,6 +316,11 @@ public partial class Wa2PhoneUi
                 if (status == "done" && target != null && path == target + ".importing") FinishAndroidGameImport(path, target);
                 else if (status == "error") Present("Game import failed", new GArray(), message);
             }
+            else if(request=="game_archive")
+            {
+                if(status=="done" && int.TryParse(message,out int descriptor))ReceiveGameArchive(descriptor);
+                else FinishGameArchivePicker(status=="error"?message:"");
+            }
             else if (request == "patch")
             {
                 if (status == "done") ActSafely("import_translation:" + path);
@@ -326,31 +336,10 @@ public partial class Wa2PhoneUi
 
     private void FinishAndroidGameImport(string staged, string target)
     {
-        string backup = target + ".previous";
         try
         {
             RestoreAndroidEdition(target);
-            var candidate = new Wa2GameData(staged, "ja");
-            bool expectedSpecial = Path.GetFileName(target) == "Wa2SC";
-            if (candidate.IsSpecialContents != expectedSpecial)
-                throw new InvalidDataException(expectedSpecial ? "Choose the Special Contents folder." : "Choose the main game folder containing IC.");
-            candidate.CheckResources();
-            if (Directory.Exists(target))
-            {
-                string oldPatch=Path.Combine(target,"en.pak"), newPatch=Path.Combine(staged,"en.pak");
-                if (File.Exists(oldPatch) && !File.Exists(newPatch)) File.Copy(oldPatch,newPatch);
-                PreserveAndroidTranslations(target,staged);
-            }
-            if (Directory.Exists(backup)) Directory.Delete(backup, true);
-            if (Directory.Exists(target)) Directory.Move(target, backup);
-            try { Directory.Move(staged, target); }
-            catch
-            {
-                RestoreAndroidEdition(target);
-                throw;
-            }
-            try { if (Directory.Exists(backup)) Directory.Delete(backup, true); }
-            catch (IOException error) { GD.PushWarning("Could not remove the previous Android resource copy: " + error.Message); }
+            Wa2GameInstall.Publish(staged,target);
             _launcher.RecheckPhoneSetup(recheckArt: true);
         }
         finally
@@ -359,22 +348,5 @@ public partial class Wa2PhoneUi
         }
     }
 
-    private static void PreserveAndroidTranslations(string previous, string staging)
-    {
-        string translations=Path.Combine(previous,"translations");
-        if (!Directory.Exists(translations)) return;
-        foreach (string file in Directory.EnumerateFiles(translations,"*",SearchOption.AllDirectories))
-        {
-            string destination=Path.Combine(staging,"translations",Path.GetRelativePath(translations,file));
-            if (File.Exists(destination)) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(destination));
-            File.Copy(file,destination);
-        }
-    }
-
-    internal static void RestoreAndroidEdition(string target)
-    {
-        string previous = target + ".previous";
-        if (!Directory.Exists(target) && Directory.Exists(previous)) Directory.Move(previous, target);
-    }
+    internal static void RestoreAndroidEdition(string target)=>Wa2GameInstall.Restore(target);
 }

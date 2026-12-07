@@ -10,16 +10,17 @@ using System.Text;
 public partial class Wa2MenuSmallCaps : Control
 {
     public Font Typeface { get; set; }
-    private Font Face=>Typeface??Wa2MenuTypography.Heading;
+    private Font Face=>Typeface??Wa2MenuTypography.ForText(Wa2MenuTypography.Heading,DisplayText,Wa2MenuText.Japanese);
+    internal string DisplayText=>Wa2MenuText.Display(Text);
     internal float NaturalWidth=>WidthAt(FontSize);
     internal float WidthAt(int fontSize)
     {
-        if(Typeface!=null)return Face.GetStringSize(Text,fontSize:fontSize).X;
+        if(Typeface!=null || Face!=Wa2MenuTypography.Heading)return Face.GetStringSize(DisplayText,fontSize:fontSize).X;
         float width=0;
         foreach(var run in BuildRuns(fontSize))width+=Face.GetStringSize(run.text,fontSize:run.size).X;
         return width;
     }
-    private static Texture2D _sourceInk;
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D,ImageTexture> SourceInks=new();
     private ShaderMaterial _ink;
     private string _text="";
     public string Text {get=>_text;set{if(_text!=value){_text=value;QueueRedraw();}}}
@@ -41,29 +42,33 @@ public partial class Wa2MenuSmallCaps : Control
     public override void _Ready(){
         MouseFilter=MouseFilterEnum.Ignore;Resized+=QueueRedraw;
         if(!UseCaptionInk)return;
-        if(_sourceInk==null){
-            // Use the imported Display Mode caption's actual light-to-cyan
-            // ink. New labels should not be flat system-font text over art.
-            using var source=Wa2Resource.GetTgaImage("sys_03100.tga").GetImage();
-            using var strip=Image.CreateEmpty(1,20,false,Image.Format.Rgba8);
-            for(int y=0;y<20;y++){
-                Color best=Colors.Black;
-                for(int x=58;x<210;x++){
-                    var c=source.GetPixel(x,26+y);
-                    if(c.R>best.R)best=c;
-                }
-                strip.SetPixel(0,y,new Color(best.R,best.G,best.B,1));
-            }
-            // The atlas begins with dark outline rows. Carry the first
-            // readable stroke up to the cap line so it does not disappear.
-            int first=0;
-            while(first<19 && strip.GetPixel(0,first).R<.68f)first++;
-            for(int y=0;y<first;y++)strip.SetPixel(0,y,strip.GetPixel(0,first));
-            _sourceInk=ImageTexture.CreateFromImage(strip);
-        }
         _ink=new ShaderMaterial {Shader=GD.Load<Shader>("res://shader/menu_caption_ink.gdshader")};
-        _ink.SetShaderParameter("ink_strip",_sourceInk);Material=_ink;
+        var atlas=Wa2Resource.GetTgaImage("sys_03100.tga");
+        _ink.SetShaderParameter("ink_strip",SourceInks.GetValue(atlas,MakeInkStrip));Material=_ink;
         _ink.SetShaderParameter("ink_lift",InkLift);
+    }
+    private static ImageTexture MakeInkStrip(Texture2D atlas)
+    {
+        // Carry the archived light-to-cyan lettering without applying the
+        // dark rows above or below its ink to newly shaped characters.
+        using var source=atlas.GetImage();
+        using var strip=Image.CreateEmpty(1,20,false,Image.Format.Rgba8);
+        for(int y=0;y<20;y++)
+        {
+            Color best=Colors.Black;
+            for(int x=58;x<210;x++)
+            {
+                var pixel=source.GetPixel(x,26+y);
+                if(pixel.R>best.R)best=pixel;
+            }
+            strip.SetPixel(0,y,new Color(best.R,best.G,best.B,1));
+        }
+        int first=0,last=19;
+        while(first<last && strip.GetPixel(0,first).R<.68f)first++;
+        while(last>first && strip.GetPixel(0,last).R<.48f)last--;
+        for(int y=0;y<first;y++)strip.SetPixel(0,y,strip.GetPixel(0,first));
+        for(int y=last+1;y<20;y++)strip.SetPixel(0,y,strip.GetPixel(0,last));
+        return ImageTexture.CreateFromImage(strip);
     }
     private (int Size,float Width) FitCaption()
     {
@@ -82,7 +87,7 @@ public partial class Wa2MenuSmallCaps : Control
     public override void _Draw()
     {
         var (large,width)=FitCaption();
-        List<(string text,int size)> runs=Typeface!=null?[(Text,large)]:BuildRuns(large);
+        List<(string text,int size)> runs=Typeface!=null || Face!=Wa2MenuTypography.Heading?[(DisplayText,large)]:BuildRuns(large);
         float x=Centered?(Size.X-width)/2:0,baseline=Baseline(large);
         float capHeight=CapHeight(large);
         _ink?.SetShaderParameter("ink_top",baseline-capHeight);
@@ -99,7 +104,7 @@ public partial class Wa2MenuSmallCaps : Control
     {
         int small=Math.Max(9,(int)Math.Round(large*.75)),previous=-1;
         var runs=new List<(string,int)>();var text=new StringBuilder();
-        foreach(char c in Text){
+        foreach(char c in DisplayText){
             int size=char.IsLower(c)?small:large;
             if(size!=previous && text.Length>0){runs.Add((text.ToString(),previous));text.Clear();}
             text.Append(char.ToUpperInvariant(c));previous=size;

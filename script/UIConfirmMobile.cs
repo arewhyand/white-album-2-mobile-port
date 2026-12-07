@@ -27,7 +27,7 @@ public partial class UIConfirm
         if(_messageScroll==null)
         {
             foreach(var button in new[]{ConfirmBtn,CancelBtn}) {
-                button.TextureHover=button.TextureNormal;
+                button.HoverArtwork=button.TextureNormal;
                 button.TextureFocused=null;
                 button.ActionMode=BaseButton.ActionModeEnum.Release;
                 Wa2OptionHoverFrame.AttachPlate(button);
@@ -57,10 +57,20 @@ public partial class UIConfirm
             original.AddChild(_messageInput);
         }
         float scale=Math.Min(1,(safe.Size.X-24)/544f);
-        _messageText.FontSize=24;_messageText.MaxChars=18;
+        // Keep authored panel proportions while the text wraps at a readable
+        // logical size on narrow displays.
+        const float minimumMessageFont=16;
+        _messageText.FontSize=Math.Max(24,Mathf.CeilToInt(minimumMessageFont/scale));
         _messageText.Color=Color.Color8(241,253,254);
         _messageText.ShadowColor=Color.Color8(7,36,47,245);
-        _messageText.MaxLines=1000;_messageText.PixelWidth=448;
+        _messageText.MaxLines=1000;
+        // The texture's sides include a transparent shadow and an inner bevel.
+        // Reserve the scrollbar and its hit area inside that beveled frame.
+        const float innerInset=36;
+        var innerFrame=new Rect2(innerInset,0,544-2*innerInset,0);
+        var column=Wa2MenuColumn.Fit(innerFrame,448,44/scale,30/scale);
+        _messageText.PixelWidth=(int)column.Width;
+        _messageText.MaxChars=Math.Max(1,(int)(column.Width/_messageText.FontSize));
         _messageText.SetText(ConfirmLabel.Text,-1);
         float textHeight=_messageText.TextBounds.Size.Y;
         float buttonHeight=Math.Max(40,44/scale);
@@ -73,20 +83,11 @@ public partial class UIConfirm
         ConfirmMessage.Size=new Vector2(544,height);ConfirmMessage.Scale=Vector2.One*scale;
         ConfirmMessage.Position=safe.Position+(safe.Size-ConfirmMessage.Size*scale)/2;
         _panelArt.Size=ConfirmMessage.Size;_panelArt.QueueRedraw();
-        _messageScroll.Position=new Vector2(48,48);
-        _messageScroll.Size=new Vector2(448,Math.Max(24,buttonY-64-noticeHeight));
-        float bodyWidth=448;
-        bool overflow=textHeight>_messageScroll.Size.Y;
-        _messageTrack.Visible=overflow;
-        if(overflow)
-        {
-            float trackWidth=44/scale;bodyWidth-=trackWidth;
-            _messageTrack.Position=new Vector2(48+bodyWidth,48);_messageTrack.Size=new Vector2(trackWidth,_messageScroll.Size.Y);
-            _messageScroll.Size=new Vector2(bodyWidth,_messageScroll.Size.Y);
-            _messageText.PixelWidth=(int)bodyWidth;
-            _messageText.MaxChars=Math.Max(1,(int)(bodyWidth/24));_messageText.SetText(ConfirmLabel.Text,-1);
-            textHeight=_messageText.TextBounds.Size.Y;
-        }
+        float bodyWidth=column.Width;
+        _messageScroll.Position=new Vector2(column.Left,48);
+        _messageScroll.Size=new Vector2(bodyWidth,Math.Max(24,buttonY-64-noticeHeight));
+        _messageTrack.Visible=textHeight>_messageScroll.Size.Y;
+        column.PlaceTrack(_messageTrack,48,_messageScroll.Size.Y);
         _messageContent.CustomMinimumSize=new Vector2(bodyWidth,textHeight);
         _messageContent.Size=_messageContent.CustomMinimumSize;
         _messageText.Position=new Vector2((bodyWidth-_messageText.TextBounds.Size.X)/2-_messageText.TextBounds.Position.X,-_messageText.TextBounds.Position.Y);

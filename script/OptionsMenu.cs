@@ -91,7 +91,7 @@ public partial class OptionsMenu : BasePage
     GetNode<Control>("TextureRect3").Position=new Vector2(528,64);
     OptionButtonList.Position=new Vector2(688,72);
     var tabs=Wa2Resource.GetTgaImage("sys_03011.tga");
-    for(int i=0;i<3;i++) OptionButtonList.GetChild<Wa2Button>(i).TextureHover=new AtlasTexture {Atlas=tabs,Region=new Rect2(i*192,32,192,32)};
+    for(int i=0;i<3;i++) OptionButtonList.GetChild<Wa2Button>(i).HoverArtwork=new AtlasTexture {Atlas=tabs,Region=new Rect2(i*192,32,192,32)};
     AddOriginalPageNavigation();
     AddWindowVisibilityControls();
     AddAudioVisibilityControls();
@@ -259,7 +259,7 @@ public partial class OptionsMenu : BasePage
     {
       int direction=i==0 ? -1 : 1;
       var button=new Wa2Button {Name=i==0 ? "PreviousPage" : "NextPage",Position=new Vector2(i==0 ? 440 : 792,600),
-        TextureNormal=Region(0,i*64,48,64),TextureHover=Region(48,i*64,48,64),TexturePressed=Region(96,i*64,48,64),ClickStream=Wa2Resource.GetSeStream(9212)};
+        TextureNormal=Region(0,i*64,48,64),HoverArtwork=Region(48,i*64,48,64),TexturePressed=Region(96,i*64,48,64),ClickStream=Wa2Resource.GetSeStream(9212)};
       AddChild(button);button.Pressed+=()=>{
         ChangePage((_page+direction+PageCount)%PageCount);
       };

@@ -36,6 +36,7 @@ public partial class Wa2PhoneUi
         return row;
     }
     private static string TransferDate(DateTime date)=>date.ToString("yyyy/MM/dd  HH:mm",CultureInfo.InvariantCulture);
+    private static string SlotLabel(int slot)=>Wa2MenuText.Local($"Slot {slot+1:00}",$"スロット {slot+1:00}");
     private void ShowTransferPage(GArray rows,string body)=>Present(TransferTitle,rows,body,animateRefresh:true);
     private void ShowTransferHome(string status="")
     {
@@ -44,8 +45,12 @@ public partial class Wa2PhoneUi
         _incomingProgress=null;
         _pendingProgressReset=null;
         _pendingFactoryReset=null;
+        string importDetail=Wa2GameData.Current?.IsSpecialContents==true
+            ? Wa2MenuText.Local("Choose a mobile save exported from this Special Contents translation.",
+                "同じスペシャルコンテンツの翻訳から書き出したモバイル版のセーブを選んでください。")
+            : "Choose a Windows save or a mobile export.";
         var rows=new GArray {
-            TransferRow("Import a save","save_transfer:pick","Browse","Choose a Windows save or a mobile export.","Numbered saves"),
+            TransferRow("Import a save","save_transfer:pick","Browse",importDetail,"Numbered saves"),
             TransferRow("Export a save","save_transfer:exports","Choose","Copy an existing numbered slot.","Numbered saves")
         };
         if(CanTransferProgress(Wa2EngineMain.Engine))
@@ -64,10 +69,10 @@ public partial class Wa2PhoneUi
         if(_incomingSave==null)return;
         var rows=new GArray();
         int free=Enumerable.Range(0,100).FirstOrDefault(i=>!ReaderSaveStore.HasCandidate(game.GameSav.GetSlotPath(i)),-1);
-        if(free>=0) rows.Add(TransferRow($"Empty slot {free+1:00}",$"save_transfer:slot:{free}","Import","Use the first available slot."));
+        if(free>=0) rows.Add(TransferRow(Wa2MenuText.Local($"Empty slot {free+1:00}",$"空きスロット {free+1:00}"),$"save_transfer:slot:{free}","Import","Use the first available slot."));
         rows.Add(TransferRow("Choose a numbered slot","save_transfer:pages","Choose"));
         rows.Add(TransferRow("Cancel import","save_transfers","Back"));
-        ShowTransferPage(rows,"Saved "+TransferDate(_incomingSave.SavedAt)+
+        ShowTransferPage(rows,Wa2MenuText.Local("Saved ","セーブ日時 ")+TransferDate(_incomingSave.SavedAt)+
             "\nChoose a slot to import this save.");
     }
     private void StartSaveTransfer(Wa2EngineMain game,TransferKind kind,int exportSlot=0)
@@ -174,7 +179,7 @@ public partial class Wa2PhoneUi
                 case "pick": StartSaveTransfer(game,TransferKind.ImportSlot);break;
                 case "exports":
                     var saved=new GArray(Enumerable.Range(0,100).Where(i=>ReaderSaveStore.HasCandidate(game.GameSav.GetSlotPath(i)))
-                        .Select(i=>Variant.From(TransferRow($"Slot {i+1:00}",$"save_transfer:export:{i}","Export"))));
+                        .Select(i=>Variant.From(TransferRow(SlotLabel(i),$"save_transfer:export:{i}","Export"))));
                     saved.Add(TransferRow("Save transfers","save_transfers","Back"));
                     ShowTransferPage(saved,saved.Count==1?"There are no numbered saves to export.":"Choose a numbered save to export to Files.");
                     break;
@@ -195,14 +200,15 @@ public partial class Wa2PhoneUi
                 case "review": _replaceSave=null;ShowTransferReview(game);break;
                 case "pages" when _incomingSave!=null:
                     var pages=new GArray(Enumerable.Range(0,10).Select(i=>Variant.From(
-                        TransferRow($"Slots {i*10+1:00} to {i*10+10:00}",$"save_transfer:page:{i}","View"))));
+                        TransferRow(Wa2MenuText.Local($"Slots {i*10+1:00} to {i*10+10:00}",$"スロット {i*10+1:00} ～ {i*10+10:00}"),
+                            $"save_transfer:page:{i}","View"))));
                     pages.Add(TransferRow("Import review","save_transfer:review","Back"));
                     ShowTransferPage(pages,"Choose a group of slots.");
                     break;
                 case "page" when _incomingSave!=null && index is >=0 and <10:
                     var slots=new GArray(Enumerable.Range(index*10,10).Select(i=>{
                         bool occupied=ReaderSaveStore.HasCandidate(game.GameSav.GetSlotPath(i));
-                        return Variant.From(TransferRow($"Slot {i+1:00}",$"save_transfer:slot:{i}",occupied?"Review":"Import",occupied?"In use":"Empty"));
+                        return Variant.From(TransferRow(SlotLabel(i),$"save_transfer:slot:{i}",occupied?"Review":"Import",occupied?"In use":"Empty"));
                     }));
                     slots.Add(TransferRow("Slot groups","save_transfer:pages","Back"));
                     ShowTransferPage(slots,"Choose a destination. Replacing an existing save requires confirmation.");
@@ -214,7 +220,7 @@ public partial class Wa2PhoneUi
                     {
                         _replaceSave=(index,stamp);
                         ShowTransferPage(new GArray {
-                            TransferRow($"Replace slot {index+1:00}",$"save_transfer:replace:{index}","Replace"),
+                            TransferRow(Wa2MenuText.Local($"Replace slot {index+1:00}",$"スロット {index+1:00} を上書き"),$"save_transfer:replace:{index}","Replace"),
                             TransferRow("Keep this slot","save_transfer:review","Back")
                         },"Replace this save? The previous valid save will be kept as a recovery copy. Your story will stay where it is.");
                     }

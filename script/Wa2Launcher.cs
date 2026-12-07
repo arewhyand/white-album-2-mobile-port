@@ -212,10 +212,18 @@ public partial class Wa2Launcher : Control
         AddChild(licensePanel);
         string documents = OS.GetName() is "iOS" or "tvOS" or "Android" ? ProjectSettings.GlobalizePath("user://") : OS.GetSystemDir(OS.SystemDir.Documents);
         string defaultDirectory = Path.Combine(documents, "Wa2Res");
-        if (OS.GetName()=="Android")
+        bool installRecoveryFailed=false;
+        if (Wa2PhoneUi.IsNativeMobile || Wa2UiInspection.Enabled)
         {
-            Wa2PhoneUi.RestoreAndroidEdition(defaultDirectory);
-            Wa2PhoneUi.RestoreAndroidEdition(Path.Combine(documents, "Wa2SC"));
+            foreach(string edition in new[]{"Wa2Res","Wa2SC"})
+            {
+                try { Wa2GameInstall.Restore(Path.Combine(PhoneInstallRoot,edition)); }
+                catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+                {
+                    installRecoveryFailed=true;
+                    GD.PushWarning($"Could not recover {edition}: {ex.Message}");
+                }
+            }
         }
         bool pendingReset=(Wa2PhoneUi.IsNativeMobile || Wa2UiInspection.Enabled) && Wa2FactoryReset.Pending(FactoryResetRoot);
         if(pendingReset)PrepareFactoryReset();
@@ -241,7 +249,12 @@ public partial class Wa2Launcher : Control
                 ? "Add your game files to Wa2Res in this app’s Documents folder. Keep the IC and todokanai folders inside it.\nTap to advance • Swipe down for history • Use the corner menu for saves and settings"
                 : "Choose your WHITE ALBUM 2 folder, including IC and todokanai. Your original game files stay unchanged.";
             if (Wa2TvStorage.IsEnabled) _status.Text += "\n使用 Mac 导入 Wa2Res／Wa2SC。方向键选择，Select 确认，Menu 打开游戏菜单。";
-            if (storageWarning.Length > 0) _status.Text += "\n" + storageWarning;
+            if(installRecoveryFailed)
+            {
+                const string recoveryWarning="Could not restore a previous game installation. The backup was kept.";
+                storageWarning=string.IsNullOrEmpty(storageWarning)?recoveryWarning:storageWarning+"\n"+recoveryWarning;
+            }
+            if (storageWarning.Length > 0) _status.Text += "\n" + Wa2MenuText.Message(storageWarning,PhoneLanguage=="ja");
             if(!pendingReset)_phoneStorageWarning=storageWarning;
             if (_options.AutoStart && !pendingReset) Callable.From(Play).CallDeferred();
         }

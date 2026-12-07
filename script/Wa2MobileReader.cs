@@ -5,6 +5,8 @@ using System.Collections.Generic;
 
 // Presentation only: the original label owns reveal/segment state. Authored
 // novel pages take precedence over the optional paged reading mode.
+internal enum Wa2ReaderLayout { Dialogue, Book, Scripted }
+
 public partial class Wa2MobileReader : Control
 {
     private Wa2EngineMain _engine;
@@ -15,7 +17,7 @@ public partial class Wa2MobileReader : Control
     private Panel _bookPanel;
     private StyleBoxFlat _bookShade;
     private Control _clip;
-    private Wa2Label _body,_name,_measure,_measureWithTrack;
+    private Wa2Label _body,_name,_measure;
     private Node2D _history;
     private Wa2Label _bookSpeaker,_sampleBody,_sampleName;
     private const string SampleEn="I heard three quiet notes from the practice room. Someone had left the door open a little.\\n\\nThe pianist tried the phrase again. This time the last note hung in the air until the radiator clicked. I set my bag down and listened.\\n\\nOutside, the lamps along the path had just come on. A few flakes passed through the light. From the far end of the corridor came the squeak of a shoe, then silence.\\n\\nI picked up my guitar. There was still time to play the song once more before the last train.";
@@ -23,6 +25,8 @@ public partial class Wa2MobileReader : Control
     private readonly List<(Wa2Label name,Wa2Label text)> _paragraphs=new();
     private float _bodyTop;
     private bool _fullPage,_book;
+    private Wa2ReaderLayout _liveLayoutMode;
+    internal Wa2ReaderLayout ReaderLayout {get;private set;}
     private BacklogEntry _historyAnchor,_bookPageStart;
     public string BookPrefix {get;private set;}="";
     private string _bookLocation="";
@@ -106,13 +110,12 @@ public partial class Wa2MobileReader : Control
         _bookSpeaker=new Wa2Label();_history.AddChild(_bookSpeaker);
         _body=new Wa2Label {MaxLines=1000};_clip.AddChild(_body);
         _measure=new Wa2Label {MaxLines=1000,Visible=false};AddChild(_measure);
-        _measureWithTrack=new Wa2Label {MaxLines=1000,Visible=false};AddChild(_measureWithTrack);
         _name=new Wa2Label();AddChild(_name);
         _sampleBody=new Wa2Label {MaxLines=1000,Visible=false};_clip.AddChild(_sampleBody);
         _sampleName=new Wa2Label {Visible=false};AddChild(_sampleName);
         _marker=new TextureRect {ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,MouseFilter=MouseFilterEnum.Ignore};_clip.AddChild(_marker);
         _bar=new VScrollBar {Visible=false,Step=1};AddChild(_bar);
-        _track=new Wa2MobileBacklogTrack {Bar=_bar,Atlas=Wa2Resource.GetTgaImage("sys_00030.tga"),ArtworkOffsetX=8,
+        _track=new Wa2MobileBacklogTrack {Bar=_bar,Atlas=Wa2Resource.GetTgaImage("sys_00030.tga"),
             UserInteraction=StopAutoForReading};AddChild(_track);
         _track.Active=OwnsReaderInput;
         _bar.ValueChanged+=_=>{ApplyScroll();_track.QueueRedraw();};
@@ -163,8 +166,8 @@ public partial class Wa2MobileReader : Control
     }
     internal const float FullPageCaptionClearance=74;
     internal const float LandscapeCaptionClearance=58;
-    public void Configure(Vector2 viewport,Rect2 safe,Rect2 art,float dockTop,float requestedFont=19,bool hidden=false,bool book=false,
-        float? dockAnchorTop=null,float? dialogueDockTop=null)
+    internal void Configure(Vector2 viewport,Rect2 safe,Rect2 art,float dockTop,Wa2ReaderLayout layoutMode,float requestedFont=19,
+        bool hidden=false,float? dockAnchorTop=null,float? dialogueDockTop=null)
     {
         _viewportSize=viewport;
         var adv=_engine.AdvMain;
@@ -183,16 +186,18 @@ public partial class Wa2MobileReader : Control
         if(!Visible || !interactive || _engine.DemoMode)CancelPointers();
         // The accessible UIKit reader can use the same page prefix while the
         // shared visual reader is hidden.
-        if(!inScene || hidden && !book && !editing)
+        if(!inScene || hidden && layoutMode!=Wa2ReaderLayout.Book && !editing)
         {
-            if(_book && book && _engine.State==Wa2EngineMain.GameState.GAME)
+            if(_book && layoutMode==Wa2ReaderLayout.Book && _engine.State==Wa2EngineMain.GameState.GAME)
                 TrackBookLocation(_engine.BgTexture.GetCurTexture()?.ResourceName);
             return;
         }
-        bool oldPage=_fullPage,oldBook=_book;
         var previousBounds=new Rect2(Position,Size);
-        _book=book && !_engine.NovelMode;_fullPage=book || _engine.NovelMode;
-        bool modeChanged=oldPage!=_fullPage || oldBook!=_book;
+        ReaderLayout=layoutMode;
+        _fullPage=layoutMode!=Wa2ReaderLayout.Dialogue;
+        bool novel=layoutMode==Wa2ReaderLayout.Scripted;
+        _book=layoutMode==Wa2ReaderLayout.Book;
+        bool modeChanged=_liveLayoutMode!=layoutMode;
         bool portrait=viewport.Y>viewport.X;
         float font=(int)Math.Round(Mathf.Clamp(requestedFont,16,36)),left=Math.Max(art.Position.X,safe.Position.X),right=Math.Min(art.End.X,safe.End.X);
         if(portrait){left=safe.Position.X;right=safe.End.X;}
@@ -249,7 +254,7 @@ public partial class Wa2MobileReader : Control
         var placed=_engine.Prefs.Placement.Transform(DefaultFrame,safe,viewport,_fullPage?"reader":"dialogue");
         Position=placed.Position;Size=placed.Size;
         Modulate=editing?Colors.White:adv.Modulate;
-        _novelMask.Visible=_engine.NovelMode;_novelMask.Position=-Position;_novelMask.Size=viewport;
+        _novelMask.Visible=novel;_novelMask.Position=-Position;_novelMask.Size=viewport;
         _novelMask.Color=new Color(0,0,0,_book?_engine.Prefs.FullPageTint:
             _engine.Prefs.GetConfig("win_alpha_novel")/256f*(_engine.NovelMode?adv.Mask.Modulate.A:1));
         _bookPanel.Visible=_book;_bookPanel.Size=Size;
@@ -264,12 +269,11 @@ public partial class Wa2MobileReader : Control
         float nameBand=font*1.35f+4;
         // Source snowflakes occupy the original left/right ornament gutters.
         _clip.Position=new Vector2(Math.Max(18,Size.X*.16f),nameBand+8);
-        float trackGutter=TrackWidth+4;
-        float rightInset=Math.Max(20,Size.X*.08f);
+        float rightInset=Math.Max(30,Size.X*.08f);
         float clipHeight=Math.Max(24,Size.Y-nameBand-16);
         if(_fullPage)
         {
-            float inset=portrait?16:Math.Max(24,Size.X*.06f);
+            float inset=_book?(portrait?16:Math.Max(24,Size.X*.06f)):Math.Max(30,Size.X*.06f);
             _clip.Position=new Vector2(inset,8);
             rightInset=inset;
             clipHeight=Math.Max(24,Size.Y-16);
@@ -284,7 +288,6 @@ public partial class Wa2MobileReader : Control
             clipHeight=Math.Min(clipHeight,glyphHeight+(lines-1)*pitch+2);
         }
         float width=Math.Max(40,Size.X-_clip.Position.X-rightInset);
-        float widthWithTrack=Math.Max(40,Size.X-_clip.Position.X-Math.Max(rightInset,trackGutter));
         int pixelWidth=Math.Max(1,(int)(width-font-4));
         _sampleBody.Visible=_sampleName.Visible=editing;
         _body.Visible=!editing;
@@ -314,6 +317,7 @@ public partial class Wa2MobileReader : Control
             LayoutFrame(portrait,font,Math.Min(clipHeight,Math.Max(font*3,_sampleBody.TextBounds.End.Y)));
             return;
         }
+        _liveLayoutMode=layoutMode;
         string passage=adv.TextLabel.Text;
         var latestEntry=_engine.Backlogs.Count>0?_engine.Backlogs[^1]:null;
         // NameLabel can be cleared or primed for the next line while the
@@ -326,16 +330,10 @@ public partial class Wa2MobileReader : Control
         if(_book && adv.State==Wa2AdvMain.AdvState.WAIT_CLICK && adv.TextLabel.PresentationProgress==0)
             segment=Math.Max(0,segment-1);
         int firstSegment=_book && _bookPageStart==latestEntry?Math.Min(_bookStartSegment,segment):0;
-        // Choose a width using the completed authored segment. The track
-        // stays outside the text, and revealing glyphs cannot change wrapping.
-        _measure.ReflowPageProse=_measureWithTrack.ReflowPageProse=_body.ReflowPageProse=_fullPage;
+        // Measure inside the reserved gutters. The scrollbar and glyph
+        // reveal never change the passage width.
+        _measure.ReflowPageProse=_body.ReflowPageProse=_fullPage;
         var completed=MeasurePassage(_measure,adv.TextLabel,(int)font,spacing,pixelWidth,segment,firstSegment,_book);
-        if(!_book && widthWithTrack<width && completed.TextBounds.End.Y+2>clipHeight)
-        {
-            width=widthWithTrack;
-            pixelWidth=Math.Max(1,(int)(width-font-4));
-            completed=MeasurePassage(_measureWithTrack,adv.TextLabel,(int)font,spacing,pixelWidth,segment);
-        }
         _clip.Size=new Vector2(width,clipHeight);
         bool newPassage=_passage!=passage || _passageSegment!=segment;
         bool bookChanged=_book && (_historyAnchor!=latestEntry || _historyCount!=_engine.Backlogs.Count);
@@ -466,8 +464,10 @@ public partial class Wa2MobileReader : Control
         _historyAnchor=latestEntry;
         _historyCount=_engine.Backlogs.Count;
         if(interactive)FollowAutoReading();
-        _track.Visible=interactive && !_book && Overflow>1;_track.Position=new Vector2(Size.X-TrackWidth-2,_clip.Position.Y);
-        var trackSize=new Vector2(TrackWidth,_clip.Size.Y);if(_track.Size!=trackSize){_track.Size=trackSize;_track.QueueRedraw();}
+        _track.Visible=interactive && !_book && Overflow>1;
+        float trackWidth=Math.Min(TrackWidth,rightInset);
+        var trackColumn=new Wa2MenuColumn(_clip.Position.X,_clip.Size.X,trackWidth);
+        trackColumn.PlaceTrack(_track,_clip.Position.Y,_clip.Size.Y);
         _marker.Texture=adv.WaitSprite.SpriteFrames.GetFrameTexture(adv.WaitSprite.Animation,adv.WaitSprite.Frame);
         _marker.Size=Vector2.One*font;_marker.Modulate=adv.WaitSprite.Modulate*(_engine.NovelMode?adv.TextLabel.Modulate:Colors.White);
         _marker.Visible=adv.WaitSprite.Visible && adv.State==Wa2AdvMain.AdvState.WAIT_CLICK;

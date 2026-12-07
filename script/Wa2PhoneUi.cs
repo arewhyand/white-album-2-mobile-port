@@ -83,6 +83,7 @@ public partial class Wa2PhoneUi : Node
 
     public override void _Process(double delta)
     {
+        if(GameInstallBusy)UpdateGameInstall();
         if (OS.GetName() == "Android") { ProcessAndroid(delta); return; }
         if (OS.GetName() != "iOS") return;
         // Never access UIKit objects directly from the game thread.
@@ -208,7 +209,9 @@ public partial class Wa2PhoneUi : Node
             ["readerHidden"] = _hidden, ["recomposed"] = _stage?.Recomposed ?? false,
             ["readerTop"] = _stage?.ReaderTop ?? 0,
             ["waiting"] = game?.AdvMain.State == Wa2AdvMain.AdvState.WAIT_CLICK,
-            ["status"] = game == null ? _launcher.PhoneStatus : "",
+            ["status"] = game==null ? _launcher.NativeInstallStatus(_launcher.PhoneStatus) : "",
+            ["installBusy"] = game==null && GameInstallBusy,
+            ["canCancelInstall"] = game==null && _gameInstall!=null && !VolatileInstallChecking,
             ["canSave"] = CanSave(game), ["canQuickLoad"] = game != null && ReaderSaveStore.HasCandidate(ProjectSettings.GlobalizePath(game.SavPath + "quick.sav"))
         };
         state["replay"]=(game?.ReplayMode??0)>0;
@@ -254,13 +257,17 @@ public partial class Wa2PhoneUi : Node
 
     internal static Rect2 ResolvePhoneSafeArea(Vector2 size,Rect2 reported,bool phone)
     {
-        if(!phone || size.X<=size.Y)return reported;
+        var window=new Rect2(Vector2.Zero,size);
+        var safe=window.Intersection(reported);
+        if(!safe.HasArea())safe=window;
+        if(!phone || size.X<=size.Y)return safe;
         // Window and child insets can briefly disagree during rotation. Reserve
         // both ends of a wide iPhone in either direction, including when the
         // first landscape frame reports only the smaller side inset.
-        float side=Math.Max(reported.Position.X,size.X-reported.End.X);
+        float side=Math.Max(safe.Position.X,size.X-safe.End.X);
         if(size.X>=size.Y*2)side=Math.Max(side,64);
-        return new Rect2(side,reported.Position.Y,size.X-2*side,reported.Size.Y);
+        float width=size.X-2*side;
+        return width>0?new Rect2(side,safe.Position.Y,width,safe.Size.Y):safe;
     }
 
     private void ApplyViewportSize(Vector2 size)
@@ -356,7 +363,8 @@ public partial class Wa2PhoneUi : Node
         ConfigureSharedChoices(game,size,safe,_hidden || _modal!=null || accessible,readerFont);
         GetTree().Root.GetNodeOrNull<Wa2RemoteNavigation>("RemoteNavigationLayer/RemoteNavigation")?.UsePhoneUi(this);
         ConfigureSharedMovieSkip(game,size,accessible);
-        _hudEditor?.Arrange(size,safe,experimental,layeredScene && (!experimental || LayoutSample!=null || _stage.MovableCast),SharedReader.FullPage);
+        _hudEditor?.Arrange(size,safe,experimental,layeredScene && (!experimental || LayoutSample!=null || _stage.MovableCast),SharedReader.ReaderLayout);
+        _hudEditor?.ArrangeChoicePreview(LayoutSample?.SceneFrame??ChoiceArtwork(game,safe),SharedDock.DefaultTop,readerFont);
         game.UiMgr.Transition.RevealStartup();
         game.UiMgr.OptionsMenu.MobileTitleRequested-=RequestReturnToTitle;
         game.UiMgr.OptionsMenu.MobileTitleRequested+=RequestReturnToTitle;
@@ -373,7 +381,7 @@ public partial class Wa2PhoneUi : Node
     internal Vector2 ControllerViewport=>_screen;
     internal Rect2 ControllerSafeArea=>_safeArea;
     internal bool ControllerOwnsCanvas=>!_voiceOver && !_noticeActive && (_modal==null || _modal==SharedExtras);
-    internal Control ControllerSetupScope=>_launcher?.SharedPhoneSetupVisible==true?_launcher:null;
+    internal Control ControllerSetupScope=>_launcher?.SharedPhoneSetupVisible==true?_launcher.SetupControllerScope:null;
     internal Wa2HudEditor ControllerHudEditor=>_hudEditor?.IsVisibleInTree()==true?_hudEditor:null;
     internal bool HasHudEditor=>_hudEditor!=null;
     internal void ControllerReturnToTitle()=>RequestReturnToTitle();
@@ -448,13 +456,15 @@ public partial class Wa2PhoneUi : Node
         if(SharedCaption==null || !GodotObject.IsInstanceValid(SharedCaption))
         {SharedCaption=new Wa2MobileCaption{Name="MobileCaption"};game.UiMgr.AddChild(SharedCaption);SharedCaption.Initialize(game);}
         bool choosing=!game.IsMovieActive && game.AdvMain.SelectMessageContainer.Visible;
-        bool fullPage=!choosing && !game.IsMovieActive && (book || game.NovelMode);
+        var readerLayout=_hudEditor?.ReaderPreview??(game.NovelMode?Wa2ReaderLayout.Scripted:
+            book?Wa2ReaderLayout.Book:Wa2ReaderLayout.Dialogue);
+        bool fullPage=!choosing && !game.IsMovieActive && readerLayout!=Wa2ReaderLayout.Dialogue;
         // Hiding the reading HUD must not discard supplementary spoken text.
         // VoiceOver retains the native caption; menus suppress both paths.
         bool nativeSheet=_modal!=null && SharedExtras==null;
         bool captionHidden=_voiceOver || nativeSheet;
         float dockTop=SharedDock?.DefaultTop ?? safe.End.Y-80;
-        SharedReader.Configure(size,safe,art,dockTop,font,hidden || nativeSheet,book,SharedDock?.ReaderAnchorTop,SharedDock?.DialogueDockTop);
+        SharedReader.Configure(size,safe,art,dockTop,readerLayout,font,hidden || nativeSheet,SharedDock?.ReaderAnchorTop,SharedDock?.DialogueDockTop);
         Rect2? choiceBand=choosing?Wa2MobileCaption.ChoiceBand(size,safe,ChoiceArtwork(game,safe),dockTop):null;
         SharedCaption.Configure(safe,art,dockTop,SharedReader,fullPage,captionHidden,choiceBand);
     }
@@ -468,8 +478,17 @@ public partial class Wa2PhoneUi : Node
         SharedChoices.Configure(size,safe,dockTop,hidden,scene,readerFont,
             Wa2MobileCaption.ChoiceBand(size,safe,scene,dockTop),SharedCaption?.OccupiesChoiceBand==true);
     }
-    private Rect2 ChoiceArtwork(Wa2EngineMain game,Rect2 safe)=>
-        _stage?.Recomposed==true ? safe : new Rect2(game.Position,game.Size*game.Scale);
+    private Rect2 ChoiceArtwork(Wa2EngineMain game,Rect2 safe)
+    {
+        if(_stage?.Recomposed==true)return safe;
+        var scene=new Rect2(game.Position,game.Size*game.Scale);
+        var visibleScene=safe.Intersection(scene);
+        // A customized scene can be moved or shrunk out of the usable area.
+        // Keep route choices reachable without moving the player's artwork.
+        const float minimumChoiceWidth=160,minimumChoiceHeight=64;
+        return visibleScene.Size.X>=Math.Min(safe.Size.X,minimumChoiceWidth) &&
+            visibleScene.Size.Y>=Math.Min(safe.Size.Y,minimumChoiceHeight)?scene:safe;
+    }
 
     private static bool IsOpening(Wa2EngineMain game) =>
         game?.State is Wa2EngineMain.GameState.LOGO or Wa2EngineMain.GameState.OP;
@@ -620,24 +639,45 @@ public partial class Wa2PhoneUi : Node
     }
     private static GDict Row(string title, string action, string detail = "", bool enabled = true) =>
         new() { ["title"] = title, ["action"] = action, ["detail"] = detail, ["enabled"] = enabled };
-    private void Present(string title, GArray rows, string message = "", string warning = "",bool animateRefresh=false)
+    private bool UseJapaneseMenu => Wa2EngineMain.Engine != null
+        ? Wa2MenuText.Japanese : _launcher?.PhoneLanguage == "ja";
+
+    private void Present(string title, GArray rows, string message = "", string warning = "",bool animateRefresh=false,bool setupPage=false)
     {
         var game = Wa2EngineMain.Engine;
         if (warning == "translation" && game?.Prefs.GetConfig("translation_notices") == 0) return;
         if(rows.Count>0 && PresentSharedExtras(new GDict {["title"]=title,["rows"]=rows,["message"]=message,["animateRefresh"]=animateRefresh}))return;
-        bool notice = message.Length > 0 && rows.Count == 0;
+        bool notice = !setupPage && message.Length > 0 && rows.Count == 0;
         if(notice && game!=null && _screen.X>0 && !_voiceOver){
             game.StopAutoMode();game.StopSkip();_legacyUi=true;
             game.UiMgr.UIConfirm.ConfigureMobileViewport(_screen,_safeArea);
             game.UiMgr.OpenNotice(title+"\n\n"+message,warning=="translation"?()=>{game.Prefs.SetConfig("translation_notices",0);game.Prefs.Save();}:null);
             game.SoundMgr.PlaySysSe(Wa2Resource.GetSeStream(9015));return;
         }
+        bool japanese=UseJapaneseMenu;
+        title=Wa2MenuText.Display(title,japanese);
+        message=Wa2MenuText.Message(message,japanese);
+        if(japanese)
+        {
+            // Native fallback consumes these as display strings. The shared
+            // menus keep their model keys and action values in their original form.
+            var localized=new GArray();
+            foreach(var item in rows)
+            {
+                var row=item.AsGodotDictionary().Duplicate();
+                foreach(string key in new[]{"title","displayTitle","buttonCaption","subtitle","detail","group"})
+                    if(row.TryGetValue(key,out var value))row[key]=Wa2MenuText.Message(value.AsString(),true);
+                localized.Add(row);
+            }
+            rows=localized;
+        }
+        if (setupPage && game==null && !_voiceOver && _launcher?.PresentSetupPage(title,rows,message,ActSafely)==true)return;
         if (OS.GetName() == "Android") { PresentAndroidSetup(title, rows, message); return; }
         if (OS.GetName() != "iOS") return;
         if (notice && !_noticeActive) { _noticeOwnsPause = _modal == null; _noticeActive = true; }
         Pause();
         if (notice) game?.SoundMgr.PlaySysSe(Wa2Resource.GetSeStream(9015));
-        wa2_phone_present(Json.Stringify(new GDict { ["title"] = title, ["rows"] = rows, ["message"] = message, ["notice"] = notice, ["warning"] = warning }));
+        wa2_phone_present(Json.Stringify(new GDict { ["title"] = title, ["rows"] = rows, ["message"] = message, ["notice"] = notice, ["warning"] = warning, ["setupPage"]=setupPage }));
     }
 
     private void ActSafely(string command)
@@ -651,15 +691,16 @@ public partial class Wa2PhoneUi : Node
         if (_reloading) return;
         var game = Wa2EngineMain.Engine;
         if(_hudEditor!=null){if(command is "back" or "close" or "dismiss")_hudEditor.Cancel();return;}
-        if(ActOnSaveTransfer(command,game))return;
+        if(ActOnGameInstall(command) || ActOnSaveTransfer(command,game))return;
         if (OS.GetName()=="Android")
         {
             if(command=="android_import_game") { ImportAndroidGame(); return; }
-            if(command is "native_import_translation" or "phone_files" or "native_mao_release")
-            {
-                PlatformRequest(new GDict { ["platformAction"] = command=="phone_files" ? "native_import_translation" : command });
-                return;
-            }
+        }
+        if((OS.GetName()=="Android" || OS.GetName()=="iOS" && game==null) &&
+            command is "native_import_translation" or "phone_files" or "native_mao_release")
+        {
+            PlatformRequest(new GDict { ["platformAction"] = command=="phone_files" ? "native_import_translation" : command });
+            return;
         }
         if(command=="edition_pdf_unavailable") { game?.UiMgr.OpenNotice("This PDF could not be opened."); return; }
         if(command=="phone_audio_unavailable") { game?.UiMgr.OpenNotice("iOS could not change audio playback. Try again after the interruption ends."); return; }
@@ -695,7 +736,7 @@ public partial class Wa2PhoneUi : Node
             }
             return;
         }
-        if(command.StartsWith("phone_import_error:")){ShowTranslations(command[19..]);return;}
+        if(command.StartsWith("phone_import_error:")){ShowTranslationImportError(command[19..]);return;}
         if(command=="phone_import_cancelled")return;
         if(command=="edit_hud_layout"){OpenHudEditor();return;}
         if(command=="controller:open" && game!=null){ActivateControllerOption(command,game);return;}
@@ -724,24 +765,31 @@ public partial class Wa2PhoneUi : Node
             {
                 var profile = Wa2TranslationProfiles.Import(directory, source);
                 if(game==null)_launcher.RecheckPhoneSetup();
-                ShowTranslations(profile.Label + " imported and verified. Your installed game and saves were not replaced.");
+                ShowTranslations(UseJapaneseMenu
+                    ? $"{profile.Label} を取り込み、確認しました。ゲームファイルとセーブデータはそのままです。"
+                    : $"{profile.Label} imported and verified. Your installed game and saves were not replaced.");
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException)
+            {
+                ShowTranslationImportError(ex.Message);
             }
             finally { if (temporary) System.IO.File.Delete(source); }
             return;
         }
-        if (command == "launch") { if (game == null && !_openSavedGameWhenReady) _launcher.PhonePlay(); return; }
+        if (command == "launch") { if (game == null && !_openSavedGameWhenReady && !GameInstallBusy && _androidImportTarget==null) _launcher.PhonePlay(); return; }
         if (command == "game_setup" && game!=null && _launcher!=null) { RequestGameSetup(game); return; }
         if (command == "resume") { Resume(); RestoreSharedMenu(); return; }
-        if (command == "dismiss") { EndSpecials(); game?.SoundMgr.PlayMenuCue(Wa2Resource.GetSeStream(9213)); Resume(); Dismiss(); RestoreSharedMenu(); return; }
+        if (command == "dismiss") { if(game==null && _launcher?.CloseSetupPage()==true)return; EndSpecials(); game?.SoundMgr.PlayMenuCue(Wa2Resource.GetSeStream(9213)); Resume(); Dismiss(); RestoreSharedMenu(); return; }
         if (command == "licenses")
         {
+            string platform=OS.GetName()=="Android"?"Android":"iOS";
+            string intro=UseJapaneseMenu
+                ? $"WHITE ALBUM 2 · {platform} 版\ngalhack/WhiteAlbum2_iOS と Godot を使用しています。"
+                : $"WHITE ALBUM 2 for {platform}\nBuilt on galhack/WhiteAlbum2_iOS and Godot.";
             var document=new GDict { ["title"]="About & licenses",["rows"]=new GArray(),
-                ["body"]=($"WHITE ALBUM 2 for {(OS.GetName()=="Android" ? "Android" : "iPhone")}\nBuilt on galhack/WhiteAlbum2_iOS and Godot.\n\n"+FileAccess.GetFileAsString(Wa2LicensePanel.NoticePath))};
-            if(!PresentSharedExtras(document))
-            {
-                if(OS.GetName()=="Android") PresentAndroidSetup("About & licenses",new GArray(),document["body"].AsString());
-                else { Pause();if(OS.GetName()=="iOS")wa2_phone_present(Json.Stringify(document)); }
-            }
+                ["body"]=intro+"\n\n"+FileAccess.GetFileAsString(Wa2LicensePanel.NoticePath)};
+            if(game==null)Present("About & licenses",new GArray(),document["body"].AsString(),setupPage:true);
+            else if(!PresentSharedExtras(document))PresentDocumentFallback(document);
             return;
         }
         if (command.StartsWith("orientation:"))
@@ -804,13 +852,18 @@ public partial class Wa2PhoneUi : Node
         else if (command.StartsWith("extras:")) ActSpecials(command);
         else if (command.StartsWith("legacy:"))
         {
-            Resume(); Dismiss(); _legacyUi = true;
-            switch (command[7..]) {
-                case "cg": game.UiMgr.OpenCGModeMenu(); break;
-                case "scenes": game.UiMgr.OpenSceneReplayMenu(); break;
-                case "music": game.UiMgr.OpenBgmModeMenu(); break;
-                case "voices": game.UiMgr.OpenVoiceMessageMenu(); break;
-                default: _legacyUi = false; break;
+            (BasePage Page, Action Open) extra = command[7..] switch {
+                "cg" => (game.UiMgr.CGModeMenu, game.UiMgr.OpenCGModeMenu),
+                "scenes" => (game.UiMgr.SceneReplayMenu, game.UiMgr.OpenSceneReplayMenu),
+                "music" => (game.UiMgr.BgmModeMenu, game.UiMgr.OpenBgmModeMenu),
+                "voices" => (game.UiMgr.VoiceMessageMenu, game.UiMgr.OpenVoiceMessageMenu),
+                _ => default
+            };
+            if(extra.Page!=null)
+            {
+                Resume(); Dismiss(); _legacyUi = true;
+                if(_screen.X>0)extra.Page.ConfigureMobileViewport(_screen,_safeArea);
+                extra.Open();
             }
         }
         else if (command == "menu") OpenSharedOptions();
@@ -837,15 +890,21 @@ public partial class Wa2PhoneUi : Node
             // launch preference; Continue lets the reader choose a save.
             OpenSharedSaves(false);
         }
-        else if (command == "chapters") Present("New game", new GArray {
-            Row("Introductory Chapter", "chapter:1001"),
-            Row("Closing Chapter", "chapter:2001", "Complete Introductory Chapter to unlock", Wa2Progression.CanStart("2001", game.ReadSysFlag)),
-            Row("Coda", "chapter:3001", "Complete the required Closing Chapter ending", Wa2Progression.CanStart("3001", game.ReadSysFlag)) });
-        else if (command.StartsWith("chapter:"))
+        else if (command == "chapters" || command.StartsWith("chapter:", StringComparison.Ordinal))
         {
-            string chapter = command[8..];
+            var title = game.UiMgr.TitleMenu;
+            if (game.State != Wa2EngineMain.GameState.TITLE || game.UiMgr.SpecialCatalog != null) return;
+            if (command == "chapters" && title.CanChooseChapter)
+            {
+                Present("New game", new GArray {
+                    Row("Introductory Chapter", "chapter:1001"),
+                    Row("Closing Chapter", "chapter:2001"),
+                    Row("Coda", "chapter:3001", "Complete the required Closing Chapter ending", Wa2Progression.CanStart("3001", game.ReadSysFlag)) });
+                return;
+            }
+            string chapter = command == "chapters" ? "1001" : command[8..];
             if (!Wa2Progression.CanStart(chapter, game.ReadSysFlag)) return;
-            _hidden = false; Resume(); Dismiss(); game.UiMgr.TitleMenu.StartChapter(chapter);
+            _hidden = false; Resume(); Dismiss(); title.StartChapter(chapter);
         }
         else if (command == "history")
         {
@@ -1046,6 +1105,11 @@ public partial class Wa2PhoneUi : Node
     internal static bool UsesSharedTitle(Wa2EngineMain game) =>
         game.UiMgr.SpecialCatalog!=null || game.UiMgr.TitleMenu.UsesSharedMobileLayout;
 
+    internal void RefreshControllerMenuLayout()
+    {
+        if(_screen.X>0)UpdateMenuViewport(_screen,_safeArea);
+    }
+
     public void UpdateMenuViewport(Vector2 size,Rect2 safe)
     {
         _screen=size;_safeArea=safe;
@@ -1087,9 +1151,15 @@ public partial class Wa2PhoneUi : Node
         {
             case Wa2HoldAction.HideMessage:Act("hide",false);break;
             case Wa2HoldAction.ShowOptions:OpenSharedOptions();break;
-            case Wa2HoldAction.ShowSaveMenu:OpenSharedSaves(true);break;
-            case Wa2HoldAction.Skip:game.TryStartPhoneHoldSkip(owner);break;
+            case Wa2HoldAction.ShowSaveMenu:
+                if(game.ReplayMode>0 || !CanSave(game))return;
+                OpenSharedSaves(true);
+                break;
+            case Wa2HoldAction.Skip:
+                if(!game.TryStartPhoneHoldSkip(owner))return;
+                break;
         }
+        Wa2Haptics.Hold();
     }
 
     public void OpenSharedOptions()
@@ -1133,15 +1203,24 @@ public partial class Wa2PhoneUi : Node
     }
     private void ShowLanguages()
     {
-        string active = Wa2EngineMain.Engine == null ? _launcher.PhoneLanguage : Wa2GameData.Current.Language;
+        bool setup=Wa2EngineMain.Engine==null;
+        string active = setup ? _launcher.PhoneLanguage : Wa2GameData.Current.Language;
         bool atTitle = Wa2EngineMain.Engine == null || Wa2EngineMain.Engine.State == Wa2EngineMain.GameState.TITLE;
         var rows = new GArray();
         foreach (var (id, name) in new[] { ("ja", "Japanese · Original"), ("en", "English · Installed patch"), ("zh-Hans", "Simplified Chinese"), ("zh-Hant", "Traditional Chinese") })
         {
             string detail; bool available;
             try { new Wa2GameData(Wa2EngineMain.Engine==null ? _launcher.PhoneResourceDirectory : Wa2GameData.Current.Directory, id).ValidateArchives(); detail = id == active ? "Selected" : Wa2EngineMain.Engine==null?"Installed · Available when you play":"Installed · Opens the title screen"; available = true; }
-            catch (Exception ex) { detail = ex.Message; available = false; }
-            var row=Row(name,"language:"+id,detail,available && atTitle && id!=active);
+            catch (Exception ex)
+            {
+                detail=active!="ja"?ex.Message:ex is System.IO.FileNotFoundException missing && !string.IsNullOrEmpty(missing.FileName)
+                    ? $"必要なファイル: {System.IO.Path.GetFileName(missing.FileName)}"
+                    : $"対応する翻訳パック（{id}）が必要です。";
+                available=false;
+            }
+            string label=setup?name.Split(" · ")[0]:name;
+            if(setup)detail=available?"":_launcher.PhoneLanguage=="ja"?"言語ファイルがありません。":"Language files required";
+            var row=Row(label,"language:"+id,detail,available && atTitle && id!=active);
             if(id==active)
             {
                 row["badge"]="Active";
@@ -1152,7 +1231,8 @@ public partial class Wa2PhoneUi : Node
         bool companion = Wa2EngineMain.Engine == null ? Wa2TranslationProfiles.IsSpecialFolder(_launcher.PhoneResourceDirectory) : Wa2GameData.Current.IsSpecialContents;
         string profiles = companion ? "Japanese, Todokanai and MAO use separate Special Contents saves and reading positions." :
             "Each language keeps its own saves and progress. Todokanai and MAO share the English profile.";
-        Present("Game language", rows, atTitle ? profiles : "Return to the title before changing game language. Your saves and progress stay in their current language.");
+        string message=setup?"":atTitle?profiles:"Return to the title before changing game language. Your saves and progress stay in their current language.";
+        Present("Game language",rows,message,setupPage:setup);
     }
     private async void ApplyLanguage(string language)
     {
@@ -1161,6 +1241,7 @@ public partial class Wa2PhoneUi : Node
         if(game==null)
         {
             _launcher.SetSetupLanguage(language);
+            if(_launcher.CloseSetupPage())return;
             Resume();Dismiss();
             return;
         }
@@ -1218,7 +1299,7 @@ public partial class Wa2PhoneUi : Node
         rows.Add(Row("Customize layout",LayoutOption,"Drag to move or pinch to resize the reading HUD.",CanOpenHudEditor));
         var languageRow = Row("Game language", "languages", "Original Japanese or an installed language pack"); languageRow["page"] = 3;
         rows.Add(languageRow);
-        var notices = Row("Restore dismissed notices", "restore_notices", "Show translation information again"); notices["page"] = 3;
+        var notices = Row("Restore dismissed notices", "restore_notices", "Show previously dismissed translation and content notices again."); notices["page"] = 3;
         rows.Add(notices);
         var transfer=Row("Save transfers","save_transfers","Move numbered saves, gallery unlocks and ending progress using Files.");transfer["page"]=3;
         rows.Add(transfer);
@@ -1229,7 +1310,7 @@ public partial class Wa2PhoneUi : Node
         if(game.State==Wa2EngineMain.GameState.GAME) {
             var titleRow=Row(game.ReplayMode>0?"Return to Scene Replay":"Return to title","confirm_title");titleRow["page"]=3;rows.Add(titleRow);
         }
-        var about = Row("About & licenses", "licenses"); about["page"] = 3;
+        var about = Row("About & licenses", "licenses", "View the app version, credits, and third-party licenses."); about["page"] = 3;
         rows.Add(about);
         // Put related controls together rather than exposing construction order.
         string[] order = {
@@ -1240,6 +1321,7 @@ public partial class Wa2PhoneUi : Node
             "native_orientation", "native_scene_layout", "native_backdrop", "setting:hide_character_portraits", "setting:"+Wa2Prefs.SceneDimPercentKey, "native_low_power",
             "setting:portrait_scene_y","setting:portrait_reader_y","setting:portrait_dock_y","setting:win_alpha_command",
             "setting:dock_style", "setting:dock_left_handed", "setting:dock_quick_shortcuts", "setting:reader_tap_anywhere", "setting:reader_next_swipe", "setting:reader_backlog_swipe",
+            "setting:"+Wa2StoryHaptics.Preference, "setting:"+Wa2Haptics.ControlPreference,
             "native_animations", "native_tap_feedback", "languages", "translations",
             "setting:auto_resume", "setting:yes_no", "save_transfers", "setting:translation_notices", "restore_notices", "restore_settings", "confirm_title", "game_setup", "resource_diagnostics", "licenses"
         };
@@ -1290,6 +1372,13 @@ public partial class Wa2PhoneUi : Node
                 (profile.Id == "installed" ? "Included with your game import. " : "Additional patch. ") +
                 (profile.Verified ? (special ? "Separate edition saves." : "Shared saves verified.") : "Revision not verified for switching."),
                 !customProfile && (profile.Id == "installed" || canSelectAlternate && profile.Verified));
+            if(UseJapaneseMenu)
+            {
+                string status=profile.Id==active?"使用中。":profile.Id==selected?"選択中。":"インストール済み。";
+                string origin=profile.Id=="installed"?"ゲームと一緒に取り込んだパッチ。":"追加パッチ。";
+                string saves=profile.Verified?(special?"セーブはパッチごとに保存。":"セーブの互換性を確認済み。"):"切り替えの互換性は未確認。";
+                row["detail"]=status+origin+saves;
+            }
             row["badge"] = profile.Id == active ? "Active" : profile.Id == selected ? "Selected" : "Installed";
             row["offerKeepCurrent"] = profile.Id==active && selected!=active && !customProfile;
             if(row["offerKeepCurrent"].AsBool())
@@ -1326,10 +1415,36 @@ public partial class Wa2PhoneUi : Node
                 special ? "Apply the translation from the catalog. Each patch keeps its own story saves and radio captions." : "Select a translation, then apply it to reload. Your saves are shared. Movie subtitles stay with your imported movie files.";
         return rows;
     }
+    private void ShowTranslationImportError(string detail)
+    {
+        string summary = "The translation patch could not be imported.";
+        ShowTranslations(summary + "\n" + detail);
+    }
+
     private void ShowTranslations(string message = "")
     {
         var rows=BuildTranslationRows(out string explanation);
-        Present("Translation",rows,message.Length>0?message:explanation);
+        bool setup=Wa2EngineMain.Engine==null;
+        if(setup)
+        {
+            bool ja=_launcher.PhoneLanguage=="ja";
+            foreach(var item in rows)
+            {
+                var row=item.AsGodotDictionary();
+                string action=row["action"].AsString();
+                if(action.StartsWith("translation:",StringComparison.Ordinal))
+                {
+                    row["title"]=row["displayTitle"];
+                    if(row["title"].AsString()=="MAO TL")row["title"]="MAO TL 2.1.0";
+                    row["detail"]=row["enabled"].AsBool()?"":ja?"このインストールでは切り替えできません。":"Unavailable for this installation";
+                }
+                else row["detail"]=action=="native_import_translation"?"en.pak / ZIP":"";
+            }
+            if(explanation.StartsWith("This installation uses a custom English",StringComparison.Ordinal))
+                explanation=ja?"カスタム英語設定を使用しています。":"This installation uses a custom English profile.";
+            else explanation=ja?"英語で使うパッチを選択します。":"Choose the patch used in English.";
+        }
+        Present(setup?"Translations":"Translation",rows,message.Length>0?message:explanation,setupPage:setup);
     }
 
     private void ShowResourceDiagnostics(Wa2EngineMain game)
@@ -1350,11 +1465,20 @@ public partial class Wa2PhoneUi : Node
         string patch=string.IsNullOrEmpty(data.TranslationLabel)?"":"  ·  "+data.TranslationLabel;
         string captions=game.SubtitleMgr.EnglishTrackFileRejected?"Could not read the optional English caption file.":
             $"Supplementary English tracks loaded   {game.SubtitleMgr.English.Count}";
-        string body=$"{edition}  ·  {language}{patch}\n\n{archiveStatus}\n\n"+
-            $"Script archive   {data.ScriptArchive}\nFont archive   {data.FontArchive}\n\n{captions}";
+        string body=$"{Wa2MenuText.Display(edition)}  ·  {Wa2MenuText.Display(language)}{patch}\n\n"+
+            Wa2MenuText.Message(archiveStatus,Wa2MenuText.Japanese)+"\n\n"+
+            Wa2MenuText.Local($"Script archive   {data.ScriptArchive}\nFont archive   {data.FontArchive}\n\n{captions}",
+                $"スクリプト   {data.ScriptArchive}\nフォント   {data.FontArchive}");
         if(data.IsSpecialContents && data.Language=="en")
             body+=$"\nEnglish radio caption chapters loaded   {game.SubtitleMgr.EnglishDramaChapterCount}";
         var document=new GDict {["title"]="Game files",["rows"]=new GArray(),["body"]=body};
-        if(!PresentSharedExtras(document) && OS.GetName()=="iOS") {Pause();wa2_phone_present(Json.Stringify(document));}
+        if(!PresentSharedExtras(document))PresentDocumentFallback(document);
+    }
+
+    private void PresentDocumentFallback(GDict document)
+    {
+        string title=Wa2MenuText.Display(document["title"].AsString(),UseJapaneseMenu);
+        if(OS.GetName()=="Android")PresentAndroidSetup(title,new GArray(),document["body"].AsString());
+        else if(OS.GetName()=="iOS"){document["title"]=title;Pause();wa2_phone_present(Json.Stringify(document));}
     }
 }

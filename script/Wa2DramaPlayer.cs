@@ -17,7 +17,8 @@ public partial class Wa2DramaPlayer : Control
     private GpuParticles2D _snow;
     private TextureRect _logo, _guide;
     private Control _collectionTitle;
-    private HBoxContainer _chapterPane, _timeline, _controls;
+    private Control _chapterPane;
+    private HBoxContainer _timeline, _controls;
     private NinePatchRect _information;
     private ScrollContainer _scroll,_captionScroll;
     private VBoxContainer _chapterButtons,_captions;
@@ -25,6 +26,7 @@ public partial class Wa2DramaPlayer : Control
     private Wa2MobileTouchList _touchList;
     private Wa2MobileBacklogTrack _track;
     private Wa2Button _pause, _restart, _next;
+    private Wa2Button _transportHover;
     private Wa2DramaTransportArt _pauseArt;
     private Tween _fade;
     private bool _opening;
@@ -39,6 +41,10 @@ public partial class Wa2DramaPlayer : Control
     private Label _clock;
     private TextureRect _cover;
     private bool _scrubbing;
+    private bool _seekGestureCanceled;
+    private int _seekGestureRevision;
+    private int _seekFeedbackSegment;
+    private float _seekPressX;
     private float? _pausedPosition;
     public double PlaybackPosition=>_pausedPosition??_audio.GetPlaybackPosition();
     private double _tick;
@@ -112,7 +118,7 @@ public partial class Wa2DramaPlayer : Control
         {
             _collectionTitle=MenuCaption(Wa2SpecialMenu.DramaTitle(Collection),19);AddChild(_collectionTitle);
         }
-        _chapterPane=new HBoxContainer();AddChild(_chapterPane);
+        _chapterPane=new Control();AddChild(_chapterPane);
         _scroll=new ScrollContainer {Name="DramaChapters",SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,
             HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,VerticalScrollMode=ScrollContainer.ScrollMode.ShowNever};
         _chapterPane.AddChild(_scroll);
@@ -145,9 +151,12 @@ public partial class Wa2DramaPlayer : Control
                 strip.Texture=idle;
                 marker.Visible=_current==index;
             }
-            button.ButtonDown+=()=>{strip.Texture=active;marker.Hide();};
-            button.ButtonUp+=EndPress;
-            button.MouseExited+=EndPress;
+            void Highlight(bool highlighted)
+            {
+                if(highlighted){strip.Texture=active;marker.Hide();}
+                else EndPress();
+            }
+            button.AuthoredHoverChanged+=Highlight;
             Control ink;
             int row=firstRows[Collection-80]+chapter;
             if(tracks!=null && (row+1)*24<=tracks.GetHeight())
@@ -163,8 +172,19 @@ public partial class Wa2DramaPlayer : Control
             button.Pressed+=()=>PlayChapter(index);
         }
         _track=new Wa2MobileBacklogTrack {Bar=_scroll.GetVScrollBar(),Atlas=Wa2Resource.GetTgaImage("sys_00030.tga"),
-            CustomMinimumSize=new Vector2(44,0),Active=CanInteract};
+            Active=CanInteract};
         _chapterPane.AddChild(_track);
+        void FitChapters()
+        {
+            var area=new Rect2(Vector2.Zero,_chapterPane.Size);
+            // Wide screens keep a deliberately split chapter-and-cover
+            // composition. Leave the rail outside that column's button row.
+            var column=_viewport.Y>_viewport.X?Wa2MenuColumn.Fit(area,area.Size.X-60)
+                :new Wa2MenuColumn(0,Math.Max(1,area.Size.X-30),30);
+            Place(_scroll,column.Left,0,column.Width,area.Size.Y);
+            column.PlaceTrack(_track,0,area.Size.Y);
+        }
+        _chapterPane.Resized+=FitChapters;
         void AlignChapters()
         {
             bool scrolling=_track.Bar.MaxValue>_track.Bar.Page+1;
@@ -174,8 +194,10 @@ public partial class Wa2DramaPlayer : Control
         _track.Bar.Changed+=AlignChapters;
         _track.Bar.ValueChanged+=_=>_track.QueueRedraw();
         AlignChapters();
-        _touchList=new Wa2MobileTouchList {Scroll=_scroll,Buttons=()=>_chapterButtons.GetChildren().OfType<Wa2Button>().ToArray(),Active=CanInteract};
+        _touchList=new Wa2MobileTouchList {Scroll=_scroll,Buttons=()=>_chapterButtons.GetChildren().OfType<Wa2Button>().ToArray(),
+            Active=CanInteract,ScrollGestureChanged=_track.SetScrollInteraction,ScrollAttempt=_track.FlashScrollIndicator};
         AddChild(_touchList);_track.UserInteraction=_touchList.CancelLayoutRestore;
+        _track.GripChanged=_touchList.SetScrollbarGrip;
         var information=EditionArt("4030");
         _information=new NinePatchRect {Texture=InformationArtwork(information,english),PatchMarginLeft=205,PatchMarginRight=42,
             PatchMarginTop=34,PatchMarginBottom=10,MouseFilter=MouseFilterEnum.Ignore};AddChild(_information);
@@ -196,20 +218,25 @@ public partial class Wa2DramaPlayer : Control
         _seek.AddThemeStyleboxOverride("slider",Rail(new Color(.065f,.22f,.25f)));
         _seek.AddThemeStyleboxOverride("grabber_area",Rail(new Color(.31f,.78f,.81f)));
         _seek.AddThemeStyleboxOverride("grabber_area_highlight",Rail(new Color(.65f,.93f,.94f)));
-        _seek.DragStarted+=()=>_scrubbing=true;
-        _seek.DragEnded+=changed=>{_scrubbing=false; if(changed)SeekTo(_seek.Value);};
-        _seek.ValueChanged+=value=>{if(!_scrubbing)SeekTo(value);};
+        _seek.DragStarted+=StartSeekGesture;
+        _seek.DragEnded+=EndSeekGesture;
+        _seek.ValueChanged+=SeekValueChanged;
         _controls=new HBoxContainer {Alignment=BoxContainer.AlignmentMode.Center};AddChild(_controls);
         _controls.AddThemeConstantOverride("separation",6);
         Wa2Button Transport(string name,string title,Wa2DramaTransportArt.Symbol symbol,Action action)
         {
-            var button=new Wa2Button {Name=name,AccessibilityName=title,TooltipText=title,IgnoreTextureSize=true,ClickStream=sound,
+            var button=new Wa2Button {Name=name,AccessibilityName=title,IgnoreTextureSize=true,ClickStream=sound,
                 CustomMinimumSize=new Vector2(48,44),ActionMode=BaseButton.ActionModeEnum.Release};
             _controls.AddChild(button);
             var ink=new Wa2DramaTransportArt {Button=button,Glyph=symbol,PlateHeight=29,MouseFilter=MouseFilterEnum.Ignore,
                 Base=Wa2Resource.GetTgaImage("sys_03100.tga"),Active=Wa2Resource.GetTgaImage("sys_03201.tga")};
             button.AddChild(ink);
             if(symbol==Wa2DramaTransportArt.Symbol.Pause)_pauseArt=ink;
+            button.AuthoredHoverChanged+=active=>{
+                if(active)_transportHover=button;
+                else if(_transportHover==button)_transportHover=null;
+                RefreshPlaybackStatus();
+            };
             button.Pressed+=()=>{if(CanInteract())action();};
             return button;
         }
@@ -221,7 +248,7 @@ public partial class Wa2DramaPlayer : Control
         var exitIdle=Wa2SpecialMenu.Region(exitSheet,0,56,24);
         _exit=new Wa2Button {Name="BackDrama",AccessibilityName=Local("Exit","戻る"),IgnoreTextureSize=true,
             StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered,ActionMode=BaseButton.ActionModeEnum.Release,
-            TextureNormal=exitIdle,TextureHover=exitIdle,
+            TextureNormal=exitIdle,HoverArtwork=exitIdle,
             TexturePressed=Wa2SpecialMenu.Region(exitSheet,48,56,24),ClickStream=Wa2Resource.GetSeStream(8905)};
         AddChild(_exit);_exit.Pressed+=Close;
         Wa2ControllerPrompt.Attach(_exit,Wa2ControllerAction.Back,backCaption:true,enabled:()=>_usesMobileLayout);
@@ -323,6 +350,7 @@ public partial class Wa2DramaPlayer : Control
     private void LayoutViewport(Vector2 viewport,Rect2 safe)
     {
         if(_viewport==viewport && _safe==safe)return;
+        CancelSeekGesture();
         _touchList.PreserveVerticalPosition(_chapterButtons);_track.ReleaseGrip();
         foreach(var button in FindChildren("*","TextureButton",true,false).OfType<Wa2Button>())button.CancelHeldPhonePress();
         _viewport=viewport;_safe=safe;
@@ -342,12 +370,19 @@ public partial class Wa2DramaPlayer : Control
         var safe=_frame.ContentArea;
         bool portrait=_viewport.Y>_viewport.X, playing=_current>=0;
         float margin=Math.Clamp(safe.Size.X*.03f,10,30), left=safe.Position.X+margin, width=safe.Size.X-2*margin;
+        _frame.ControllerPromptRow=_usesMobileLayout && Wa2ControllerSettings.ControllerFooter;
+        _frame.QueueRedraw();
         float top=_frame.BodyTop+4, bottom=_viewport.Y-_frame.FooterHeight;
         float usable=Math.Max(160,bottom-top);
         float guideHeight=Wa2GameData.Current.Language=="en"?Math.Clamp(usable*.075f,34,40):Math.Clamp(usable*.075f,24,38);
         float guideY=bottom-guideHeight-4;
         Place(_guide,left,guideY,width,guideHeight);
-        Place(_exit,safe.End.X-74,_safe.End.Y-44,68,44);
+        if(_frame.ControllerPromptRow)
+        {
+            float backWidth=Wa2ControllerPrompt.BackPromptSize(_exit.TextureNormal).X*68/_exit.TextureNormal.GetWidth();
+            Place(_exit,_safe.Position.X+8,_frame.ControllerPromptTop,backWidth,Wa2MobileMenuFrame.ControllerPromptHeight);
+        }
+        else Place(_exit,safe.End.X-74,_safe.End.Y-44,68,44);
         _controls.Visible=_timeline.Visible=_captionScroll.Visible=playing;
         float infoWidth=width*(portrait?.98f:.90f),infoX=left+(width-infoWidth)/2;
         float infoHeight=playing?Math.Clamp(usable*(portrait?.25f:.26f),52,162):Math.Clamp(usable*.085f,32,55);
@@ -449,6 +484,7 @@ public partial class Wa2DramaPlayer : Control
         var hash=SHA256.HashData(data);
         bool restore=saved!=null;
         if(restore && !saved.AsSpan(9,32).SequenceEqual(hash))return;
+        CancelSeekGesture();
         _audio.StreamPaused = false;
         _audio.StopStream(0);
         _audio.Stream = stream;
@@ -465,10 +501,12 @@ public partial class Wa2DramaPlayer : Control
         _audio.Play(start);
         _audio.StreamPaused=restore;
         _lastSavedSecond=-1;
+        _seek.SetValueNoSignal(0);
         _seek.MaxValue=Math.Max(.25,duration);
         UpdateTime();
         var selected=_chapterButtons.GetChild<Wa2Button>(index);
-        _game.SubtitleMgr.ListenDrama(chapter.Id, chapter.Chapter, data, _audio, _dialogue, _lyrics);
+        _game.SubtitleMgr.ListenDrama(chapter.Id, chapter.Chapter, data, _audio, _dialogue, _lyrics,
+            () => PlaybackPosition);
         UpdateCaptionSpace();
         RefreshTransport();
         _touchList.CancelLayoutRestore();
@@ -505,13 +543,23 @@ public partial class Wa2DramaPlayer : Control
         _restart.Disabled=_current<0;
         _next.Disabled=!HasNext();
         string action=paused?Local("Resume","再開"):Local("Pause","一時停止");
-        _pause.AccessibilityName=_pause.TooltipText=action;
+        _pause.AccessibilityName=action;
         _pauseArt.Glyph=paused?Wa2DramaTransportArt.Symbol.Play:Wa2DramaTransportArt.Symbol.Pause;
         _pauseArt.QueueRedraw();
         foreach(var button in new[]{_previous,_pause,_restart,_next})button.Modulate=button.Disabled?new Color(.47f,.63f,.66f):Colors.White;
+        RefreshPlaybackStatus();
+    }
+
+    private void RefreshPlaybackStatus()
+    {
         if(_current<0)return;
+        if(_transportHover is {Disabled:false} target)
+        {
+            _status.Text=target.AccessibilityName;
+            return;
+        }
         var chapter=_chapters[_current];
-        string state=paused?Local("Paused","一時停止"): _audio.Playing?Local("Playing","再生中"):Local("Finished","再生終了");
+        string state=_audio.StreamPaused?Local("Paused","一時停止"): _audio.Playing?Local("Playing","再生中"):Local("Finished","再生終了");
         _status.Text=$"{state} · {ChapterLabel(chapter.Chapter)}";
         if(!_pause.Disabled && Wa2GameData.Current.Language is ("zh-Hans" or "en") && !_dialogue.Visible)
             _status.Text+="\nNo captions supplied for this chapter";
@@ -521,6 +569,7 @@ public partial class Wa2DramaPlayer : Control
         if(!CanInteract())return;
         _pause.CancelHeldPhonePress();_restart.CancelHeldPhonePress();_next.CancelHeldPhonePress();
         if(HasNext()){PlayNext();return;}
+        CancelSeekGesture();
         SavePosition(0);
         _clock.Text=TimeLabel(_audio.Stream.GetLength())+"    /    −0:00";
         _seek.SetValueNoSignal(_seek.MaxValue);
@@ -532,6 +581,7 @@ public partial class Wa2DramaPlayer : Control
     public void Close()
     {
         if(!CanInteract())return;
+        CancelSeekGesture();
         FadeTo(0,()=>{
             if(!IsActivePage()){Modulate=Colors.White;return;}
             _game.UiMgr.ReturnScene();
@@ -539,6 +589,59 @@ public partial class Wa2DramaPlayer : Control
                 _game.SoundMgr.SetSpecialMenuMusic(true);
             QueueFree();
         });
+    }
+
+    private async void StartSeekGesture()
+    {
+        _scrubbing=true;
+        _seekGestureCanceled=false;
+        _seekFeedbackSegment=-1;
+        _seekPressX=_seek.GetLocalMousePosition().X;
+        int revision=++_seekGestureRevision;
+        if(!_usesMobileLayout)return;
+        await ToSignal(GetTree().CreateTimer(Wa2Haptics.HoldDelaySeconds,ignoreTimeScale:true),SceneTreeTimer.SignalName.Timeout);
+        if(IsInstanceValid(this) && revision==_seekGestureRevision && _scrubbing &&
+            _seekFeedbackSegment<0 && CanInteract() && _seek.Editable)Wa2Haptics.Hold();
+    }
+
+    private void SeekValueChanged(double value)
+    {
+        if(_seekGestureCanceled)
+        {
+            UpdateTime();
+            return;
+        }
+        if(!_scrubbing)
+        {
+            SeekTo(value);
+            return;
+        }
+        if(!_usesMobileLayout || !CanInteract() || !_seek.Editable ||
+            Math.Abs(_seek.GetLocalMousePosition().X-_seekPressX)<8 && _seekFeedbackSegment<0)return;
+        // Use positions across the track. A long chapter would otherwise
+        // try to vibrate for every quarter-second crossed during a scrub.
+        int segment=Math.Min(19,(int)(_seek.Ratio*20));
+        if(segment==_seekFeedbackSegment)return;
+        _seekFeedbackSegment=segment;
+        Wa2Haptics.Adjust();
+    }
+
+    private void EndSeekGesture(bool changed)
+    {
+        bool commit=_scrubbing && !_seekGestureCanceled && changed && _seek.Editable && CanInteract();
+        _scrubbing=false;
+        _seekGestureCanceled=false;
+        _seekGestureRevision++;
+        if(commit)SeekTo(_seek.Value);else UpdateTime();
+    }
+
+    private void CancelSeekGesture()
+    {
+        if(!_scrubbing)return;
+        _scrubbing=false;
+        _seekGestureCanceled=true;
+        _seekGestureRevision++;
+        UpdateTime();
     }
 
     public void SeekTo(double seconds)
@@ -567,6 +670,7 @@ public partial class Wa2DramaPlayer : Control
 
     public override void _Process(double delta)
     {
+        if(_frame.ControllerPromptRow!=(_usesMobileLayout && Wa2ControllerSettings.ControllerFooter))UpdateCaptionSpace();
         bool snow=IsActivePage() && _game.UiMgr.MobileMotionEnabled;
         if(_snow.Visible!=snow)_snow.Visible=snow;
         if(_snow.Emitting!=snow)_snow.Emitting=snow;
@@ -582,6 +686,7 @@ public partial class Wa2DramaPlayer : Control
     public override void _Notification(int what)
     {
         if(what!=NotificationApplicationPaused && what!=NotificationApplicationFocusOut)return;
+        CancelSeekGesture();
         if(_current<0 || !IsInstanceValid(_audio) || _audio.Stream==null)return;
         if(!_audio.StreamPaused)_pausedPosition=_audio.GetPlaybackPosition();
         SavePosition();
@@ -626,6 +731,7 @@ public partial class Wa2DramaPlayer : Control
 
     private void StopPlayback()
     {
+        CancelSeekGesture();
         _pausedPosition=null;
         _audio.StreamPaused = false; _audio.StopStream(0);
         if(IsInstanceValid(_game) && IsInstanceValid(_game.SubtitleMgr))_game.SubtitleMgr.StopListening(_audio);

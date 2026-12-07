@@ -18,6 +18,7 @@ public partial class VoiceMessageMenu
     public Wa2Button[] CharacterButtons=>_characterButtons;
     public Rect2 MobileListRect=>_mobileScroll.GetGlobalRect();
     public int MobileScrollPosition=>_mobileScroll.ScrollVertical;
+    internal Wa2Button ControllerZoom=>_profileZoomButton;
     private void SyncMobileProfileFade()
     {
         if(!UsesSharedMobileLayout)return;
@@ -35,7 +36,7 @@ public partial class VoiceMessageMenu
     }
     public override void ConfigureMobileViewport(Vector2 viewport,Rect2 safe)
     {
-        if(_mobileScroll!=null && _viewport==viewport && _safe==safe)return;
+        if(_mobileScroll!=null && _viewport==viewport && _safe==safe && FooterMatchesInput)return;
         if(_mobileInput!=null)
         {
             _mobileInput.CancelGesture();
@@ -60,16 +61,19 @@ public partial class VoiceMessageMenu
             {
                 button.Reparent(_mobileCharacters,false);button.TextureNormal=button.TexturePressed;
                 button.Modulate=CharacterIdleTint;button.FocusMode=FocusModeEnum.None;
-                button.ButtonDown+=()=>button.Modulate=Colors.White;
-                button.ButtonUp+=()=>button.Modulate=CharacterIdleTint;
+                button.ActionMode=BaseButton.ActionModeEnum.Release;
+                void Highlight(bool active)=>button.Modulate=active?Colors.White:CharacterIdleTint;
+                button.AuthoredHoverChanged+=Highlight;
             }
             VoiceButtonContainer.Hide();GetNode<TextureRect>("TextureRect").Hide();
             _mobileTrack=new Wa2MobileBacklogTrack {Bar=_mobileScroll.GetVScrollBar(),Atlas=Wa2Resource.GetTgaImage("sys_00030.tga")};AddChild(_mobileTrack);
             _mobileTrack.Bar.Changed+=_mobileTrack.QueueRedraw;_mobileTrack.Bar.ValueChanged+=_=>_mobileTrack.QueueRedraw();
             bool Active()=>!AnimationPlayer.IsPlaying() && !VoiceTexture.Visible && _engine.UiMgr.UiQueue.Count>0 && _engine.UiMgr.UiQueue.Peek()==this;
             _mobileTrack.Active=Active;
-            _mobileInput=new Wa2MobileTouchList {Scroll=_mobileScroll,Buttons=()=>_characterButtons,Active=Active};
+            _mobileInput=new Wa2MobileTouchList {Scroll=_mobileScroll,Buttons=()=>_characterButtons,Active=Active,
+                DimWhileDragging=true,ScrollGestureChanged=_mobileTrack.SetScrollInteraction,ScrollAttempt=_mobileTrack.FlashScrollIndicator};
             AddChild(_mobileInput);
+            _mobileTrack.GripChanged=_mobileInput.SetScrollbarGrip;
             _profileZoomButton=new Wa2Button {Name="ProfileZoom",TopLevel=true,IgnoreTextureSize=true,
                 ZIndex=12,ActionMode=BaseButton.ActionModeEnum.Release,ClickStream=BackButton.ClickStream};
             AddChild(_profileZoomButton);
@@ -90,9 +94,10 @@ public partial class VoiceMessageMenu
         }
         bool portrait=viewport.Y>viewport.X;
         var content=MobileFrame.ContentArea;
-        float width=content.Size.X-24,left=content.Position.X+12,top=MobileFrame.BodyTop+12,bottom=viewport.Y-MobileFrame.FooterHeight-48;
+        var column=Wa2MenuColumn.Fit(content,content.Size.X-60);
+        float width=column.Width,left=column.Left,top=MobileFrame.BodyTop+12,bottom=viewport.Y-MobileFrame.ContentFooterHeight-56;
         _mobileScroll.Position=new Vector2(left,top);_mobileScroll.Size=new Vector2(width,Math.Max(44,bottom-top));
-        _mobileTrack.Position=new Vector2(left+width,top);_mobileTrack.Size=new Vector2(44,_mobileScroll.Size.Y);_mobileTrack.QueueRedraw();
+        column.PlaceTrack(_mobileTrack,top,_mobileScroll.Size.Y);_mobileTrack.QueueRedraw();
         int columns=portrait?3:5,rows=portrait?2:1;
         const float gap=4;
         // Equal, uncropped archive portraits. Centre each row independently;
@@ -129,7 +134,7 @@ public partial class VoiceMessageMenu
         BackButton.StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered;
         BackButton.ZIndex=12;
         if(BackButton.TextureNormal is AtlasTexture back)
-        {BackButton.TexturePressed=new AtlasTexture{Atlas=back.Atlas,Region=new Rect2(0,40,160,40)};BackButton.TextureHover=BackButton.TextureNormal;}
+        {BackButton.TexturePressed=new AtlasTexture{Atlas=back.Atlas,Region=new Rect2(0,40,160,40)};BackButton.HoverArtwork=BackButton.TextureNormal;}
         SyncMobileProfileFade();
     }
 }

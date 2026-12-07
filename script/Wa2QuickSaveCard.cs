@@ -18,7 +18,7 @@ public partial class Wa2QuickSaveCard : Wa2Button
     private Wa2SaveDigits _date;
     private Wa2Label _sentence;
     private TextureRect _caption;
-    private bool _selected,_held,_controllerHover;
+    private bool _selected;
     private string _timestamp="";
     private string _excerpt="";
     private Wa2ChapterPercentage? _percentage;
@@ -47,9 +47,7 @@ public partial class Wa2QuickSaveCard : Wa2Button
         _art.AddChild(_outline);
         _outline.Draw+=()=>_outline.DrawPolyline(PlateTrim,Color.Color8(34,219,239,238),1.55f,antialiased:true);
         Resized+=Layout;
-        ControllerHoverFeedback=hovered=>{_controllerHover=hovered;HighlightPlate();};
-        ButtonDown+=()=>{_held=true;HighlightPlate();};
-        ButtonUp+=()=>{_held=false;HighlightPlate();};
+        AuthoredHoverChanged+=_=>HighlightPlate();
     }
 
     internal void SetSelected(bool selected)
@@ -60,9 +58,9 @@ public partial class Wa2QuickSaveCard : Wa2Button
 
     private void HighlightPlate()
     {
-        _plate.Modulate=!Disabled && (_held || _selected) ? new Color(1.25f,1.25f,1.25f,1) :
+        _plate.Modulate=!Disabled && _selected ? new Color(1.25f,1.25f,1.25f,1) :
             Colors.White;
-        _outline.Visible=!Disabled && _controllerHover && !DockPreview;
+        _outline.Visible=!Disabled && AuthoredHover && !DockPreview;
     }
 
     public void Refresh(Wa2EngineMain game,bool saving=false)

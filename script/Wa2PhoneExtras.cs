@@ -24,7 +24,7 @@ public partial class Wa2PhoneUi
     internal static readonly (string title,string[] actions)[] SystemOptionGroups={
         ("Controller",new[]{"controller:open"}),
         ("Touch controls",new[]{"setting:reader_tap_anywhere","setting:reader_next_swipe","setting:reader_backlog_swipe",HoldActionOption}),
-        ("Feedback",new[]{"setting:"+Wa2StoryHaptics.Preference,"native_animations","native_tap_feedback"}),
+        ("Feedback",new[]{"setting:"+Wa2StoryHaptics.Preference,"setting:"+Wa2Haptics.ControlPreference,"native_animations","native_tap_feedback"}),
         ("Performance",new[]{"native_low_power"}),
         ("Game management",new[]{"save_transfers","languages","translations","setting:translation_notices","restore_notices","game_setup","setting:auto_resume"}),
         ("Information",new[]{"resource_diagnostics","licenses"})
@@ -44,7 +44,9 @@ public partial class Wa2PhoneUi
     };
 
     internal string ConfigurationDetail(string action,string detail)=>action switch {
-        "native_low_power"=>$"{(LowPowerActive?"Active":"Inactive")}. {detail}",
+        "native_low_power"=>Wa2MenuText.Japanese
+            ? $"{Wa2MenuText.Display(LowPowerActive?"Active":"Inactive")}。{Wa2MenuText.Display(detail)}"
+            : $"{(LowPowerActive?"Active":"Inactive")}. {detail}",
         _ when IsPowerLocked(action)=>"Off while Low Power Mode is active.",
         "setting:"+Wa2ChapterProgress.Preference when !ConfigurationOptionAvailable(action)=>"A compatible chapter index is required.",
         _=>detail
@@ -174,6 +176,7 @@ public partial class Wa2PhoneUi
             2=>"Tap the double arrow to show the reading dock.",
             _=>"Keep the full White Album 2 dock visible."};
         if(action=="setting:"+Wa2StoryHaptics.Preference)row["detail"]="Feel selected story moments through gentle taps and vibration.";
+        if(action=="setting:"+Wa2Haptics.ControlPreference)row["detail"]="Feel a short pulse when holding a control or adjusting a slider.";
         if(action=="setting:read_per_translation")row["detail"]="Share read history across translations or track it separately for each one.";
         if(action=="setting:"+Wa2ChapterProgress.Preference)row["detail"]="Choose what occupied save slots show about reading progress.";
         if(action=="restore_notices")row["title"]="Dismissed notices";

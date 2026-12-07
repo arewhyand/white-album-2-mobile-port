@@ -39,7 +39,7 @@ public partial class LoadSaveMenu : BasePage
 
   private DataMode _mode;
   private DataSlot[] _slots;
-  public DataSlot GetSlot(int index)=>_slots[index];
+  public DataSlot GetSlot(int index)=>_mobileSlots==null?_slots[index]:_mobileSlots[_pageNum*_slots.Length+index];
   private int _newDataIdx;
   public bool OperationInProgress {get;private set;}
   // public void OnCancelBtnDown()
@@ -68,11 +68,10 @@ public partial class LoadSaveMenu : BasePage
     _slots=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Cast<DataSlot>(DataSlots.GetChildren()));
     var slotGroup=new ButtonGroup();
     _engine.UiMgr.UIConfirm.Closed+=ClearSlotSelection;
-    for (int i = 0; i < 10; i++)
+    foreach(var slot in _slots)
     {
-      int idx = i;
-      DataSlots.GetChild<Wa2Button>(i).ButtonGroup=slotGroup;
-      DataSlots.GetChild<Wa2Button>(i).Pressed += () => OnDataSlotDown(idx);
+      slot.ButtonGroup=slotGroup;
+      slot.Pressed+=()=>OnDataSlotPressed(slot);
     }
     for (int i = 0; i < 10; i++)
     {
@@ -80,6 +79,7 @@ public partial class LoadSaveMenu : BasePage
       Tabs.GetChild<Wa2Button>(i).Pressed += () =>
       {
         if(!CanInteractWithSlots())return;
+        if(_mobileSlots!=null){JumpToSavePage(idx);return;}
         _pageNum = idx;
 
         UpdatePage();
@@ -89,7 +89,7 @@ public partial class LoadSaveMenu : BasePage
   private void ClearSlotSelection()
   {
     _quickCard?.SetSelected(false);
-    foreach (var slot in _slots)
+    foreach (var slot in _mobileSlots??_slots)
     {
       if(slot.ButtonPressed)slot.SetPressedNoSignal(false);
       slot.ClearMobileSlotState();
@@ -116,7 +116,12 @@ public partial class LoadSaveMenu : BasePage
         _newDataIdx=slot;
       }
       else _engine.GameSav.SaveRecovery(_engine.SavPath+"quick.sav");
-      UpdatePage();
+      if(_mobileSlots==null)UpdatePage();
+      else
+      {
+        if(selectedSlot is int index)_mobileSlots[index].Update(index);
+        RefreshMobileSavePage();
+      }
       _engine.SoundMgr.PlaySysSe(Wa2Resource.GetSeStream(9015));
     }
     catch (System.Exception ex) when (ex is System.IO.IOException or System.IO.InvalidDataException or System.UnauthorizedAccessException)
@@ -134,21 +139,25 @@ public partial class LoadSaveMenu : BasePage
   }
   public void OnDataSlotDown(int idx)
   {
-    if (!CanInteractWithSlots() || idx < 0 || idx >= _slots.Length) return;
-    if(!_slots[idx].Visible)return;
-    int selectedSlot = _slots[idx].SlotIndex;
+    if(idx>=0 && idx<_slots.Length)OnDataSlotPressed(GetSlot(idx));
+  }
+  private void OnDataSlotPressed(DataSlot slot)
+  {
+    if(!CanInteractWithSlots() || !slot.Visible)return;
+    int selectedSlot=slot.SlotIndex;
+    if(_mobileSlots!=null)LoadMobileSavePage(selectedSlot/_slots.Length);
     if (_mode == DataMode.Save)
     {
 
       if(!_engine.CanSavePassage){ClearSlotSelection();return;}
-      _slots[idx].SetMobileSlotSelected(true);
+      slot.SetMobileSlotSelected(true);
       _engine.UiMgr.OpenConfirm("Overwrite this save?", "File Saved",
         IsValidSaveData(selectedSlot) && _engine.Prefs.GetConfig("yes_no") == 1, () => SaveData(selectedSlot));
 
     }
     else if (_mode == DataMode.Load && IsValidSaveData(selectedSlot))
     {
-      _slots[idx].SetMobileSlotSelected(true);
+      slot.SetMobileSlotSelected(true);
       _engine.UiMgr.OpenConfirm("Load file from this slot?", "", _engine.Prefs.GetConfig("yes_no") == 1,
         () => LoadSelected(() => _engine.GameSav.LoadData(selectedSlot)));
     }
@@ -161,7 +170,7 @@ public partial class LoadSaveMenu : BasePage
     int selectedSlot=slot.SlotIndex;
     slot.SetMobileSlotSelected(true);
     slot.OnClick();
-    ConfirmDelete($"Delete save {selectedSlot+1:00}?",()=>{
+    ConfirmDelete(Wa2MenuText.Local($"Delete save {selectedSlot+1:00}?",$"セーブデータ {selectedSlot+1:00} を削除しますか？"),()=>{
       _engine.GameSav.DeleteNumberedSave(selectedSlot);
       _newDataIdx=GetNewDataIdx();
       slot.Update(selectedSlot);
@@ -247,6 +256,14 @@ public partial class LoadSaveMenu : BasePage
   {
     CancelMobilePageInput();
     _pageNum=System.Math.Clamp(_pageNum,0,9);
+    if(_mobileSlots!=null)
+    {
+      System.Array.Clear(_loadedSavePages);
+      ClearSlotSelection();
+      RefreshMobileSavePage();
+      SyncSaveScroll();
+      return;
+    }
     Tabs.GetChild<Wa2Button>(_pageNum).ButtonPressed=true;
     for (int i = 0; i < 10; i++)
     {
@@ -272,7 +289,6 @@ public partial class LoadSaveMenu : BasePage
     {
       NewDataTexture.Hide();
     }
-    ResetMobileSaveScroll();
   }
   public int GetNewDataIdx()
   {

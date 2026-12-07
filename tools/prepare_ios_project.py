@@ -65,8 +65,9 @@ def prepare(directory):
         tree.getroot().remove(resources)
     tree.write(storyboard, encoding="utf-8", xml_declaration=True)
     # Change the Home Screen label without moving the app's existing container.
-    info["CFBundleDisplayName"] = "WHITE ALBUM 2"
-    info["CFBundleName"] = "WHITE ALBUM 2"
+    info["CFBundleDisplayName"] = "WHITE ALBUM2"
+    info["CFBundleName"] = "WHITE ALBUM2"
+    info["NSLocalNetworkUsageDescription"] = "Transfer your game files from a computer on your local network."
     info["UIFileSharingEnabled"] = True
     info["LSSupportsOpeningDocumentsInPlace"] = True
     orientations = ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"]

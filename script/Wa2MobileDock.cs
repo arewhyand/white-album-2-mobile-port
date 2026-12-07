@@ -80,7 +80,7 @@ public partial class Wa2MobileDock : Control
                 }
                 // Touch emulation leaves the pointer over the last tap. Do not
                 // leave a hover highlight stuck on Auto/Skip after release.
-                button.TextureHover=button.TextureNormal;button.TextureFocused=button.TextureNormal;
+                button.HoverArtwork=button.TextureNormal;button.TextureFocused=button.TextureNormal;
             }
             BindOriginalHover(button);
         }
@@ -132,7 +132,7 @@ public partial class Wa2MobileDock : Control
             _leftHanded!=leftHanded || _showQuickShortcuts!=quick || _showStorageActions!=storage || _style!=style || _showFullDock!=full ||
             _portraitOffset!=portraitOffset || _lastControllerReveal!=_controllerRevealed;
         if(layoutChanged || (Visible && !visible)){
-            ClearOriginalHover();
+            Wa2Button.ClearPointerHover();
             foreach(var button in _buttons)button.CancelHeldPhonePress();
             _drawerButton?.CancelHeldPhonePress();
         }
@@ -235,7 +235,7 @@ public partial class Wa2MobileDock : Control
             _settingsRecovery=new Wa2Button {Name="RecoverReadingSettings",TopLevel=true,ZIndex=12,
                 AccessibilityName="Options",IgnoreTextureSize=true,StretchMode=TextureButton.StretchModeEnum.KeepCentered,
                 ActionMode=BaseButton.ActionModeEnum.Release,ClickStream=gear.ClickStream,
-                TextureNormal=gear.TextureNormal,TextureHover=gear.TextureNormal,TexturePressed=gear.TexturePressed};
+                TextureNormal=gear.TextureNormal,HoverArtwork=gear.TextureNormal,TexturePressed=gear.TexturePressed};
             AddChild(_settingsRecovery);
             _settingsRecovery.Pressed+=()=>_engine.AdvMain.OnOptionButtonDown();
         }
@@ -246,7 +246,7 @@ public partial class Wa2MobileDock : Control
 
     private void BindFooterPress(Wa2Button button)
     {
-        button.ButtonDown+=()=>{_heldButton=button;_heldSince=Time.GetTicksMsec();QueueRedraw();};
+        button.ButtonDown+=()=>{_heldButton=button;QueueRedraw();};
         button.ButtonUp+=()=>{if(_heldButton==button){_heldButton=null;QueueRedraw();}};
     }
 
@@ -284,6 +284,7 @@ public partial class Wa2MobileDock : Control
             ActionMode=BaseButton.ActionModeEnum.Release,ClickStream=Wa2Resource.GetSeStream(9212)};
         AddChild(_drawerButton);
         BindFooterPress(_drawerButton);
+        BindDrawerHover();
         // Rotate the imported history glyph, then reflect it below the circle.
         // The original scanline alpha sets the reflection's depth and falloff.
         var history=(AtlasTexture)_engine.AdvMain.BackLogButton.TextureNormal;
@@ -307,6 +308,13 @@ public partial class Wa2MobileDock : Control
         const int cell=40,reflectionTop=29;
         using var glyph=atlas.GetRegion(new Rect2I(origin+new Vector2I(5,0),new Vector2I(30,29)));
         glyph.Rotate90(direction);
+        for(int y=0;y<glyph.GetHeight();y++)
+        for(int x=0;x<glyph.GetWidth();x++)
+        {
+            var ink=glyph.GetPixel(x,y);
+            if(ink.A>0 && ink.S>.05f)
+                glyph.SetPixel(x,y,Color.FromHsv(.53f,ink.S,ink.V,ink.A));
+        }
         using var output=Image.CreateEmpty(cell,cell,false,Image.Format.Rgba8);
         int left=(cell-glyph.GetWidth())/2;
         output.BlitRect(glyph,new Rect2I(0,0,glyph.GetWidth(),reflectionTop),new Vector2I(left,0));
@@ -353,10 +361,12 @@ public partial class Wa2MobileDock : Control
         _drawerButton.Size=new Vector2(buttonWidth,44);
         var idleGlyph=_showFullDock?_drawerClose:_drawerOpen;
         var activeGlyph=_showFullDock?_drawerClosePressed:_drawerOpenPressed;
-        _drawerButton.TextureNormal=_drawerButton.TextureHover=_drawerButton.TextureFocused=_controllerRevealed?activeGlyph:idleGlyph;
+        _drawerButton.TextureNormal=_drawerButton.TextureFocused=_showFullDock?activeGlyph:idleGlyph;
+        _drawerButton.HoverArtwork=activeGlyph;
         _drawerButton.TexturePressed=activeGlyph;
-        _drawerButton.AccessibilityName=_showFullDock?"Collapse the reading dock":"Show all reading controls";
-        _drawerButton.TooltipText=OS.GetName()=="iOS"?"":_drawerButton.AccessibilityName;
+        _drawerButton.AccessibilityName=_showFullDock?Wa2MenuText.Local("Collapse dock","ドックを閉じる"):
+            Wa2MenuText.Local("Expand dock","ドックを開く");
+        UpdateDrawerCaption();
         if(utility.Length>0)PlaceDrawerRow(utility,_leftHanded?0:readGutter,width-readGutter,height-88);
         float gutter=statusBeside?statusWidth:inlinePortrait?badgeWidth+(stacked?0:readGutter):0;
         float readingLeft=_leftHanded?buttonWidth:gutter;

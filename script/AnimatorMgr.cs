@@ -303,14 +303,23 @@ public partial class AnimatorMgr : Node
     AddAnimator(animator);
     tween.TweenMethod(Callable.From<Color>(_engine.SetFBColor), _engine.GetFBColor(), color, time);
   }
-  public void AddFAnimation(Color color, float time)
+  internal void AddFAnimation(Color color,float time,Wa2StoryHaptics.SceneCue? cue)
   {
     time = VisualDuration(time);
     // GD.Print("时间", time);
     Tween tween = CreateTween();
     Animator animator = new(tween, time);
     AddAnimator(animator);
-    tween.TweenMethod(Callable.From<Color>(_engine.SetFBColor), color, new Color(0.5f, 0.5f, 0.5f, 1.0f), time);
+    void ApplyFlash(Color sample)
+    {
+      _engine.SetFBColor(sample);
+      if(cue is not { } feedback)return;
+      cue=null;
+      // A finished or fast-skipped tween can jump straight to neutral.
+      // Only play the cue if the bright part of the effect reaches the scene.
+      if(time>0 && sample.R>.65f)Wa2StoryHaptics.PlaySceneCue(_engine,feedback,time);
+    }
+    tween.TweenMethod(Callable.From<Color>(ApplyFlash),color,new Color(.5f,.5f,.5f,1f),time);
   }
   // public void AddCalenderAnimation(){
   //   Tween tween = CreateTween();

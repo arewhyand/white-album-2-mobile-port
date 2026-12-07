@@ -37,8 +37,9 @@ public partial class BgmModeMenu : BasePage
   {
     if(!CanInteract)return;
     int start=_pageNum==0 ? 0 : 31,count=_pageNum==0 ? 31 : 32;
-    if(index<0 || index>=count || _engine.GetBgmFlag(Wa2Def.BgmSlot[start+index])!=1)return;
-    int pos=start+index;
+    int pos=_mobileTracks==null?start+index:index;
+    if(index<0 || (_mobileTracks==null && index>=count) || pos>=Wa2Def.BgmSlot.Length ||
+       _engine.GetBgmFlag(Wa2Def.BgmSlot[pos])!=1)return;
     _engine.SoundMgr.PlayBgm(Wa2Def.BgmSlot[pos]);
     RefreshPlayingTrack();
   }
@@ -54,8 +55,12 @@ public partial class BgmModeMenu : BasePage
     int current=_engine.SoundMgr.MenuMusicTrack;
     _highlightedTrack=current;
     int start=_pageNum==0?0:31,count=_pageNum==0?31:32;
-    for(int i=0;i<TrackButtons.Length;i++)
-      TrackButtons[i].SetPressedNoSignal(i<count && !TrackButtons[i].Disabled && Wa2Def.BgmSlot[start+i]==current);
+    var buttons=_mobileTracks??TrackButtons;
+    for(int i=0;i<buttons.Length;i++)
+    {
+      int trackPosition=_mobileTracks==null?start+i:i;
+      buttons[i].SetPressedNoSignal((_mobileTracks!=null || i<count) && !buttons[i].Disabled && Wa2Def.BgmSlot[trackPosition]==current);
+    }
     int pos=current<0?-1:Array.IndexOf(Wa2Def.BgmSlot,current);
     BgmName.Visible=BgmAuthor.Visible=pos>=0;
     if(pos>=0){
@@ -85,6 +90,7 @@ public partial class BgmModeMenu : BasePage
   public void ChangePage(int val)
   {
     if(!CanInteract)return;
+    if(_mobileTracks!=null){StepTrackPage(val);return;}
     _pageNum += val;
    
     if (_pageNum < 0)
@@ -97,39 +103,25 @@ public partial class BgmModeMenu : BasePage
     }
     //  GD.Print(_pageNum);
     UpdatePage();
-    ResetMobileScroll();
   }
   public void UpdatePage()
   {
     // Release the previous page's controls before assigning new tracks and
     // unlock states to these same buttons.
     CancelHeldTrackControls();
-    int count = _pageNum == 0 ? 31 : 32;
-    int start = _pageNum == 0 ? 0 : 31;
-    if (_pageNum == 0)
+    int count=_pageNum==0?31:32,start=_pageNum==0?0:31;
+    if(_mobileTracks==null)TrackButtons[31].Visible=count==32;
+    else {count=_mobileTracks.Length;start=0;}
+    var buttons=_mobileTracks??TrackButtons;
+    for(int i=0;i<count;i++)
     {
-      TrackButtons[31].Hide();
-    }
-    else
-    {
-      TrackButtons[31].Show();
-    }
-    for (int i = 0; i < count; i++)
-    {
-      Wa2Button btn = TrackButtons[i];
-      btn.ButtonPressed = false;
-      if (_engine.GetBgmFlag(Wa2Def.BgmSlot[start + i]) == 1)
-      {
-        btn.Disabled = false;
-        int pos = Array.IndexOf(Wa2Def.BgmSlot, Wa2Def.BgmSlot[start + i]);
-        btn.GetChild<TextureRect>(0).Show();
-        (btn.GetChild<TextureRect>(0).Texture as AtlasTexture).Region = new Rect2(0, 24 * pos, 344, 24);
-      }
-      else
-      {
-        btn.GetChild<TextureRect>(0).Hide();
-        btn.Disabled = true;
-      }
+      var button=buttons[i];
+      int pos=start+i;
+      button.Disabled=_engine.GetBgmFlag(Wa2Def.BgmSlot[pos])!=1;
+      var label=button.GetChild<TextureRect>(0);
+      label.Visible=!button.Disabled;
+      if(!button.Disabled)
+        ((AtlasTexture)label.Texture).Region=new Rect2(0,24*pos,344,24);
     }
     RefreshPlayingTrack();
   }

@@ -11,7 +11,8 @@ public partial class SubtitleMgr : Node
     public bool EnglishTrackFileRejected { get; private set; }
     [Export] public Label TextLabel;
     private sealed record Playback(Wa2Audio Audio, AudioStream Stream, IReadOnlyList<ContentSegment> Dialogue,
-        IReadOnlyList<ContentSegment> Song, Label Caption, Label Lyrics, Wa2EnglishSubtitle English);
+        IReadOnlyList<ContentSegment> Song, Label Caption, Label Lyrics, Wa2EnglishSubtitle English,
+        Func<double> PlaybackPosition);
     private readonly Dictionary<Wa2Audio, Playback> _playing = new();
     private Dictionary<(int Id, int Chapter), Wa2AlignedDramaTrack> _englishDrama = new();
     public int EnglishDramaChapterCount => _englishDrama.Count;
@@ -93,23 +94,25 @@ public partial class SubtitleMgr : Node
         Attach(audio, english?.Content ?? Data.SoundSubtitle.FirstOrDefault(s => s.Id == id)?.Content, english: english);
     }
 
-    public void ListenDrama(int id, int chapter, byte[] audioData, Wa2Audio audio, Label caption, Label lyrics)
+    public void ListenDrama(int id, int chapter, byte[] audioData, Wa2Audio audio, Label caption, Label lyrics,
+        Func<double> playbackPosition)
     {
         var dialogue = _englishDrama.GetValueOrDefault((id, chapter))?.ForAudio(audioData, audio.Stream.GetLength() * 1000)
             ?? Data.VoiceDrama.FirstOrDefault(s => s.Id == id && s.Chapter == chapter)?.Content;
         var song = Data.Song.FirstOrDefault(s => s.Id == id && s.Chapter == chapter)?.Content;
         caption.Visible = dialogue?.Count > 0;
         lyrics.Visible = song?.Count > 0;
-        Attach(audio, dialogue, song, caption, lyrics);
+        Attach(audio, dialogue, song, caption, lyrics, playbackPosition: playbackPosition);
     }
 
     private void Attach(Wa2Audio audio, IReadOnlyList<ContentSegment> dialogue,
-        IReadOnlyList<ContentSegment> song = null, Label caption = null, Label lyrics = null, Wa2EnglishSubtitle english = null)
+        IReadOnlyList<ContentSegment> song = null, Label caption = null, Label lyrics = null, Wa2EnglishSubtitle english = null,
+        Func<double> playbackPosition = null)
     {
         StopListening(audio);
         if (dialogue == null && song == null) return;
         _playing[audio] = new Playback(audio, audio.Stream, dialogue ?? Array.Empty<ContentSegment>(),
-            song ?? Array.Empty<ContentSegment>(), caption, lyrics, english);
+            song ?? Array.Empty<ContentSegment>(), caption, lyrics, english, playbackPosition);
     }
 
     public void StopListening(Wa2Audio audio)
@@ -137,7 +140,7 @@ public partial class SubtitleMgr : Node
                 StopListening(audio);
                 continue;
             }
-            double time = audio.GetPlaybackPosition() * 1000;
+            double time = (entry.PlaybackPosition?.Invoke() ?? audio.GetPlaybackPosition()) * 1000;
             string text = Wa2Subtitles.TextAt(entry.Dialogue, time);
             if (entry.Caption != null) SetText(entry.Caption, text);
             else if (text.Length > 0) global.Add(text);

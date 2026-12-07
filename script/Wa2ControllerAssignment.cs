@@ -106,7 +106,12 @@ internal partial class Wa2ControllerAssignment : Control
         string clear=Wa2ControllerSettings.ButtonName(Wa2ControllerSettings.Family,JoyButton.A);
         string holds=Wa2ControllerSettings.Essential(_action)?$"Hold {cancel} to cancel.":
             $"Hold {clear} to clear or {cancel} to cancel.";
-        _instruction.Text=message??(Device.HasValue?$"Press a controller button.\n{holds}":"Press a controller button or choose one below.");
+        if(Wa2MenuText.Japanese)
+            holds=Wa2ControllerSettings.Essential(_action)?$"{cancel} 長押しでキャンセル。":
+                $"{clear} 長押しで解除、{cancel} 長押しでキャンセル。";
+        _instruction.Text=Wa2MenuText.Message(message??(Device.HasValue?$"Press a controller button.\n{holds}":
+            "Press a controller button or choose one below."),Wa2MenuText.Japanese);
+        _instruction.AddThemeFontOverride("font",Wa2MenuTypography.ForText(Wa2MenuTypography.Body,_instruction.Text,Wa2MenuText.Japanese));
     }
 
     internal void Cancel()=>_close();
@@ -128,6 +133,7 @@ internal partial class Wa2ControllerAssignment : Control
             if(_down.Count>1){_ambiguous=true;return;}
             _candidate=Array.Exists(Wa2ControllerSettings.Buttons,candidate=>candidate==button)?button:null;
             _pressedAt=Time.GetTicksMsec();
+            if(_candidate==button && button is JoyButton.A or JoyButton.B)CueHeldShortcut(button,_pressedAt);
             SetInstruction();
             return;
         }
@@ -147,5 +153,12 @@ internal partial class Wa2ControllerAssignment : Control
             else Apply(Wa2ControllerSettings.Unassigned);
         }
         else Apply(button);
+    }
+
+    private async void CueHeldShortcut(JoyButton button,ulong pressedAt)
+    {
+        await ToSignal(GetTree().CreateTimer(HoldMilliseconds/1000.0,ignoreTimeScale:true),SceneTreeTimer.SignalName.Timeout);
+        if(IsInstanceValid(this) && IsVisibleInTree() && !_ambiguous && _candidate==button && _pressedAt==pressedAt)
+            Wa2Haptics.Hold();
     }
 }

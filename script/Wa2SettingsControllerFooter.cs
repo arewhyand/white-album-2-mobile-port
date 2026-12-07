@@ -7,149 +7,97 @@ internal partial class Wa2SettingsControllerFooter : Control
     internal Wa2MobileMenuFrame Frame;
     internal Wa2Button Exit;
     internal Func<Wa2ControllerAction,JoyButton> Shortcut;
-    private Texture2D _confirm,_delete;
-    private Texture2D _meterSource,_meterCrop;
-    internal const float PromptGap=7;
-    internal float ArtworkWidth=>_confirm.GetWidth();
-    private (Texture2D Atlas,Rect2 Region,bool Visible) _musicCaption;
-    private float _musicInkWidth;
-    private (Vector2 Position,float Scale,Rect2 Exit,Texture2D Art,string Confirm,string Delete) _last;
+    private Texture2D _confirm,_delete,_previous,_next;
+    private Rect2 _confirmBounds,_deleteBounds,_previousBounds,_nextBounds;
+    internal Rect2 RestoreBounds {get;private set;}
+    internal float ArtworkWidth=>_confirm?.GetWidth()??0;
+    internal float DeleteArtworkWidth=>_delete?.GetWidth()??0;
+    private (Rect2 Confirm,Rect2 Delete,string ConfirmGlyph,string DeleteGlyph) _last;
+    private (string Previous,string Next) _pagingGlyphs;
 
     public override void _Ready()
     {
         Name="ControllerFooterHints";ZIndex=6;MouseFilter=MouseFilterEnum.Ignore;
-        _confirm=Wa2ControllerPrompt.DeriveFooterPrompt(Exit.TextureNormal,"CONFIRM");
-        if(GetParent() is LoadSaveMenu)_delete=Wa2ControllerPrompt.DeriveFooterPrompt(Exit.TextureNormal,"DELETE");
-        _meterSource=((BasePage)GetParent()).BgmPlayer.BgmVolume.TextureProgress;
+        var page=GetParent();
+        if(page is OptionsMenu or Wa2MobileExtrasMenu or LoadSaveMenu or CGModeMenu or SceneReplayMenu or BgmModeMenu or VoiceMessageMenu)
+            _confirm=Caption(Wa2MenuText.Display("CONFIRM"));
+        if(page is LoadSaveMenu)_delete=Caption(Wa2MenuText.Display("DELETE"));
+        if(page is OptionsMenu or LoadSaveMenu or BgmModeMenu)
+        {
+            _previous=Caption(Wa2MenuText.Local("PREV","前へ"));
+            _next=Caption(Wa2MenuText.Local("NEXT","次へ"));
+        }
+    }
+
+    private Texture2D Caption(string label)=>Wa2ControllerPrompt.DeriveFooterPrompt(Exit.TextureNormal,label);
+
+    internal void Arrange(Wa2Button title,bool restore)
+    {
+        bool confirm=_confirm!=null && GetParent() is not Wa2MobileExtrasMenu {HasServiceActions:false};
+        var safe=Frame.SafeArea;
+        float back=Wa2ControllerPrompt.BackPromptSize(Exit.TextureNormal).X;
+        float titleWidth=title?.Visible==true?title.TextureNormal.GetWidth():0;
+        float defaultWidth=restore?Wa2ControllerPrompt.DefaultPromptWidth:0;
+        float gap=Wa2ControllerPrompt.FooterGap;
+        float previousWidth=_previous?.GetWidth()??0,nextWidth=_next?.GetWidth()??0;
+        // Keep a stable scale when a focused save starts or stops offering Delete.
+        float[] widths=[confirm?ArtworkWidth:0,back,previousWidth,nextWidth,DeleteArtworkWidth,titleWidth,defaultWidth];
+        float units=0;
+        foreach(float width in widths)if(width>0)units+=width+gap;
+        const float inset=8,height=Wa2MobileMenuFrame.ControllerPromptHeight;
+        float scale=Math.Min(68f/Exit.TextureNormal.GetWidth(),Math.Max(1,safe.Size.X-2*inset)/(units-gap));
+        float left=safe.Position.X+inset;
+        Rect2 Take(float width)
+        {
+            if(width<=0)return default;
+            var bounds=new Rect2(left,Frame.ControllerPromptTop,width*scale,height);
+            left+=(width+gap)*scale;
+            return bounds;
+        }
+
+        _confirmBounds=Take(widths[0]);
+        var exitBounds=Take(back);
+        Exit.Position=exitBounds.Position;Exit.Size=exitBounds.Size;
+        _previousBounds=Take(previousWidth);
+        _nextBounds=Take(nextWidth);
+        _deleteBounds=Take(DeleteArtworkWidth);
+        if(titleWidth>0)
+        {
+            var titleBounds=Take(titleWidth);
+            title.Position=titleBounds.Position;title.Size=titleBounds.Size;
+        }
+        RestoreBounds=Take(defaultWidth);
     }
 
     public override void _Process(double delta)
     {
-        var music=((BasePage)GetParent()).BgmPlayer;
-        if(!GetParent<Control>().IsVisibleInTree() || !Wa2ControllerSettings.ControllerPresent)
+        if(!Exit.IsVisibleInTree() || !Frame.ControllerPromptRow || !Wa2ControllerSettings.ControllerPresent)
         {
-            FitMeter(music.BgmVolume,null);
             Hide();
             return;
         }
         Show();
-        var source=Exit.TextureNormal;
-        bool landscape=Frame.Size.X>=Frame.Size.Y;
-        float x=Frame.ContentArea.Position.X+8;
-        var backSize=Wa2ControllerPrompt.BackPromptSize(source);
-        float scale=Math.Min(Exit.Size.X/backSize.X,Exit.Size.Y/backSize.Y);
-        float musicWidth=MusicInkWidth(music);
-        float room=Math.Max(1,Frame.LeafCenter-Frame.LeafWidth/2-music.Position.X-16-PromptGap);
-        float minimumPromptWidth=ArtworkWidth*scale*.76f;
-        bool inline=landscape || Math.Min(musicWidth*.75f,72)+6+minimumPromptWidth<=room;
-        // The meter's transparent tail is wider than most song captions.
-        // Keep its peaks in the music column without moving the prompts.
-        FitMeter(music.BgmVolume,inline?musicWidth:null);
-        if(inline)(x,scale)=FitMusicAndPrompts(music,musicWidth,room,scale,landscape?0:minimumPromptWidth);
-        var position=new Vector2(x,Exit.Position.Y-(inline?0:Wa2MobileMenuFrame.FooterControlHeight));
-        var state=(position,scale,Exit.GetRect(),source,
-            Wa2ControllerSettings.Glyph(Wa2ControllerSettings.Family,Shortcut(Wa2ControllerAction.Confirm)),
-            GetParent() is LoadSaveMenu {ControllerDeleteAvailable:true}?
-                Wa2ControllerSettings.Glyph(Wa2ControllerSettings.Family,Shortcut(Wa2ControllerAction.Dock)):null);
-        if(state==_last)return;
-        _last=state;QueueRedraw();
-    }
-
-    private float MusicInkWidth(BgmPlayer music)
-    {
-        var name=music.BgmName;
-        var atlas=name.Texture as AtlasTexture;
-        var caption=(atlas?.Atlas??name.Texture,atlas?.Region??default,name.IsVisibleInTree());
-        if(caption!=_musicCaption || _musicInkWidth<=0)
-        {
-            _musicCaption=caption;
-            using var ink=caption.Item3?name.Texture?.GetImage():null;
-            float title=ink==null?0:name.Position.X+ink.GetUsedRect().End.X;
-            _musicInkWidth=title>0?title:Math.Max(1,music.BgmVolume.Position.X+music.BgmVolume.Size.X);
-        }
-        return _musicInkWidth;
-    }
-
-    private void FitMeter(TextureProgressBar meter,float? width)
-    {
-        if(_meterSource==null)return;
-        Texture2D texture=_meterSource;
-        if(width is float maximum && maximum<meter.Position.X+_meterSource.GetWidth())
-        {
-            int span=Math.Max(1,Mathf.FloorToInt(maximum-meter.Position.X));
-            if(_meterCrop==null || _meterCrop.GetWidth()!=span)
-                _meterCrop=new AtlasTexture {Atlas=_meterSource,Region=new Rect2(0,0,span,_meterSource.GetHeight()),FilterClip=true};
-            texture=_meterCrop;
-        }
-        if(meter.TextureProgress!=texture)meter.TextureProgress=texture;
-    }
-
-    private (float X,float Scale) FitMusicAndPrompts(BgmPlayer music,float inkWidth,float room,float exitScale,float minimumPromptWidth)
-    {
-        float musicSpan=Math.Min(inkWidth*.75f,Math.Min(room*.55f,room-6-minimumPromptWidth));
-        var musicScale=Vector2.One*(musicSpan/inkWidth);
-        if(music.Scale!=musicScale)music.Scale=musicScale;
-        return (music.Position.X+musicSpan+6,Math.Max(.15f,Math.Min(exitScale,(room-musicSpan)/ArtworkWidth)));
+        var family=Wa2ControllerSettings.Family;
+        string Glyph(JoyButton button)=>Wa2ControllerSettings.Glyph(family,button);
+        var state=(_confirmBounds,_deleteBounds,
+            _confirmBounds.HasArea() && GetParent() is not Wa2MobileExtrasMenu {HasServiceActions:false}
+                ?Glyph(Shortcut(Wa2ControllerAction.Confirm)):null,
+            GetParent() is LoadSaveMenu {ControllerDeleteAvailable:true}?Glyph(Shortcut(Wa2ControllerAction.Dock)):null);
+        var paging=_previous==null?default:(Glyph(JoyButton.LeftShoulder),Glyph(JoyButton.RightShoulder));
+        if(state==_last && paging==_pagingGlyphs)return;
+        _last=state;_pagingGlyphs=paging;QueueRedraw();
     }
 
     public override void _Draw()
     {
-        var (position,scale,exit,source,confirm,delete)=_last;
-        if(source==null)return;
-        float x=position.X,y=position.Y;
-        void Item(Texture2D art,string glyph)
+        var (confirm,delete,confirmGlyph,deleteGlyph)=_last;
+        if(confirmGlyph!=null)Wa2ControllerPrompt.DrawFooterPrompt(this,_confirm,confirm,confirmGlyph,Colors.White);
+        if(_pagingGlyphs.Previous!=null)
         {
-            var size=new Vector2(art.GetWidth()*scale,exit.Size.Y);
-            Wa2ControllerPrompt.DrawFooterPrompt(this,art,new Rect2(new Vector2(x,y),size),glyph,Colors.White);
-            x+=size.X+PromptGap;
+            Wa2ControllerPrompt.DrawFooterPrompt(this,_previous,_previousBounds,_pagingGlyphs.Previous,Colors.White);
+            Wa2ControllerPrompt.DrawFooterPrompt(this,_next,_nextBounds,_pagingGlyphs.Next,Colors.White);
         }
-        Item(_confirm,confirm);
-        if(delete==null)return;
-        bool landscape=Frame.Size.X>=Frame.Size.Y;
-        float right=landscape?exit.Position.X-PromptGap:exit.End.X;
-        float left=landscape?Frame.LeafCenter+Frame.LeafWidth/2+PromptGap:x;
-        float width=Math.Min(_delete.GetWidth()*exit.Size.X/Wa2ControllerPrompt.BackPromptSize(source).X,right-left);
-        if(width>0)Wa2ControllerPrompt.DrawFooterPrompt(this,_delete,
-            new Rect2(right-width,landscape?y:exit.Position.Y-Wa2MobileMenuFrame.FooterControlHeight,width,exit.Size.Y),delete,Colors.White);
-    }
-}
-
-internal partial class Wa2ShoulderPrompt : Control
-{
-    private Wa2Button _arrow,_exit;
-    private JoyButton _shoulder;
-    private bool _replacing;
-    private Color _tint;
-    private string _glyph;
-
-    internal static void Attach(Wa2Button arrow,Wa2Button exit,JoyButton shoulder)
-    {
-        if(arrow.GetNodeOrNull("ShoulderPrompt")!=null)return;
-        var prompt=new Wa2ShoulderPrompt {Name="ShoulderPrompt",_arrow=arrow,_exit=exit,_shoulder=shoulder,
-            MouseFilter=MouseFilterEnum.Ignore};
-        arrow.AddChild(prompt);
-        prompt.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-    }
-
-    public override void _Ready()=>Resized+=QueueRedraw;
-
-    public override void _Process(double delta)
-    {
-        bool show=Wa2ControllerSettings.ControllerPresent;
-        var glyph=Wa2ControllerSettings.Glyph(Wa2ControllerSettings.Family,_shoulder);
-        if(show!=_replacing)
-        {
-            if(show){_tint=_arrow.SelfModulate;_arrow.SelfModulate=new Color(_tint,0);}
-            else _arrow.SelfModulate=_tint;
-            _replacing=show;QueueRedraw();
-        }
-        if(_glyph!=glyph){_glyph=glyph;QueueRedraw();}
-    }
-
-    public override void _Draw()
-    {
-        if(_replacing)Wa2ControllerPrompt.DrawBox(this,_exit.TextureNormal,
-            new Rect2((Size-new Vector2(32,30))/2,new Vector2(32,30)),_glyph,_tint);
+        if(deleteGlyph!=null)Wa2ControllerPrompt.DrawFooterPrompt(this,_delete,delete,deleteGlyph,Colors.White);
     }
 }
 
@@ -181,7 +129,9 @@ internal partial class Wa2HudControllerHints : Control
             "resize"=>[("dpad","Resize"),(_confirm,"Confirm"),(_back,"Cancel")],
             _ when _restore!=null=>[("dpad","Navigate"),(_confirm,"Select"),(_restore,"Default")],
             _=>[("dpad","Navigate"),(_confirm,"Select")]};
-        const float height=10,box=20,gap=5,spacing=15;
+        for(int i=0;i<prompts.Length;i++)prompts[i].label=Wa2MenuText.Display(prompts[i].label);
+        const float height=10,gap=5,spacing=15;
+        var nativeBox=Wa2ControllerPrompt.BoxSize(20/Wa2ControllerPrompt.ArtworkHeight);
         var ink=new Color(.77f,.94f,.96f,.91f);
         float Width(Texture2D caption)=>caption.GetWidth()*height/caption.GetHeight();
         foreach(var (_,label) in prompts)
@@ -191,15 +141,17 @@ internal partial class Wa2HudControllerHints : Control
             _captions[label]=ImageTexture.CreateFromImage(pixels);
         }
         float total=(prompts.Length-1)*spacing;
-        foreach(var (_,label) in prompts)total+=box+gap+Width(_captions[label]);
-        float x=(Size.X-total)/2,y=Size.Y/2;
+        foreach(var (_,label) in prompts)total+=nativeBox.X+gap+Width(_captions[label]);
+        float scale=Math.Min(1,Size.X/total);
+        var box=nativeBox*scale;
+        float x=0,y=Size.Y/2;
         foreach(var (glyph,label) in prompts)
         {
             var caption=_captions[label];
-            var textSize=new Vector2(Width(caption),height);
-            Wa2ControllerPrompt.DrawBox(this,Frame,new Rect2(x,y-box/2,box,box),glyph,ink);
-            DrawTextureRect(caption,new Rect2(new Vector2(x+box+gap,y-height/2),textSize),false,ink);
-            x+=box+gap+textSize.X+spacing;
+            var textSize=new Vector2(Width(caption),height)*scale;
+            Wa2ControllerPrompt.DrawBox(this,Frame,new Rect2(new Vector2(x,y-box.Y/2),box),glyph,ink);
+            DrawTextureRect(caption,new Rect2(new Vector2(x+box.X+gap*scale,y-textSize.Y/2),textSize),false,ink);
+            x+=box.X+textSize.X+(gap+spacing)*scale;
         }
     }
 }

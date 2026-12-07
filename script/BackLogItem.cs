@@ -18,7 +18,7 @@ public partial class BackLogItem : Control
     _compactVoiceArtwork=true;
     VoiceBtn.TextureNormal=CompactVoiceIcon(VoiceBtn.TextureNormal);
     VoiceBtn.TexturePressed=CompactVoiceIcon(VoiceBtn.TexturePressed);
-    VoiceBtn.TextureHover=CompactVoiceIcon(VoiceBtn.TextureHover);
+    VoiceBtn.HoverArtwork=CompactVoiceIcon(VoiceBtn.HoverArtwork);
     VoiceBtn.TextureDisabled=CompactVoiceIcon(VoiceBtn.TextureDisabled);
   }
   [Export]

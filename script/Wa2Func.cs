@@ -191,6 +191,7 @@ public class Wa2Func
         int passage=args[start+1].Get();
         SetMessageEx(args[start].Get(), passage, args[start+2].Get(), mode, args[start]);
         Wa2StoryHaptics.PlayPhoneMessage(_engine,passage);
+        Wa2StoryHaptics.PlaySceneMessage(_engine,passage);
     }
 	public void SetMessageEx(string text, int idx, int v3, int v4, Wa2Var textArgument = null)
 	{
@@ -477,35 +478,34 @@ public class Wa2Func
 	}
 	public bool F(List<Wa2Var> args)
 	{
-		float r = (int)args[2].Get() / 255f;
-		float g = (int)args[3].Get() / 255f;
-		float b = (int)args[4].Get() / 255f;
-		if (args[1].Get() > 0)
+		int frames=args[1].Get();
+		var color=EffectColor(args,2);
+		if (frames > 0)
 		{
-			_engine.AnimatorMgr.AddFAnimation(new Color(r, g, b), args[1].Get() * _engine.FrameTime);
+			var cue=Wa2StoryHaptics.MatchSceneFlash(_engine,color,holdWhite:false,frames);
+			_engine.AnimatorMgr.AddFAnimation(color,frames*_engine.FrameTime,cue);
 		}
-		else
-		{
-			_engine.SetFBColor(new Color(r, g, b));
-		}
+		else _engine.SetFBColor(color);
 		return false;
 	}
 	public bool FB(List<Wa2Var> args)
 	{
-		float r = (int)args[1].Get() / 255f;
-		float g = (int)args[2].Get() / 255f;
-		float b = (int)args[3].Get() / 255f;
-
-		if (args[0].Get() > 0)
-		{
-			_engine.AnimatorMgr.AddFBAnimation(new Color(r, g, b), args[0].Get() * _engine.FrameTime);
-		}
+		int frames=args[0].Get();
+		var color=EffectColor(args,1);
+		if (frames > 0)
+			_engine.AnimatorMgr.AddFBAnimation(color,frames*_engine.FrameTime);
 		else
 		{
-			_engine.SetFBColor(new Color(r, g, b));
+			bool changesColor=_engine.GetFBColor()!=color;
+			_engine.SetFBColor(color);
+			if(changesColor && Wa2StoryHaptics.MatchSceneFlash(_engine,color,holdWhite:true,frames) is { } cue)
+				Wa2StoryHaptics.PlaySceneCue(_engine,cue,0);
 		}
 		return false;
 	}
+
+	private static Color EffectColor(List<Wa2Var> args,int offset) =>
+		new((int)args[offset].Get()/255f,(int)args[offset+1].Get()/255f,(int)args[offset+2].Get()/255f);
 
 	public bool C(List<Wa2Var> args)
 	{

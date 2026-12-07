@@ -14,7 +14,7 @@ public partial class Wa2DramaTransportArt : Wa2MobileSettingsButtonArt
         DrawSetTransform(center+Vector2.Down);
         DrawGlyph(new Color(.02f,.12f,.16f,.9f));
         DrawSetTransform(center);
-        DrawGlyph(Button.IsPressed()?new Color(1,.94f,.48f):new Color(.8f,.97f,.97f));
+        DrawGlyph(Button.VisuallyPressed?new Color(1,.94f,.48f):new Color(.8f,.97f,.97f));
     }
 
     private void DrawGlyph(Color ink)

@@ -189,7 +189,8 @@ public partial class TitleMenu : Control
 	}
 	public void OnStartButtonDown()
 	{
-		ShowSection(StartButton, InitalStart);
+		if (CanChooseChapter) ShowSection(StartButton, InitalStart);
+		else StartVisibleEntry(StartButton, "1001");
 	}
 	public async void Open()
 	{
@@ -236,6 +237,7 @@ public partial class TitleMenu : Control
 	}
 	private bool CanStart(string script) => _engine.SysSav != null &&
 		Wa2Progression.CanStart(script, _engine.ReadSysFlag);
+	internal bool CanChooseChapter => CanStart("2001");
 
 	internal void RefreshProgression()
 	{

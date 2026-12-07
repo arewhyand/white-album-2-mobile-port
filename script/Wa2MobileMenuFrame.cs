@@ -132,7 +132,13 @@ public partial class Wa2MobileMenuFrame : Control
     internal float LeafWidth => LogoSourceWidth * .75f;
     internal float SafeFooterDepth { get; set; }=FooterControlHeight;
     internal float LeafCenter { get; set; }
-    public float FooterHeight => Math.Max(DefaultFooterHeight,SafeFooterDepth + Size.Y - SafeArea.End.Y);
+    public float FooterHeight => Math.Max(DefaultFooterHeight,SafeFooterDepth + Size.Y - SafeArea.End.Y)+
+        (ControllerPromptRow?ControllerPromptHeight:0);
+    internal const float ControllerPromptHeight=32;
+    internal bool ControllerPromptRow;
+    internal float ControllerPromptTop=>SafeArea.End.Y-ControllerPromptHeight;
+    internal float ContentFooterHeight=>FooterHeight;
+
     public override void _Draw()
     {
         if (Header == null || Footer == null || Size.X <= 0) return;
@@ -160,7 +166,7 @@ public partial class Wa2MobileMenuFrame : Control
         float[] tx={0,LeafCenter-LeafWidth/2,LeafCenter+LeafWidth/2,w};
         // Align the original embedded Leaf logo with the safe footer controls.
         // Carry the final dark row through the home-indicator inset.
-        float top=h-FooterHeight,waveY=SafeArea.End.Y-44.5f,waveEnd=waveY+42*s;
+        float top=h-FooterHeight,waveY=SafeArea.End.Y-44.5f-(ControllerPromptRow?ControllerPromptHeight:0),waveEnd=waveY+42*s;
         var artwork=Footers.GetValue(Footer,PrepareFooter);
         DrawTextureRect(artwork.Lead,new Rect2(0,top,w,waveY-top+.5f),false);
         DrawTextureRectRegion(Footer,new Rect2(0,top-1.5f,w,1.5f),new Rect2(0,12,1280,2));
@@ -179,9 +185,50 @@ internal static class Wa2FooterTexture
 {
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D,Texture2D> Enhanced=new();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D,Texture2D> Original=new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D,Texture2D> JapaneseDefaults=new();
 
     internal static Texture2D Source(Texture2D texture) =>
         texture!=null && Original.TryGetValue(texture,out var source)?source:texture;
+
+    internal static Texture2D DefaultSheet(Texture2D sheet)
+    {
+        if(!Wa2MenuText.Japanese)return sheet;
+        return JapaneseDefaults.GetValue(sheet,source=>{
+            using var image=source.GetImage();
+            image.Convert(Image.Format.Rgba8);
+            using var lettering=Wa2MenuTypography.RasterizeCapitals(Wa2MenuText.Display("DEFAULT"),.46f);
+            const int width=64,height=24;
+            for(int y=0;y<height*3;y+=height)
+            {
+                var cell=new Rect2I(0,y,width,height);
+                using var original=image.GetRegion(cell);
+                var bounds=original.GetUsedRect();
+                if(!bounds.HasArea())continue;
+                var ink=Colors.Transparent;
+                for(int row=bounds.Position.Y;row<bounds.End.Y;row++)
+                for(int x=bounds.Position.X;x<bounds.End.X;x++)
+                {
+                    var sample=original.GetPixel(x,row);
+                    if(sample.A*sample.V>ink.A*ink.V)ink=sample;
+                }
+                using var word=(Image)lettering.Duplicate();
+                int inkWidth=Math.Min(bounds.Size.X,Mathf.RoundToInt(bounds.Size.Y*word.GetWidth()/(float)word.GetHeight()));
+                word.Resize(Math.Max(1,inkWidth),bounds.Size.Y,Image.Interpolation.Lanczos);
+                image.FillRect(cell,Colors.Transparent);
+                for(int row=0;row<word.GetHeight();row++)
+                for(int x=0;x<word.GetWidth();x++)
+                    image.SetPixel(bounds.End.X-word.GetWidth()+x,y+bounds.Position.Y+row,new Color(ink,ink.A*word.GetPixel(x,row).A));
+            }
+            image.FixAlphaEdges();
+            return ImageTexture.CreateFromImage(image);
+        });
+    }
+
+    internal static Texture2D DefaultButton(Texture2D artwork)
+    {
+        if(!Wa2MenuText.Japanese || artwork is not AtlasTexture atlas)return artwork;
+        return new AtlasTexture {Atlas=DefaultSheet(atlas.Atlas),Region=atlas.Region,Margin=atlas.Margin,FilterClip=atlas.FilterClip};
+    }
 
     internal static Texture2D Upscale(Texture2D texture)
     {
@@ -217,8 +264,6 @@ public partial class BasePage
     private const float FooterExitWidth=68;
     private const float FooterEdgeInset=8;
     protected bool UsesControllerFooter=>_leftControllerFooter!=null && Wa2ControllerSettings.ControllerFooter;
-    private Vector2 ExitFooterArtSize=>UsesControllerFooter?
-        Wa2ControllerPrompt.BackPromptSize(ExitBtn.TextureNormal):ExitBtn.TextureNormal.GetSize();
     private const int ExitCaptionLeft=1, ExitCaptionRight=28;
     private const int ReturnCaptionExtension=12;
     private Wa2Button _returnToTitle;
@@ -228,7 +273,7 @@ public partial class BasePage
     {
         public void Apply(Wa2Button button)
         {
-            button.TextureNormal=Wa2FooterTexture.Upscale(Normal);button.TextureHover=Wa2FooterTexture.Upscale(Hover);
+            button.TextureNormal=Wa2FooterTexture.Upscale(Normal);button.HoverArtwork=Wa2FooterTexture.Upscale(Hover);
             button.TexturePressed=Wa2FooterTexture.Upscale(Pressed);button.TextureDisabled=Wa2FooterTexture.Upscale(Disabled);
             button.TextureFocused=Wa2FooterTexture.Upscale(Focused);
         }
@@ -290,12 +335,9 @@ public partial class BasePage
             // Place the shifted cap over the edge of L without clipping either glyph.
             x=secondT;
             CopyT(inset:1);
-            // Compact the longer word horizontally. Keep EXIT's full cap
-            // height and baseline, and end the lettering at the same gutter.
-            const int tunedWidth=32;
+            // Keep the authored strokes at their natural widths and baseline.
             caption.FixAlphaEdges();
             using var tunedCaption=caption.GetRegion(new Rect2I(0,captionTop,captionWidth,height-captionTop));
-            tunedCaption.Resize(tunedWidth,height-captionTop,Image.Interpolation.Bilinear);
             var inkBounds=tunedCaption.GetUsedRect();
             output.BlitRect(tunedCaption,inkBounds,
                 new Vector2I(ExitCaptionRight+ReturnCaptionExtension-inkBounds.Size.X,captionTop+inkBounds.Position.Y));
@@ -340,7 +382,7 @@ public partial class BasePage
         if(_returnToTitle==null)
         {
             FooterStates MatchExit(bool replay)=>new(
-                DeriveReturnArtwork(ExitBtn.TextureNormal,replay),DeriveReturnArtwork(ExitBtn.TextureHover,replay),
+                DeriveReturnArtwork(ExitBtn.TextureNormal,replay),DeriveReturnArtwork(ExitBtn.HoverArtwork,replay),
                 DeriveReturnArtwork(ExitBtn.TexturePressed,replay),DeriveReturnArtwork(ExitBtn.TextureDisabled,replay),
                 DeriveReturnArtwork(ExitBtn.TextureFocused,replay));
             _titleStates=MatchExit(false);_replayStates=MatchExit(true);
@@ -361,10 +403,10 @@ public partial class BasePage
         if(Wa2FooterTexture.Source(_returnToTitle.TextureNormal)!=Wa2FooterTexture.Source(states.Normal))states.Apply(_returnToTitle);
         _returnToTitle.Disabled=ExitBtn.Disabled;
         _returnToTitle.AccessibilityName=replay?"Return to Scene Replay":"Return to title";
-        float exitSourceWidth=ExitFooterArtSize.X,titleSourceWidth=_returnToTitle.TextureNormal.GetWidth();
+        float exitSourceWidth=ExitBtn.TextureNormal.GetWidth(),titleSourceWidth=_returnToTitle.TextureNormal.GetWidth();
         float defaultScale=FooterExitWidth/ExitBtn.TextureNormal.GetWidth();
         float exitWidth=defaultScale*exitSourceWidth;
-        if(compactFooter && _returnToTitle.Visible)
+        if(compactFooter && _returnToTitle.Visible && !UsesControllerFooter)
         {
             float leafRight=MobileFrame.Size.X/2+MobileFrame.LeafWidth/2+8;
             float room=safe.End.X-FooterEdgeInset-leafRight-FooterEdgeInset;
@@ -383,8 +425,8 @@ public partial class BasePage
         float gap=FooterEdgeInset-ExitCaptionLeft*scale;
         _returnToTitle.Position=new Vector2(ExitBtn.Position.X-gap-width,ExitBtn.Position.Y);
         _returnToTitle.Size=new Vector2(width,ExitBtn.Size.Y);
-        float leafCenter=PreferredFooterLeafCenter();
-        if(reserveRestore && this is not Wa2MobileExtrasMenu { IsControllerBindings:true })
+        float leafCenter=UsesControllerFooter?MobileFrame.Size.X/2:PreferredFooterLeafCenter();
+        if(!UsesControllerFooter && reserveRestore && this is not Wa2MobileExtrasMenu { IsControllerBindings:true })
         {
             var (restore,trim)=RestoreDefaultsLayout(safe,_engine.UiMgr.OptionsMenu.RestoreDefaultsArtwork,legacy:true);
             if(trim.HasValue)
@@ -395,27 +437,9 @@ public partial class BasePage
             MobileFrame.LeafCenter=leafCenter;
             MobileFrame.QueueRedraw();
         }
-        if(UsesControllerFooter && MobileFrame.Size.Y>MobileFrame.Size.X)
-        {
-            float right=safe.End.X-FooterEdgeInset;
-            float widthNeeded=exitSourceWidth+(_returnToTitle.Visible?titleSourceWidth:0);
-            float titleGap=_returnToTitle.Visible?FooterEdgeInset:0;
-            float lower=right-(leafCenter+MobileFrame.LeafWidth/2+RestoreGap)-titleGap;
-            float upperUnits=_leftControllerFooter.ArtworkWidth;
-            if(reserveRestore)
-                upperUnits+=Wa2ControllerPrompt.DefaultCaptionWidth+Wa2ControllerPrompt.BoxGap+Wa2ControllerPrompt.BoxWidth;
-            float upper=safe.Size.X-2*FooterEdgeInset-Wa2SettingsControllerFooter.PromptGap-
-                (reserveRestore?Wa2ControllerPrompt.BoxGap+12:0);
-            float promptScale=Math.Max(.15f,Math.Min(defaultScale,Math.Min(lower/widthNeeded,upper/upperUnits)));
-            ExitBtn.Size=new Vector2(exitSourceWidth*promptScale,Wa2MobileMenuFrame.FooterControlHeight);
-            ExitBtn.Position=new Vector2(right-ExitBtn.Size.X,ExitBtn.Position.Y);
-            _returnToTitle.Size=new Vector2(titleSourceWidth*promptScale,ExitBtn.Size.Y);
-            _returnToTitle.Position=new Vector2(ExitBtn.Position.X-titleGap-_returnToTitle.Size.X,ExitBtn.Position.Y);
-        }
-        BgmPlayer.Position=new Vector2(safe.Position.X+12,Math.Min(safe.End.Y-34,MobileFrame.Size.Y-48));
-        SizeFooterMusic(safe.Size.X-112);
+
     }
-    private const float RestorePreferredWidth=222,RestoreMinimumInlineWidth=154,RestoreGap=8,RestoreShortcutSpace=32;
+    private const float RestorePreferredWidth=222,RestoreMinimumInlineWidth=154,RestoreGap=Wa2ControllerPrompt.FooterGap,RestoreShortcutSpace=32;
     private sealed record FooterInk(Rect2I Bounds);
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D,FooterInk> FooterInkBounds=new();
 
@@ -435,8 +459,11 @@ public partial class BasePage
         return new Rect2(origin+(Vector2)ink.Position*scale,(Vector2)ink.Size*scale);
     }
 
+    internal bool UsesExtrasController => MobileFrame!=null && this is (CGModeMenu or SceneReplayMenu or BgmModeMenu or VoiceMessageMenu);
+    private bool _controllerFooterMode;
+    protected bool FooterMatchesInput=>_controllerFooterMode==UsesControllerFooter;
     private JoyButton SettingsShortcut(Wa2ControllerAction action) =>
-        this is (OptionsMenu or LoadSaveMenu or Wa2MobileExtrasMenu { IsControllerBindings:true })?
+        (UsesExtrasController || this is (OptionsMenu or LoadSaveMenu or BackLogMenu or NovelBackLogMenu or Wa2MobileExtrasMenu { IsControllerBindings:true }))?
             Wa2ControllerSettings.OptionsButton(action):Wa2ControllerSettings.Button(action);
 
     private float PreferredFooterLeafCenter() => _returnToTitle.Visible
@@ -446,16 +473,7 @@ public partial class BasePage
     private (Rect2 Bounds, int? GroupTrim) RestoreDefaultsLayout(Rect2 content,Texture2D original,bool legacy=false)
     {
         const float height=Wa2MobileMenuFrame.FooterControlHeight;
-        if(UsesControllerFooter && !legacy)
-        {
-            var exitArt=ExitFooterArtSize;
-            float scale=Math.Min(ExitBtn.Size.X/exitArt.X,ExitBtn.Size.Y/exitArt.Y);
-            float width=Wa2ControllerPrompt.DefaultPromptWidth*scale;
-            if(MobileFrame.Size.X>=MobileFrame.Size.Y)
-                return (new Rect2(ExitBtn.Position.X-RestoreGap-width,ExitBtn.Position.Y,width,height),null);
-            float end=content.End.X-FooterEdgeInset;
-            return (new Rect2(end-width,ExitBtn.Position.Y-height,width,height),null);
-        }
+        if(UsesControllerFooter && !legacy)return (_leftControllerFooter.RestoreBounds,null);
         if(MobileFrame.Size.Y>MobileFrame.Size.X)
         {
             // Restore sits entirely within the ribbon above the action row.
@@ -509,38 +527,27 @@ public partial class BasePage
     }
     protected void FitSettingsFooter(Rect2 content,bool restore)
     {
-        bool landscapePad=UsesControllerFooter && MobileFrame.Size.X>=MobileFrame.Size.Y;
-        if(landscapePad)FitLandscapeControllerFooter(content,restore);
-        float top=restore?RestoreDefaultsLayout(content,_engine.UiMgr.OptionsMenu.RestoreDefaultsArtwork).Bounds.Position.Y:
-            UsesControllerFooter && !landscapePad?ExitBtn.Position.Y-Wa2MobileMenuFrame.FooterControlHeight:ExitBtn.Position.Y;
-        float depth=content.End.Y-top+4;
-        if(MobileFrame.SafeFooterDepth==depth)return;
-        MobileFrame.SafeFooterDepth=depth;
-        MobileFrame.QueueRedraw();
-    }
-
-    private void FitLandscapeControllerFooter(Rect2 content,bool restore)
-    {
         var frame=MobileFrame;
-        float center=frame.Size.X/2;
-        if(frame.LeafCenter!=center){frame.LeafCenter=center;frame.QueueRedraw();}
-        float logoRight=center+frame.LeafWidth/2;
-        var exitSize=ExitFooterArtSize;
-        bool title=_returnToTitle?.Visible==true;
-        float titleWidth=title?_returnToTitle.TextureNormal.GetWidth():0;
-        float right=content.End.X-FooterEdgeInset;
-        float rightRoom=right-logoRight-RestoreGap*(1+(title?1:0)+(restore?1:0));
-        float rightWidth=exitSize.X+titleWidth+(restore?Wa2ControllerPrompt.DefaultPromptWidth:0);
-        float rightScale=Math.Max(.15f,Math.Min(FooterExitWidth/ExitBtn.TextureNormal.GetWidth(),rightRoom/rightWidth));
-        ExitBtn.Size=new Vector2(exitSize.X*rightScale,Wa2MobileMenuFrame.FooterControlHeight);
-        ExitBtn.Position=new Vector2(right-ExitBtn.Size.X,ExitBtn.Position.Y);
-        if(title)
+        frame.ControllerPromptRow=UsesControllerFooter;
+        float musicOffset=0;
+        float depth=Wa2MobileMenuFrame.FooterControlHeight;
+        if(UsesControllerFooter)
         {
-            _returnToTitle.Size=new Vector2(titleWidth*rightScale,ExitBtn.Size.Y);
-            float restoreWidth=restore?Wa2ControllerPrompt.DefaultPromptWidth*rightScale+RestoreGap:0;
-            _returnToTitle.Position=new Vector2(ExitBtn.Position.X-RestoreGap-restoreWidth-_returnToTitle.Size.X,ExitBtn.Position.Y);
+            frame.LeafCenter=frame.Size.X/2;
+            _leftControllerFooter.Arrange(_returnToTitle,restore);
+            musicOffset=Wa2MobileMenuFrame.ControllerPromptHeight;
         }
-
+        else if(restore)
+        {
+            float top=RestoreDefaultsLayout(content,_engine.UiMgr.OptionsMenu.RestoreDefaultsArtwork).Bounds.Position.Y;
+            depth=content.End.Y-top+4;
+        }
+        else if(this is OptionsMenu or Wa2MobileExtrasMenu)
+            depth=content.End.Y-ExitBtn.Position.Y+4;
+        frame.SafeFooterDepth=depth;
+        BgmPlayer.Position=new Vector2(content.Position.X+12,Math.Min(content.End.Y-34,frame.Size.Y-48)-musicOffset);
+        SizeFooterMusic(content.Size.X-112);
+        frame.QueueRedraw();
     }
 
     protected void PlaceRestoreDefaults(Wa2Button button,Rect2 content,Texture2D original)
@@ -588,7 +595,7 @@ public partial class BasePage
         button.ActionMode=BaseButton.ActionModeEnum.Release;
         var enhanced=Wa2FooterTexture.Upscale(artwork);
         if(button.TextureNormal!=enhanced)button.TextureNormal=enhanced;
-        if(button.TextureHover!=enhanced)button.TextureHover=enhanced;
+        if(button.HoverArtwork!=enhanced)button.HoverArtwork=enhanced;
         if(button.TextureDisabled!=enhanced)button.TextureDisabled=enhanced;
         button.TextureFocused=null;
         Wa2ControllerPrompt.AttachRestore(button,ExitBtn);
@@ -604,11 +611,10 @@ public partial class BasePage
     {
         var content=MobileFrame.ContentArea;
         bool portrait=viewport.Y>viewport.X;
-        float centeredWidth=2*Math.Min(viewport.X/2-MobileFrame.SafeArea.Position.X,MobileFrame.SafeArea.End.X-viewport.X/2);
-        float width=portrait?content.Size.X:Math.Min(landscapeWidth,Math.Min(content.Size.X,centeredWidth));
-        float center=portrait?content.GetCenter().X:viewport.X/2;
+        float width=portrait?content.Size.X:Math.Min(landscapeWidth,content.Size.X);
+        float center=content.GetCenter().X;
         float top=portrait?MobileFrame.BodyTop:MobileFrame.HeaderRuleBottom;
-        return new Rect2(center-width/2,top,width,viewport.Y-MobileFrame.FooterHeight-top);
+        return new Rect2(center-width/2,top,width,viewport.Y-MobileFrame.ContentFooterHeight-top);
     }
     protected static Rect2 CenterPageControls(Rect2 content,float viewportCenter,float y,float preferredWidth)
     {
@@ -633,15 +639,15 @@ public partial class BasePage
                 TextureFilter=TextureFilterEnum.Linear,Header=GetNode<TextureRect>("PageTop").Texture, Footer=GetNode<TextureRect>("PageBottom").Texture };
             AddChild(MobileFrame);
             GetNode<TextureRect>("PageTop").Hide(); GetNode<TextureRect>("PageBottom").Hide();
-            if(ExitBtn.TextureHover==null && ExitBtn.TextureNormal is AtlasTexture exit && exit.Atlas.GetHeight()>=72)
-                ExitBtn.TextureHover=new AtlasTexture {Atlas=exit.Atlas,Region=new Rect2(exit.Region.Position+new Vector2(0,24),exit.Region.Size)};
-            new FooterStates(ExitBtn.TextureNormal,ExitBtn.TextureHover,ExitBtn.TexturePressed,
+            if(ExitBtn.HoverArtwork==null && ExitBtn.TextureNormal is AtlasTexture exit && exit.Atlas.GetHeight()>=72)
+                ExitBtn.HoverArtwork=new AtlasTexture {Atlas=exit.Atlas,Region=new Rect2(exit.Region.Position+new Vector2(0,24),exit.Region.Size)};
+            new FooterStates(ExitBtn.TextureNormal,ExitBtn.HoverArtwork,ExitBtn.TexturePressed,
                 ExitBtn.TextureDisabled,ExitBtn.TextureFocused).Apply(ExitBtn);
             Wa2ControllerPrompt.Attach(ExitBtn,Wa2ControllerAction.Back,backCaption:true);
-            if(this is LoadSaveMenu)
+            if(this is (LoadSaveMenu or BackLogMenu or NovelBackLogMenu) || UsesExtrasController)
                 ExitBtn.GetNode<Wa2ControllerPrompt>("ControllerPrompt").Shortcut=()=>SettingsShortcut(Wa2ControllerAction.Back);
         }
-        if(_leftControllerFooter==null && this is (OptionsMenu or Wa2MobileExtrasMenu or LoadSaveMenu))
+        if(_leftControllerFooter==null)
         {
             _leftControllerFooter=new Wa2SettingsControllerFooter {Frame=MobileFrame,Exit=ExitBtn,Shortcut=SettingsShortcut};
             AddChild(_leftControllerFooter);
@@ -654,13 +660,9 @@ public partial class BasePage
         ExitBtn.Size=new Vector2(FooterExitWidth,44); ExitBtn.IgnoreTextureSize=true;
         ExitBtn.StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered; ExitBtn.ZIndex=6;
         BgmPlayer.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
-        BgmPlayer.Position=new Vector2(content.Position.X+12,Math.Min(safeArea.End.Y-34,viewport.Y-48));
-        // The source title is already a small 16-pixel caption. Scaling it by
-        // the whole desktop width made phone ink only a few pixels tall.
-        // Reserve the Exit target, then preserve the original title/meter at
-        // a readable proportional size in the remaining footer space.
-        SizeFooterMusic(content.Size.X-112);
         BgmPlayer.ZIndex=6;
+        _controllerFooterMode=UsesControllerFooter;
+        FitSettingsFooter(content,false);
         ApplyMobilePageMotion();
     }
 

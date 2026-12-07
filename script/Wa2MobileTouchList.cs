@@ -18,6 +18,7 @@ public partial class Wa2MobileTouchList : Node
     public Predicate<Wa2Button> CanLongPress;
     public Func<Vector2,Wa2MobileOptionMeter> MeterAt;
     public Action<bool> ScrollGestureChanged;
+    public Action ScrollAttempt;
     public bool Horizontal;
     public bool DimWhileDragging;
     internal static readonly Color ScrollControlTint=new(.63f,.63f,.63f,1);
@@ -28,7 +29,7 @@ public partial class Wa2MobileTouchList : Node
     private Timer _holdTimer;
     private bool _ignoreFingerRelease,_ignoreMouseRelease;
     private bool _touch,_mouse,_drag;
-    private Wa2MobileOptionMeter _meter;
+    private Wa2MobileOptionMeter _meter,_pointerMeter;
     private bool _scrubbing;
     private Wa2Button[] _held;
     private bool[] _disabled;
@@ -36,6 +37,7 @@ public partial class Wa2MobileTouchList : Node
     private int _restoreSerial;
     private int _layoutSerial;
     private (Control item,float fraction)? _pendingLayoutAnchor,_restoredLayoutAnchor;
+    private Control _pendingLayoutReveal;
     private int _restoredOffset;
     public override void _Ready()
     {
@@ -57,6 +59,7 @@ public partial class Wa2MobileTouchList : Node
         _ignoreFingerRelease=_ignoreMouseRelease=false;
         _holdTimer?.Stop();
         _touch=_mouse=_drag=false;
+        ClearPointerMeter();
         ReleaseMeter();
         _pressTarget=null;
         RestoreButtons();
@@ -67,6 +70,7 @@ public partial class Wa2MobileTouchList : Node
         if((_touch || _mouse) && Buttons!=null)
             foreach(var button in Buttons())button.CancelHeldPhonePress();
         _touch=_mouse=_drag=false;
+        ClearPointerMeter();
         ReleaseMeter();
         _pressTarget=null;
         // Reflow runs outside the old gesture's input event. Restore now so
@@ -95,6 +99,7 @@ public partial class Wa2MobileTouchList : Node
     {
         if(!held){RestoreButtons();return;}
         if(!CanScroll())return;
+        ClearPointerMeter();
         ReleaseMeter();
         HoldButtons();
     }
@@ -111,6 +116,8 @@ public partial class Wa2MobileTouchList : Node
 
     private void ScrollBy(float amount)
     {
+        ClearPointerMeter();
+        ScrollAttempt?.Invoke();
         if(Move!=null)Move(amount);
         else if(Scroll==null)CurrentRange.Value+=amount;
         else if(Horizontal)Scroll.ScrollHorizontal+=(int)amount;
@@ -159,6 +166,7 @@ public partial class Wa2MobileTouchList : Node
     {
         _layoutSerial++;
         _pendingLayoutAnchor=null;
+        _pendingLayoutReveal=null;
         _restoredLayoutAnchor=null;
     }
 
@@ -191,6 +199,7 @@ public partial class Wa2MobileTouchList : Node
     {
         int serial=++_layoutSerial;
         _pendingLayoutAnchor=position;
+        _pendingLayoutReveal=reveal;
         _restoredLayoutAnchor=null;
         if(position==null && reveal==null)return;
         var tree=GetTree();
@@ -198,6 +207,7 @@ public partial class Wa2MobileTouchList : Node
         await ToSignal(tree,SceneTree.SignalName.ProcessFrame);
         if(serial!=_layoutSerial)return;
         _pendingLayoutAnchor=null;
+        _pendingLayoutReveal=null;
         if(!IsInstanceValid(Scroll) || !Scroll.IsVisibleInTree())return;
         if(position is { } mark && IsInstanceValid(mark.item) && mark.item.Visible)
         {
@@ -207,8 +217,9 @@ public partial class Wa2MobileTouchList : Node
         int restored=Scroll.ScrollVertical;
         if(IsInstanceValid(reveal) && reveal.Visible)
         {
-            int top=Mathf.FloorToInt(reveal.Position.Y);
-            int bottom=Mathf.CeilToInt(reveal.Position.Y+reveal.Size.Y-Scroll.Size.Y);
+            var area=Scroll.GetGlobalTransform().AffineInverse()*reveal.GetGlobalRect();
+            int top=restored+Mathf.FloorToInt(area.Position.Y);
+            int bottom=restored+Mathf.CeilToInt(area.End.Y-Scroll.Size.Y);
             Scroll.ScrollVertical=Mathf.Clamp(restored,Math.Min(top,bottom),top);
         }
         if(Scroll.ScrollVertical!=restored)_restoredLayoutAnchor=null;
@@ -219,7 +230,7 @@ public partial class Wa2MobileTouchList : Node
         // Retain the reading position, then require a fresh gesture for the
         // new geometry. Late drags must not displace the restored row.
         CancelGesture();
-        RestoreVerticalPosition(CaptureVerticalPosition(list,itemFilter));
+        RestoreVerticalPosition(CaptureVerticalPosition(list,itemFilter),_pendingLayoutReveal);
     }
     public override void _Input(InputEvent input)
     {
@@ -236,7 +247,7 @@ public partial class Wa2MobileTouchList : Node
             if(!mouseUp.Pressed){GetViewport().SetInputAsHandled();return;}
         }
         var surface=TouchSurface??Scroll;
-        if(surface==null || !surface.IsVisibleInTree() || !Active()){_touch=_mouse=_drag=false;_pressTarget=null;ReleaseMeter();RestoreButtons();return;}
+        if(surface==null || !surface.IsVisibleInTree() || !Active()){_touch=_mouse=_drag=false;_pressTarget=null;ClearPointerMeter();ReleaseMeter();RestoreButtons();return;}
         if(input is InputEventMouseButton {Pressed:true} wheel && surface.GetGlobalRect().HasPoint(wheel.Position))
         {
             int direction=wheel.ButtonIndex is MouseButton.WheelDown or MouseButton.WheelRight?1:
@@ -279,24 +290,43 @@ public partial class Wa2MobileTouchList : Node
             case InputEventMouseMotion { Device:not -1 } motion when _mouse:
                 Drag(motion.Position,motion.Relative);
                 break;
+            case InputEventMouseMotion { Device:not -1,ButtonMask:0 } motion when !_touch && MeterAt!=null:
+                var preview=surface.GetGlobalRect().HasPoint(motion.Position)?MeterAt(motion.Position):null;
+                if(preview!=_pointerMeter)ClearPointerMeter();
+                _pointerMeter=preview;
+                _pointerMeter?.Scrub(motion.Position,commit:false);
+                break;
         }
     }
 
     private void Begin(Vector2 position)
     {
         _start=position;_drag=false;
+        ClearPointerMeter();
         ReleaseMeter();
         _meter=MeterAt?.Invoke(position);
         if(_meter!=null)
         {
-            _meter.Scrub(position,commit:false);
+            if(_mouse)_meter.Scrub(position,commit:false);
             GetViewport().SetInputAsHandled();
         }
         _pressTarget=LongPress==null?null:Buttons().FirstOrDefault(button=>button.IsVisibleInTree() &&
             !button.Disabled && button.GetGlobalRect().HasPoint(position) && (CanLongPress?.Invoke(button)??true));
         _pressTime=Time.GetTicksMsec();
         if(_pressTarget!=null)_holdTimer.Start();
+        if(_meter!=null)CueHeldMeter(_meter,_pressTime);
         CancelLayoutRestore();
+    }
+
+    private async void CueHeldMeter(Wa2MobileOptionMeter meter,ulong started)
+    {
+        await ToSignal(GetTree().CreateTimer(Wa2Haptics.HoldDelaySeconds,ignoreTimeScale:true),SceneTreeTimer.SignalName.Timeout);
+        if(IsInstanceValid(this) && _meter==meter && _pressTime==started && !_scrubbing && !_drag &&
+            _touch && Active())
+        {
+            meter.Scrub(_start,commit:false);
+            Wa2Haptics.Hold();
+        }
     }
 
     private void ShowHeldAction()
@@ -347,7 +377,8 @@ public partial class Wa2MobileTouchList : Node
             if(_scrubbing || change.LengthSquared()<=64 || change.X>=change.Y)
             {
                 _scrubbing|=change.LengthSquared()>64;
-                _meter.Scrub(position,commit:_scrubbing);
+                if(_scrubbing || _mouse || _meter.HeldSegment>=0)
+                    _meter.Scrub(position,commit:_scrubbing,feedback:_scrubbing && _touch);
                 GetViewport().SetInputAsHandled();
                 return;
             }
@@ -363,5 +394,11 @@ public partial class Wa2MobileTouchList : Node
         if(IsInstanceValid(_meter))_meter.Release();
         _meter=null;
         _scrubbing=false;
+    }
+
+    internal void ClearPointerMeter()
+    {
+        if(IsInstanceValid(_pointerMeter))_pointerMeter.Release();
+        _pointerMeter=null;
     }
 }

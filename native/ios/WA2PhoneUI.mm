@@ -1,3 +1,6 @@
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 // SPDX-License-Identifier: Apache-2.0
 // UIKit presentation only. All story commands run on the Godot thread.
 #import <UIKit/UIKit.h>
@@ -151,6 +154,8 @@ static WA2PhoneView *WA2Phone;
 @property(nonatomic) NSInteger settingsPage;
 @property(nonatomic) BOOL platformServiceOnly;
 - (void)openTranslationPicker;
+- (void)openGameArchive;
+@property(nonatomic, weak) UIDocumentPickerViewController *gameArchivePicker;
 - (void)openSavePicker:(NSDictionary *)request importing:(BOOL)importing;
 @property(nonatomic, weak) UIDocumentPickerViewController *savePicker;
 @property(nonatomic, copy) NSDictionary *savePickerRequest;
@@ -426,6 +431,7 @@ static NSDictionary *WA2PhonePreferences(void) {
     self.scrim.locations = @[@0, @0.43, @1];
     [self.layer addSublayer:self.scrim];
     self.reader = [[UIVisualEffectView alloc] initWithEffect:nil];
+    self.reader.hidden = YES;
     self.reader.backgroundColor = UIColor.clearColor;
     self.reader.layer.cornerRadius = 3;
     self.reader.clipsToBounds = YES;
@@ -527,10 +533,14 @@ static NSDictionary *WA2PhonePreferences(void) {
     self.advanceButton.accessibilityHint = @"Read the next portion of a long passage, or advance the story";
     [self.reader.contentView addSubview:self.advanceButton];
     self.readMark = [[UIImageView alloc] init];
+    self.readMark.hidden = YES;
     self.readMark.isAccessibilityElement = YES;
     self.readMark.accessibilityLabel = @"Previously read dialogue";
     [self addSubview:self.readMark];
     self.imageButton = WA2Button(@"View scene", @"photo", @"hide");
+    // Layout assigns this legacy control its upper-right frame before the
+    // first engine state arrives. It must not appear over the startup cover.
+    self.imageButton.hidden = YES;
     [self.imageButton viewWithTag:901].hidden = YES;
     UIButtonConfiguration *imageConfig = self.imageButton.configuration;
     imageConfig.title = nil;
@@ -1013,6 +1023,7 @@ static NSDictionary *WA2PhonePreferences(void) {
     self.homeCredit.hidden=self.menu!=nil; self.homeRule.hidden=self.menu!=nil;
     BOOL specialsUnlocked = [state[@"specialsUnlocked"] boolValue];
     if (homeMode && (![mode isEqual:old[@"mode"]] || ![state[@"status"] isEqual:old[@"status"]] ||
+        ![state[@"installBusy"] isEqual:old[@"installBusy"]] || ![state[@"canCancelInstall"] isEqual:old[@"canCancelInstall"]] ||
         ([mode isEqual:@"title"] && specialsUnlocked != [old[@"specialsUnlocked"] boolValue]) ||
         !self.homeStack.arrangedSubviews.count)) {
         for (UIView *view in self.homeStack.arrangedSubviews) { [self.homeStack removeArrangedSubview:view]; [view removeFromSuperview]; }
@@ -1020,12 +1031,19 @@ static NSDictionary *WA2PhonePreferences(void) {
         UIImage *logo = WA2ThemeImage(@"t0011");
         if (logo) {
             UIImageView *title = [[UIImageView alloc] initWithImage:logo]; title.contentMode = UIViewContentModeScaleAspectFit;
-            title.isAccessibilityElement = YES; title.accessibilityLabel = @"WHITE ALBUM 2";
+            title.isAccessibilityElement = YES; title.accessibilityLabel = @"WHITE ALBUM2";
             self.homeBrand = title;
-        } else self.homeBrand = WA2Caption(@"WHITE ALBUM 2", 30, NSTextAlignmentCenter);
+        } else self.homeBrand = WA2Caption(@"WHITE ALBUM2", 30, NSTextAlignmentCenter);
         [self.home addSubview:self.homeBrand]; self.homeBrand.hidden=self.menu!=nil;
         if ([mode isEqual:@"launcher"]) {
-            [self.homeStack addArrangedSubview:WA2Button(@"Play", @"play.fill", @"launch")];
+            BOOL installBusy=[state[@"installBusy"] boolValue];
+            UIButton *play=WA2Button(@"Play", @"play.fill", @"launch");
+            play.enabled=!installBusy;
+            [self.homeStack addArrangedSubview:play];
+            if([state[@"canCancelInstall"] boolValue])
+                [self.homeStack addArrangedSubview:WA2Button(@"Cancel transfer", nil, @"game_install_cancel")];
+            else if(!installBusy)
+                [self.homeStack addArrangedSubview:WA2Button(@"Install game files", nil, @"game_install_menu")];
             [self.homeStack addArrangedSubview:WA2Button(@"Translations", nil, @"translations")];
             [self.homeStack addArrangedSubview:WA2Button(@"Game language", nil, @"languages")];
             [self.homeStack addArrangedSubview:WA2Button(@"About & licenses", @"info.circle", @"licenses")];
@@ -1156,6 +1174,9 @@ static NSDictionary *WA2PhonePreferences(void) {
             [self refreshFonts];[self requestOrientation];[self refreshPowerPresentation];
             WA2Enqueue(@"orientation:auto");
             WA2Enqueue(@"phone_mobile_defaults_restored");
+        } else if([platformAction isEqual:@"native_import_game_archive"]){
+            if(!self.platformServices){self.platformServices=[[WA2MenuController alloc] initWithStyle:UITableViewStylePlain];self.platformServices.platformServiceOnly=YES;}
+            [self.platformServices openGameArchive];
         } else if([platformAction isEqual:@"native_import_translation"]){
             if(!self.platformServices){self.platformServices=[[WA2MenuController alloc] initWithStyle:UITableViewStylePlain];self.platformServices.platformServiceOnly=YES;}
             [self.platformServices openTranslationPicker];
@@ -1355,7 +1376,18 @@ static NSDictionary *WA2PhonePreferences(void) {
         self.artwork=[[WA2ArtworkView alloc] initWithModel:model];
         self.artwork.frame=CGRectMake(0,0,self.view.bounds.size.width,400); self.tableView.tableHeaderView=self.artwork;
     } else if ([model[@"body"] length] || [model[@"message"] length]) {
-        self.document = WA2Caption(model[@"body"] ?: model[@"message"], [model[@"body"] length] ? 17 : 15, NSTextAlignmentLeft);
+        NSString *text=model[@"body"] ?: model[@"message"];
+        if ([model[@"setupPage"] boolValue]) {
+            self.document=[[UITextView alloc] initWithFrame:CGRectZero];
+            self.document.text=text;
+            self.document.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+            self.document.adjustsFontForContentSizeCategory=YES;
+            self.document.textColor=UIColor.labelColor;
+            self.document.backgroundColor=UIColor.clearColor;
+            self.document.editable=NO;
+            self.document.scrollEnabled=NO;
+            self.document.textContainer.lineBreakMode=NSLineBreakByWordWrapping;
+        } else self.document=WA2Caption(text,[model[@"body"] length] ? 17 : 15,NSTextAlignmentLeft);
         self.document.textContainerInset = UIEdgeInsetsMake(16, 24, 16, 24);
         self.tableView.tableHeaderView = self.document;
     } else if ([self.title isEqual:@"Settings"]) {
@@ -1505,6 +1537,21 @@ static NSDictionary *WA2PhonePreferences(void) {
     NSDictionary *row = [self visibleRows][path.row];
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     cell.backgroundColor = UIColor.clearColor; cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    if ([self.model[@"setupPage"] boolValue]) {
+        UIListContentConfiguration *content=[UIListContentConfiguration subtitleCellConfiguration];
+        content.text=row[@"title"];
+        content.secondaryText=row[@"detail"];
+        content.textProperties.numberOfLines=0;
+        content.secondaryTextProperties.numberOfLines=0;
+        BOOL selected=[@[@"Active",@"Selected"] containsObject:row[@"badge"] ?: @""];
+        BOOL enabled=[row[@"enabled"] boolValue];
+        if (!enabled && !selected) content.textProperties.color=UIColor.secondaryLabelColor;
+        cell.contentConfiguration=content;
+        cell.selectionStyle=enabled ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
+        if (selected) { cell.accessoryType=UITableViewCellAccessoryCheckmark; cell.accessibilityTraits|=UIAccessibilityTraitSelected; }
+        else if (!enabled) cell.accessibilityTraits|=UIAccessibilityTraitNotEnabled;
+        return cell;
+    }
     if ([self.title isEqual:@"Backlog"]) {
         // back_log_item.tscn: voice at (20,4), name at (62,4), text at
         // (63,42), minimum 160 logical px. Reflow only the reading width.
@@ -1668,6 +1715,18 @@ static NSDictionary *WA2PhonePreferences(void) {
     UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.data"] inMode:UIDocumentPickerModeImport];
     picker.delegate=self;picker.allowsMultipleSelection=NO;[presenter presentViewController:picker animated:YES completion:nil];
 }
+- (void)openGameArchive {
+    UIViewController *presenter=WA2Phone.menu ?: WA2Phone.controller;
+    if(!presenter || presenter.presentedViewController || self.gameArchivePicker){
+        WA2Enqueue(@"game_archive_error:Close the current file picker and try again.");return;
+    }
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]
+        initWithDocumentTypes:@[@"public.zip-archive"] inMode:UIDocumentPickerModeOpen];
+    self.gameArchivePicker=picker;
+    picker.delegate=self;
+    picker.allowsMultipleSelection=NO;
+    [presenter presentViewController:picker animated:YES completion:nil];
+}
 - (void)openSavePicker:(NSDictionary *)request importing:(BOOL)importing {
     NSString *identifier=request[@"request"], *path=request[@"path"];
     if(![identifier isKindOfClass:NSString.class] || ![path isKindOfClass:NSString.class])return;
@@ -1684,6 +1743,9 @@ static NSDictionary *WA2PhonePreferences(void) {
     [presenter presentViewController:picker animated:YES completion:nil];
 }
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    if(controller==self.gameArchivePicker){
+        self.gameArchivePicker=nil;WA2Enqueue(@"game_archive_cancel");return;
+    }
     if(controller==self.savePicker){
         NSString *identifier=self.savePickerRequest[@"request"];
         self.savePickerRequest=nil;self.savePicker=nil;
@@ -1693,6 +1755,27 @@ static NSDictionary *WA2PhonePreferences(void) {
 }
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *url = urls.firstObject;
+    if(controller==self.gameArchivePicker){
+        self.gameArchivePicker=nil;
+        if(!url){WA2Enqueue(@"game_archive_cancel");return;}
+        BOOL access=[url startAccessingSecurityScopedResource];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+            NSError *error=nil;
+            __block int descriptor=-1;
+            [[[NSFileCoordinator alloc] initWithFilePresenter:nil] coordinateReadingItemAtURL:url
+                options:NSFileCoordinatorReadingWithoutChanges error:&error byAccessor:^(NSURL *source){
+                    descriptor=open(source.fileSystemRepresentation,O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+                    struct stat fileInfo;
+                    if(descriptor>=0 && (fstat(descriptor,&fileInfo)!=0 || !S_ISREG(fileInfo.st_mode))){
+                        close(descriptor);descriptor=-1;
+                    }
+                }];
+            if(access)[url stopAccessingSecurityScopedResource];
+            if(descriptor<0)WA2Enqueue(@"game_archive_error:Could not open this ZIP. Download a local copy and try again.");
+            else WA2Enqueue([NSString stringWithFormat:@"game_archive_fd:%d",descriptor]);
+        });
+        return;
+    }
     if(controller==self.savePicker){
         NSDictionary *request=self.savePickerRequest;
         NSString *identifier=request[@"request"];
@@ -1834,9 +1917,8 @@ static bool WA2PlayStoryPattern(CHHapticEngine *engine, NSData *pattern) {
 }
 
 static GCController *WA2StoryController(NSString *name) {
-    if (!name.length) return nil;
     NSArray<GCController *> *controllers = GCController.controllers;
-    for (GCController *controller in controllers) {
+    if (name.length) for (GCController *controller in controllers) {
         BOOL matchesVendor = controller.vendorName.length && [controller.vendorName caseInsensitiveCompare:name] == NSOrderedSame;
         BOOL matchesCategory = controller.productCategory.length && [controller.productCategory caseInsensitiveCompare:name] == NSOrderedSame;
         if (controller.haptics && (matchesVendor || matchesCategory)) return controller;
@@ -1845,7 +1927,7 @@ static GCController *WA2StoryController(NSString *name) {
     return only.haptics ? only : nil;
 }
 
-WA2_EXPORT void wa2_phone_haptic(const uint8_t *bytes, int length, const char *controllerName) {
+WA2_EXPORT void wa2_phone_haptic(const uint8_t *bytes, int length, const char *controllerName, int controllerOnly) {
     if (!bytes || length <= 0) return;
     // The managed buffer is pinned only for the duration of this call.
     NSData *pattern = [NSData dataWithBytes:bytes length:(NSUInteger)length];
@@ -1854,7 +1936,8 @@ WA2_EXPORT void wa2_phone_haptic(const uint8_t *bytes, int length, const char *c
         if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
         static NSMapTable<GCController *, CHHapticEngine *> *controllerEngines;
         if (!controllerEngines) controllerEngines = [NSMapTable weakToStrongObjectsMapTable];
-        if (GCController *controller = WA2StoryController(selectedController)) {
+        GCController *selected = controllerOnly || selectedController.length ? WA2StoryController(selectedController) : nil;
+        if (GCController *controller = selected) {
             CHHapticEngine *engine = [controllerEngines objectForKey:controller];
             if (!engine) {
                 engine = [controller.haptics createEngineWithLocality:GCHapticsLocalityDefault];
@@ -1865,6 +1948,7 @@ WA2_EXPORT void wa2_phone_haptic(const uint8_t *bytes, int length, const char *c
             if (WA2PlayStoryPattern(engine, pattern)) return;
             [controllerEngines removeObjectForKey:controller];
         }
+        if (controllerOnly) return;
         if ([CHHapticEngine capabilitiesForHardware].supportsHaptics) {
             static CHHapticEngine *engine;
             if (!engine) {

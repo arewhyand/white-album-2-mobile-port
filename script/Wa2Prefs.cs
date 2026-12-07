@@ -74,7 +74,7 @@ public class Wa2Prefs
 				ConfigFile.SetValue(section, key, saved.GetValue(section, key));
 			// Let the corresponding legacy value supply the new preference
 			// until it is explicitly changed or restored to defaults.
-			foreach(string key in new[]{HoldActionKey,PageTintPercentKey,SceneDimPercentKey})
+			foreach(string key in new[]{HoldActionKey,PageTintPercentKey,SceneDimPercentKey,Wa2Haptics.ControlPreference})
 				if(!saved.HasSectionKey("DEFAULT",key))ConfigFile.EraseSectionKey("DEFAULT",key);
 			// A newly filled default must not manufacture unread-skip consent.
 			if (!saved.HasSectionKey("DEFAULT", "unread_skip_confirmed")) SetConfig("unread_skip_confirmed", 0);
@@ -263,6 +263,9 @@ public class Wa2Prefs
 		if (ConfigFile.HasSectionKey(section, "hide_save_previews")) ConfigFile.EraseSectionKey(section, "hide_save_previews");
 		if (!ConfigFile.HasSectionKey(section, "background_dim")) ConfigFile.SetValue(section, "background_dim", 0);
 		if (!ConfigFile.HasSectionKey(section, "hide_character_portraits")) ConfigFile.SetValue(section, "hide_character_portraits", 0);
+		if (!ConfigFile.HasSectionKey(section, Wa2Haptics.ControlPreference))
+			ConfigFile.SetValue(section, Wa2Haptics.ControlPreference,
+				ConfigFile.GetValue(section, Wa2StoryHaptics.Preference, 1).AsInt32() == 1 ? 1 : 0);
 		// Older builds enabled unread skipping without asking. Do not interpret
 		// that inherited default as an explicit choice by the reader.
 		if (!ConfigFile.HasSectionKey(section, "unread_skip_confirmed"))
@@ -324,6 +327,7 @@ public class Wa2Prefs
 		ConfigFile.SetValue(section, "checkskip", 0);
 		ConfigFile.SetValue(section, HoldActionKey, (int)Wa2HoldAction.HideMessage);
 		ConfigFile.SetValue(section, Wa2StoryHaptics.Preference, 1);
+		ConfigFile.SetValue(section, Wa2Haptics.ControlPreference, 1);
 		ConfigFile.SetValue(section, "auto_resume", 0);
 		ConfigFile.SetValue(section, "title_launch_default", 1);
 		ConfigFile.SetValue(section, "translation_notices", 1);

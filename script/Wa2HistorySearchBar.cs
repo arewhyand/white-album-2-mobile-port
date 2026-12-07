@@ -27,10 +27,11 @@ public partial class Wa2HistorySearchBar : Control
         _active = active;
         MouseFilter = MouseFilterEnum.Ignore;
         _query = new LineEdit {
-            Name = "HistorySearchField", PlaceholderText = "Search dialogue or speaker",
-            AccessibilityName = "Search dialogue or speaker", MaxLength = 96, VirtualKeyboardEnabled = true
+            Name = "HistorySearchField", PlaceholderText = Wa2MenuText.Display("Search dialogue or speaker"),
+            AccessibilityName = Wa2MenuText.Display("Search dialogue or speaker"), MaxLength = 96, VirtualKeyboardEnabled = true
         };
         Wa2MenuTypography.StyleTextField(_query,17);
+        _query.AddThemeFontOverride("font",Wa2MenuTypography.ForText(Wa2MenuTypography.Body,_query.PlaceholderText,Wa2MenuText.Japanese));
         AddChild(_query);
         _clear = new Wa2Button {
             Name="ClearHistorySearch",AccessibilityName="Clear history search",IgnoreTextureSize=true,
@@ -53,7 +54,7 @@ public partial class Wa2HistorySearchBar : Control
             Name = "HistorySearchStatus", MouseFilter = MouseFilterEnum.Ignore,
             ClipText = true, Modulate = new Color(.72f,.86f,.90f)
         };
-        _status.AddThemeFontOverride("font",Wa2MenuTypography.Body);
+        _status.AddThemeFontOverride("font",Wa2MenuTypography.ForText(Wa2MenuTypography.Body,Wa2MenuText.Display("No matches"),Wa2MenuText.Japanese));
         _status.AddThemeFontSizeOverride("font_size", 13);
         AddChild(_status);
         _query.TextChanged += Apply;
@@ -161,7 +162,8 @@ public partial class Wa2HistorySearchBar : Control
             foreach (var (index, text) in _searchText)
                 if (text.Contains(query, StringComparison.OrdinalIgnoreCase)) matches.Add(index);
             Matches = matches;
-            _status.Text = matches.Count switch { 0 => "No matches", 1 => "1 match", _ => $"{matches.Count} matches" };
+            _status.Text=Wa2MenuText.Local(matches.Count switch {0=>"No matches",1=>"1 match",_=>$"{matches.Count} matches"},
+                matches.Count==0?"該当なし":$"{matches.Count} 件");
         }
         FilterChanged?.Invoke();
     }

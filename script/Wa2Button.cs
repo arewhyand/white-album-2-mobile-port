@@ -4,7 +4,6 @@ using System.Collections.Generic;
 [GlobalClass]
 public partial class Wa2Button : TextureButton
 {
-	private const double TouchHoldCueDelaySeconds=.12;
 	[Export]
 	public AudioStream HoverStream;
 	[Export]
@@ -12,18 +11,41 @@ public partial class Wa2Button : TextureButton
 	private Wa2EngineMain _engine;
 	private bool _phonePressHeld;
 	private bool _phoneGestureCuePlayed;
+	private bool _physicalMousePress;
 	private int _holdSoundRevision;
-	internal Action<bool> ControllerHoverFeedback;
+	internal event Action<bool> AuthoredHoverChanged;
+	internal Action DescribeHover;
+	internal bool ControllerPressHeld { get; set; }
+	internal bool VisuallyPressed => ControllerPressHeld || IsPressed();
+	internal bool HasAuthoredHoverFeedback => AuthoredHoverChanged!=null;
+	internal bool AuthoredHover => _mouseHovering || _touchHovering || _controllerHovering;
+	private static Wa2Button _pointerHover;
+	private bool _mouseHovering,_controllerHovering,_usesTouchHover;
+	private Texture2D _hoverArtwork;
+	private Texture2D _touchPressedArtwork;
+	private bool _touchHovering;
+	// Keep Godot's emulated mouse hover from painting a touch tap as a hold.
+	internal Texture2D HoverArtwork
+	{
+		get=>_usesTouchHover?_hoverArtwork:TextureHover;
+		set
+		{
+			if(_usesTouchHover)_hoverArtwork=value;
+			if(!_usesTouchHover || _mouseHovering)TextureHover=value;
+		}
+	}
 	internal Texture2D ControllerHoverArtwork;
 	internal Texture2D ActiveControllerHover { get; private set; }
 	private Texture2D _previousFocusArtwork;
 
 	internal bool BeginControllerHover()
 	{
-		ControllerHoverFeedback?.Invoke(true);
-		var artwork=ControllerHoverArtwork??TextureHover;
+		if(_controllerHovering)return ActiveControllerHover!=null || HasAuthoredHoverFeedback;
+		ClearPointerHover();
+		SetHover(ref _controllerHovering,true);
+		var artwork=ControllerHoverArtwork??HoverArtwork;
 		if(!DifferentArtwork(artwork,TextureNormal))artwork=TextureFocused;
-		if(!DifferentArtwork(artwork,TextureNormal))return ControllerHoverFeedback!=null;
+		if(!DifferentArtwork(artwork,TextureNormal))return AuthoredHoverChanged!=null;
 		_previousFocusArtwork=TextureFocused;
 		ActiveControllerHover=TextureFocused=artwork;
 		return true;
@@ -31,7 +53,7 @@ public partial class Wa2Button : TextureButton
 
 	internal void EndControllerHover()
 	{
-		ControllerHoverFeedback?.Invoke(false);
+		SetHover(ref _controllerHovering,false);
 		if(ActiveControllerHover!=null && TextureFocused==ActiveControllerHover)
 			TextureFocused=_previousFocusArtwork;
 		ActiveControllerHover=_previousFocusArtwork=null;
@@ -52,6 +74,7 @@ public partial class Wa2Button : TextureButton
 	}
 	public override void _ExitTree()
 	{
+		if(_pointerHover==this)ClearPointerHover();
 		Registered.Remove(this);
 	}
 	public override void _Ready()
@@ -59,9 +82,17 @@ public partial class Wa2Button : TextureButton
 		_engine=Wa2EngineMain.Engine;
 		if(TouchTargets)
 		{
+			_hoverArtwork=TextureHover;
+			_usesTouchHover=true;
+			TextureHover=null;
 			Pressed+=OnClick;
 			ButtonDown+=BeginMobileHold;
 			ButtonUp+=EndMobileHold;
+			GuiInput+=HandleHoverInput;
+			MouseExited+=()=>{
+				if(_pointerHover==this)ClearPointerHover();
+				if(_phonePressHeld)CancelHeldPhonePress();
+			};
 		}
 		else
 		{
@@ -70,22 +101,76 @@ public partial class Wa2Button : TextureButton
 		}
 
 	}
+	private void SetHover(ref bool source,bool value)
+	{
+		if(source==value)return;
+		bool previous=AuthoredHover;
+		source=value;
+		if(previous==AuthoredHover)return;
+		AuthoredHoverChanged?.Invoke(AuthoredHover);
+		if(AuthoredHover)DescribeHover?.Invoke();
+	}
+	internal static void ClearPointerHover()
+	{
+		var previous=_pointerHover;
+		_pointerHover=null;
+		if(!IsInstanceValid(previous))return;
+		previous.TextureHover=null;
+		previous.SetHover(ref previous._mouseHovering,false);
+	}
+	private void HandleHoverInput(InputEvent input)
+	{
+		if(input is InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:true} press)
+		{
+			_physicalMousePress=press.Device!=-1;
+			if(!_physicalMousePress)ClearPointerHover();
+			return;
+		}
+		if(input is not InputEventMouseMotion {Device:not -1,ButtonMask:0} ||
+		   _pointerHover==this || Disabled || !BelongsToActiveHoldSurface())return;
+		ClearPointerHover();
+		_pointerHover=this;
+		TextureHover=ControllerHoverArtwork??HoverArtwork;
+		SetHover(ref _mouseHovering,true);
+		PlayHoverCue();
+	}
 	private async void BeginMobileHold()
 	{
+		if(_physicalMousePress)return;
 		_phonePressHeld=true;
 		_phoneGestureCuePlayed=false;
 		int revision=++_holdSoundRevision;
-		if(Wa2ControllerSettings.ActiveDevice.HasValue || !BelongsToActiveMenu())return;
-		await ToSignal(GetTree().CreateTimer(TouchHoldCueDelaySeconds,ignoreTimeScale:true),SceneTreeTimer.SignalName.Timeout);
+		if(Wa2ControllerSettings.ActiveDevice.HasValue || !BelongsToActiveHoldSurface())return;
+		await ToSignal(GetTree().CreateTimer(Wa2Haptics.HoldDelaySeconds,ignoreTimeScale:true),SceneTreeTimer.SignalName.Timeout);
 		if(GodotObject.IsInstanceValid(this) && !Wa2ControllerSettings.ActiveDevice.HasValue &&
 		   revision==_holdSoundRevision && _phonePressHeld && !_phoneGestureCuePlayed &&
-		   BelongsToActiveMenu() && _HasPoint(GetLocalMousePosition()))
+		   !Disabled && IsVisibleInTree() && BelongsToActiveHoldSurface() && _HasPoint(GetLocalMousePosition()))
+		{
+			Wa2Haptics.Hold();
 			_phoneGestureCuePlayed=PlayHoverCue();
+			var artwork=ControllerHoverArtwork??HoverArtwork;
+			if(!ToggleMode && DifferentArtwork(artwork,TextureNormal))
+			{
+				_touchPressedArtwork=TexturePressed;
+				TexturePressed=artwork;
+				_touchArtworkApplied=true;
+			}
+			SetHover(ref _touchHovering,true);
+		}
 	}
 
+	private bool _touchArtworkApplied;
 	private void EndMobileHold()
 	{
+		if(_touchArtworkApplied)
+		{
+			_touchArtworkApplied=false;
+			TexturePressed=_touchPressedArtwork;
+			_touchPressedArtwork=null;
+		}
+		SetHover(ref _touchHovering,false);
 		_phonePressHeld=false;
+		_physicalMousePress=false;
 		int revision=++_holdSoundRevision;
 		// ButtonUp can precede Pressed on release. Keep the cue state through
 		// both signals so a held press still activates without a second sound.
@@ -97,14 +182,35 @@ public partial class Wa2Button : TextureButton
 
 	private bool BelongsToActiveMenu() => _engine?.UiMgr.UiQueue.TryPeek(out var menu)==true &&
 		menu!=_engine.AdvMain && menu.IsAncestorOf(this);
+
+	private bool BelongsToActiveHoldSurface()
+	{
+		if(BelongsToActiveMenu())return true;
+		var ui=_engine?.UiMgr;
+		if(ui==null || !ui.UiQueue.TryPeek(out var menu))return false;
+		// The dock, choice overlay and layout editor live alongside the menu
+		// stack. They can own a press even though they are outside its top page.
+		for(Node parent=GetParent();parent!=null && parent!=ui;parent=parent.GetParent())
+		{
+			if(parent is Wa2MobileDock or Wa2MobileChoices)
+				return menu==_engine.AdvMain && !_engine.Prefs.Placement.Editing;
+			if(parent is Wa2HudEditor)return menu is OptionsMenu or Wa2MobileExtrasMenu;
+		}
+		return false;
+	}
 	public override void _Notification(int what)
 	{
 		if(what==NotificationApplicationFocusOut || what==NotificationApplicationPaused ||
-		   what==NotificationVisibilityChanged && !IsVisibleInTree())CancelHeldPhonePress();
+		   what==NotificationVisibilityChanged && !IsVisibleInTree())
+		{
+			if(_pointerHover==this)ClearPointerHover();
+			CancelHeldPhonePress();
+		}
 	}
 	internal void CancelHeldPhonePress()
 	{
-		if(!_phonePressHeld || Disabled)return;
+		if(!_phonePressHeld)return;
+		if(Disabled){EndMobileHold();return;}
 		// Cancel BaseButton's held press without changing its selected state.
 		// A release delivered after foregrounding must not activate this button.
 		Disabled=true;

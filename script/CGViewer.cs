@@ -32,6 +32,10 @@ public partial class CGViewer : Wa2ArtworkView
     if(CurIdx>=CgList.Count-1){Close();return;}
     CurIdx++;Texture=Wa2Resource.GetCgImage(CgList[CurIdx]);ResetMobileZoom();
   }
+  internal void ControllerAdvance()
+  {
+    if(Visible && InputAllowed?.Invoke()==true)AdvanceArtwork();
+  }
   public void Close()
   {
     HideArtwork();

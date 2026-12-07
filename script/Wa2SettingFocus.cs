@@ -13,9 +13,11 @@ internal partial class Wa2SettingFocus : BaseButton
     internal string Key { get; init; }
     internal Wa2Button[] Choices { get; init; } = Array.Empty<Wa2Button>();
     internal TextureProgressBar Meter { get; init; }
+    internal Wa2MobileOptionMeter Scrubber { get; init; }
     internal int MeterStep { get; init; }=1;
     internal Control Label { get; init; }
     internal Control FocusFrame { get; init; }
+    internal bool HighlightFrame { get; init; }
     internal Func<int> SelectedIndex { get; init; }
     internal bool IsTabGroup => Key==PrimaryTabs;
     internal Control ScrollAnchor { get; init; }
@@ -26,6 +28,7 @@ internal partial class Wa2SettingFocus : BaseButton
         target.MouseFilter=MouseFilterEnum.Ignore;
         target.FocusMode=FocusModeEnum.None;
         parent.AddChild(target);
+        // The focus proxy carries the aura and is drawn before the controls.
         parent.MoveChild(target,index);
         return target;
     }
@@ -70,7 +73,13 @@ internal partial class Wa2SettingFocus : BaseButton
         if(Meter!=null)
         {
             int arrow=direction<0?0:Choices.Length-1;
-            if(IsEnabled(Choices[arrow]))Meter.Value+=direction*MeterStep;
+            if(IsEnabled(Choices[arrow]))
+            {
+                double previous=Meter.Value;
+                Meter.Value+=direction*MeterStep;
+                if(Meter.Value!=previous)Wa2Haptics.Adjust();
+                Scrubber?.ShowCurrent();
+            }
             return;
         }
         var choices=Choices.Where(IsEnabled).ToArray();

@@ -254,7 +254,8 @@ internal static class Wa2ControllerSettings
         foreach(var action in Enum.GetValues<Wa2ControllerAction>())file.SetValue("Buttons",action.ToString(),(int)buttons[(int)action]);
         var result=file.Save(path+".pending");
         if(result!=Error.Ok)throw new IOException("Unable to save controller settings.");
-        File.Move(path+".pending",path,overwrite:true);
+        try {File.Move(path+".pending",path,overwrite:true);}
+        catch(UnauthorizedAccessException error){throw new IOException("Unable to save controller settings.",error);}
         _loadedPath=path;_family=family;_buttons=buttons;_storyVibration=storyVibration;_optionsButtons=null;
     }
 }

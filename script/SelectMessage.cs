@@ -15,8 +15,9 @@ public partial class SelectMessage : Wa2Button
     base._Ready();
     MouseEntered += OnMouseEntered;
     MouseExited += OnMouseExited;
-    ButtonDown+=()=>{if(MobileLayout && !Disabled)Modulate=new Color(2,2,2,1);};
-    ButtonUp+=()=>{if(MobileLayout)Modulate=Colors.White;};
+    AuthoredHoverChanged+=active=>{
+      if(MobileLayout)Modulate=active && !Disabled?new Color(2,2,2,1):Colors.White;
+    };
   }
   public void OnMouseEntered()
   {
@@ -30,7 +31,7 @@ public partial class SelectMessage : Wa2Button
 
   public void OnMouseExited()
   {
-    if(MobileLayout){Modulate=Colors.White;return;}
+    if(MobileLayout)return;
     if (Disabled)
     {
       return;

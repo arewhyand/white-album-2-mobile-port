@@ -40,6 +40,7 @@ class NativeExportTests(unittest.TestCase):
                 self.assertIn('-Wl,-u,_wa2_phone_' + name, first)
             info = plistlib.loads(plist.read_bytes())
             self.assertEqual("org.wa2player.english", info["CFBundleIdentifier"])
+            self.assertIn("game files", info["NSLocalNetworkUsageDescription"])
             self.assertEqual(3, len(info["UISupportedInterfaceOrientations"]))
             self.assertIn("UIInterfaceOrientationPortrait", info["UISupportedInterfaceOrientations"])
             self.assertEqual(1, (app / "dummy.mm").read_text().count('#include "WA2PhoneUI.mm"'))

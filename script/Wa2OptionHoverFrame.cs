@@ -8,7 +8,6 @@ public partial class Wa2OptionHoverFrame : Control
     private static readonly ConditionalWeakTable<Texture2D,Dictionary<Rect2I,ImageTexture>> Outlines=new();
     private Wa2Button _button;
     private Texture2D _outline;
-    private bool _hovered,_held;
     private bool _fitPlate;
 
     internal static void Attach(Wa2Button button,Texture2D hoverAtlas,AtlasTexture original)
@@ -25,15 +24,13 @@ public partial class Wa2OptionHoverFrame : Control
 
     public override void _Ready()
     {
-        _button.ControllerHoverFeedback=hovered=>{_hovered=hovered;QueueRedraw();};
-        _button.ButtonDown+=()=>{_held=true;QueueRedraw();};
-        _button.ButtonUp+=()=>{_held=false;QueueRedraw();};
+        _button.AuthoredHoverChanged+=_=>QueueRedraw();
         _button.Resized+=QueueRedraw;
     }
 
     public override void _Draw()
     {
-        if((!_hovered && !_held) || _button.Disabled)return;
+        if(!_button.AuthoredHover || _button.Disabled)return;
         var textureSize=(_fitPlate?_button.TextureNormal:_outline).GetSize();
         float scale=Mathf.Min(_button.Size.X/textureSize.X,_button.Size.Y/textureSize.Y);
         var size=textureSize*scale;

@@ -1,136 +1,85 @@
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+
 public partial class CGModeMenu : BasePage
 {
-  [Export]
-  public HBoxContainer Tabs;
-  [Export]
-  public GridContainer CGSlots;
-  [Export]
-  public CGViewer CGViewer;
-
+  [Export] public HBoxContainer Tabs;
+  [Export] public GridContainer CGSlots;
+  [Export] public CGViewer CGViewer;
   public List<int> CurCgList = new();
   public int _pageNum;
+
   public override void Open()
   {
     CGViewer.Close();
     _engine.SoundMgr.PlayBgm(41);
     base.Open();
     UpdatePage();
-    Tabs.GetChild<Wa2Button>(_pageNum).GrabFocus();
+    if(GalleryLayout==null)Tabs.GetChild<Wa2Button>(_pageNum).GrabFocus();
   }
+
   public override void Close()
   {
-    if (!CGViewer.Visible)
-    {
-      base.Close();
-    }
-    else
-    {
-      CGViewer.Close();
-    }
+    if(CGViewer.Visible)CGViewer.Close();
+    else base.Close();
   }
+
+  private bool CanBrowse()=>IsVisibleInTree() && !AnimationPlayer.IsPlaying() &&
+    !_engine.UiMgr.Transition.Busy && _engine.UiMgr.UiQueue.TryPeek(out var page) && page==this && !CGViewer.Visible;
+
   public override void _Ready()
   {
     base._Ready();
-    Tabs.GetChild<Wa2Button>(_pageNum).ButtonPressed = true;
-    CurCgList.Clear();
-    for (int i = 0; i < 12; i++)
+    Tabs.GetChild<Wa2Button>(_pageNum).ButtonPressed=true;
+    for(int i=0;i<CGSlots.GetChildCount();i++)
     {
-      int idx = i;
-      CGSlots.GetChild<Wa2Button>(i).Pressed += () =>
-      {
-        if(!IsVisibleInTree() || AnimationPlayer.IsPlaying() || _engine.UiMgr.Transition.Busy ||
-            _engine.UiMgr.UiQueue.Count==0 || _engine.UiMgr.UiQueue.Peek()!=this || CGViewer.Visible)return;
-        bool flag = false;
-        for (int k = 0; k < Wa2Def.CgSlot[idx + _pageNum * 12].Length; k++)
-        {
-          // GD.Print(_engine.GetCgFlag(Wa2Def.CgSlot[idx + _pageNum * 12][k]));
-          if (_engine.GetCgFlag(Wa2Def.CgSlot[idx + _pageNum * 12][k]) == 1)
-          {
-            flag = true;
-            CurCgList = Wa2Def.CgSlot[idx + _pageNum * 12].Where(id=>_engine.GetCgFlag(id)==1).ToList();
-            break;
-          }
-        }
-        if (flag)
-        {
-          CGViewer.Open(CurCgList);
-        }
-
-      };
+      int tile=i;
+      CGSlots.GetChild<Wa2Button>(i).Pressed+=()=>OpenCgSlot(tile+(GalleryLayout==null?_pageNum*CGSlots.GetChildCount():0));
     }
-    for (int i = 0; i < 14; i++)
+    for(int i=0;i<Tabs.GetChildCount();i++)
     {
-      int idx = i;
-      Tabs.GetChild<Wa2Button>(i).Pressed += () =>
-      {
-        if(!IsVisibleInTree() || AnimationPlayer.IsPlaying() || _engine.UiMgr.Transition.Busy || _engine.UiMgr.UiQueue.Count==0 ||
-            _engine.UiMgr.UiQueue.Peek()!=this || CGViewer.Visible)return;
-        if(GalleryLayout!=null && idx==_pageNum)return;
-        _pageNum = idx;
-
-        UpdatePage();
+      int page=i;
+      Tabs.GetChild<Wa2Button>(i).Pressed+=()=>{
+        if(!CanBrowse())return;
+        if(GalleryLayout!=null)GalleryLayout.JumpToPage(page);
+        else { _pageNum=page; UpdatePage(); }
       };
     }
   }
-  public void UpdatePage()
 
+  private void OpenCgSlot(int slot)
+  {
+    if(!CanBrowse())return;
+    var images=Wa2Def.CgSlot[slot].Where(id=>_engine.GetCgFlag(id)==1).ToList();
+    if(images.Count==0)return;
+    CurCgList=images;
+    CGViewer.Open(images);
+  }
+
+  private Wa2GalleryEntry DescribeCg(int slot)
+  {
+    var images=Wa2Def.CgSlot[slot];
+    int preview=images.FirstOrDefault(id=>_engine.GetCgFlag(id)==1);
+    int page=slot/CGSlots.GetChildCount();
+    return new(images.Length>0,preview,images.Length==0?3:page<3?0:page<10?1:2,$"CG {slot+1}");
+  }
+
+  public void UpdatePage()
   {
     _pageNum=Mathf.Clamp(_pageNum,0,Tabs.GetChildCount()-1);
-    GalleryLayout?.CancelHeldControls();
-    if(GalleryLayout==null)Tabs.GetChild<Wa2Button>(_pageNum).ButtonPressed=true;
-    for (int i = 0; i < 12; i++)
+    if(GalleryLayout!=null){GalleryLayout.RefreshTiles();return;}
+    Tabs.GetChild<Wa2Button>(_pageNum).ButtonPressed=true;
+    for(int i=0;i<CGSlots.GetChildCount();i++)
     {
-      bool flag = false;
-      Wa2Button cgBtn = CGSlots.GetChild<Wa2Button>(i);
-      cgBtn.GetChild<TextureRect>(0).Texture = null;
-      int[] slots = Wa2Def.CgSlot[i + _pageNum * 12];
-      if(GalleryLayout!=null)cgBtn.Visible=slots.Length>0;
-      if (slots.Length == 0)
-      {
-        cgBtn.Disabled = true;
-        cgBtn.TextureNormal = ResourceLoader.Load<Texture2D>("res://assets/grp/sys_05903.png");
-        continue;
-      }
-      for (int k = 0; k < slots.Length; k++)
-      {
-        if (_engine.GetCgFlag(slots[k]) == 1)
-        {
-          flag = true;
-          break;
-        }
-      }
-      if (flag)
-      {
-        cgBtn.Disabled = false;
-        cgBtn.TextureNormal = ResourceLoader.Load<Texture2D>("res://assets/grp/sys_05903.png");
-        cgBtn.GetChild<TextureRect>(0).Texture = Wa2Resource.GetTvImage(slots.First(id=>_engine.GetCgFlag(id)==1));
-      }
-      else
-      {
-        cgBtn.Disabled = true;
-        if (_pageNum < 3)
-        {
-          cgBtn.TextureNormal = ResourceLoader.Load<Texture2D>("res://assets/grp/sys_05900.png");
-        }
-        else if (_pageNum < 10)
-        {
-          cgBtn.TextureNormal = ResourceLoader.Load<Texture2D>("res://assets/grp/sys_05901.png");
-        }
-        else
-        {
-          cgBtn.TextureNormal = ResourceLoader.Load<Texture2D>("res://assets/grp/sys_05902.png");
-        }
-      }
+      var button=CGSlots.GetChild<Wa2Button>(i);
+      DescribeCg(_pageNum*CGSlots.GetChildCount()+i).Apply(button,button.GetChild<TextureRect>(0),showPreview:true);
     }
-    GalleryLayout?.SelectPage(_pageNum);
   }
+
   public override void OnCloseAnimationFinished()
   {
     base.OnCloseAnimationFinished();
     _engine.SoundMgr.PlayBgm(31);
-    // CGViewer.Close();
   }
 }

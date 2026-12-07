@@ -68,6 +68,13 @@ static double WA2PixelError(UIImage *a, UIImage *b) {
         writeToFile:[self output:@"progress.json"] atomically:YES];
     if (index == 0) {
         [self.window layoutIfNeeded];
+        for (NSValue *bounds in @[[NSValue valueWithCGRect:CGRectMake(0,0,390,844)],
+                                  [NSValue valueWithCGRect:CGRectMake(0,0,844,390)]]) {
+            WA2PhoneView *startup=[[WA2PhoneView alloc] initWithFrame:bounds.CGRectValue];
+            [startup layoutIfNeeded];
+            [self check:startup.imageButton.hidden && startup.reader.hidden && startup.readMark.hidden
+                name:@"reading controls stay hidden before the first game state in either orientation"];
+        }
         [self check:WA2Phone.homeStack.arrangedSubviews.count==5 && CGRectGetHeight(WA2Phone.homeStack.frame)<400
             name:@"cold launcher lays out before any game theme is loaded"];
         UIImage *unloaded=WA2PanelArt(CGSizeMake(180,52),NO,NO);

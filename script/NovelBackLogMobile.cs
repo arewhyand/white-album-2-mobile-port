@@ -64,7 +64,7 @@ public partial class NovelBackLogMenu
     {
         int font=_engine.UiMgr.MobileReaderFontSize, spacing=_engine.UiMgr.MobileHistoryLineSpacing;
         float? keyboardTop=_engine.UiMgr.MobileKeyboardTop;
-        if(_pageClip!=null && viewport==_mobileSize && safe==_mobileSafe &&
+        if(_pageClip!=null && viewport==_mobileSize && safe==_mobileSafe && FooterMatchesInput &&
             _mobileFont==font && _mobileSpacing==spacing && _keyboardTop==keyboardTop)return;
         var survivingPage=_contentBar==null
             ? (Wa2Label.ScrollAnchor?)null:CapturePageScroll();
@@ -85,7 +85,7 @@ public partial class NovelBackLogMenu
             Wa2Button Arrow(int n)
             {
                 var normal=new AtlasTexture {Atlas=atlas,Region=new Rect2(0,n*64,48,64)};
-                var button=new Wa2Button {TextureNormal=normal,TextureHover=normal,
+                var button=new Wa2Button {TextureNormal=normal,HoverArtwork=normal,
                     TexturePressed=new AtlasTexture {Atlas=atlas,Region=new Rect2(96,n*64,48,64)},
                     IgnoreTextureSize=true,StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered,
                     Size=new Vector2(44,44),FocusMode=FocusModeEnum.None,ClickStream=Wa2Resource.GetSeStream(9212)};
@@ -141,14 +141,16 @@ public partial class NovelBackLogMenu
         float pageBottom=availableBottom-(showPageNavigation?48:0);
         backing.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
         backing.ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize;backing.Position=panel.Position;backing.Size=panel.Size;
-        _pageClip.Position=new Vector2(left+18,readingTop);_pageClip.Size=new Vector2(Math.Max(40,width-62),Math.Max(0,pageBottom-readingTop-10));
+        var column=Wa2MenuColumn.Fit(panel,width-62);
+        _pageClip.Position=new Vector2(column.Left,readingTop);
+        _pageClip.Size=new Vector2(column.Width,Math.Max(0,pageBottom-readingTop-10));
         _pageAvailableHeight=_pageClip.Size.Y;
-        _contentTrack.Position=new Vector2(left+width-44,readingTop);_contentTrack.Size=new Vector2(44,_pageClip.Size.Y);
+        column.PlaceTrack(_contentTrack,readingTop,_pageClip.Size.Y);
         TextLabel.FontSize=_mobileFont;
         TextLabel.PixelWidth=Math.Max(1,(int)_pageClip.Size.X);
         TextLabel.MaxChars=Math.Max(1,TextLabel.PixelWidth/_mobileFont);
         _previous.Visible=_next.Visible=_pageCaption.Visible=showPageNavigation;
-        var nav=CenterPageControls(content,viewport.X/2,pageBottom,width-24);
+        var nav=CenterPageControls(content,content.GetCenter().X,pageBottom,width-24);
         _previous.Position=nav.Position;_next.Position=new Vector2(nav.End.X-44,pageBottom);
         RefreshMobilePage(false,EntryAt(ScrollBar.Value));
         if(survivingPage is Wa2Label.ScrollAnchor anchor)RestorePageScroll(anchor);

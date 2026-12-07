@@ -10,7 +10,7 @@ An unofficial native mobile port of the Windows visual novel WHITE ALBUM 2 for A
 
 - **Mobile reading.** Read in portrait or landscape with adjustable dialogue and full-page text, customizable layouts, and touch controls.
 - **Resume on launch.** Pick up from your last reading position when automatic resume is enabled.
-- **Controller support.** Use a gamepad to read, navigate menus, and customize the HUD. Configure hotkeys, icons, and vibration under **Options → Option 4 → Controller Configuration**.
+- **Controller support.** Use a gamepad to read, navigate menus, and customize the HUD. Menu shortcuts appear together in the lower-left corner. Configure hotkeys, icons, and vibration under **Options → Option 4 → Controller Configuration**.
 - **Story haptics.** Optional vibration feedback on supported devices.
 - **Game setup and translations.** Check your game files, import supported English patches, and switch between MAO TL and Todokanai while reading.
 - **Special Contents.** Launch the companion edition from Game Setup.
@@ -30,7 +30,7 @@ An unofficial native mobile port of the Windows visual novel WHITE ALBUM 2 for A
 
 ### iOS devices
 
-Download [iOS IPA for 0.5.0 Build 63][wa2-ios]. This public preview is unsigned and requires signing during installation. [SHA-256 checksums][wa2-checksums]
+Download [iOS IPA for 0.5.1 Build 64][wa2-ios]. This public preview is unsigned and requires signing during installation. [SHA-256 checksums][wa2-checksums]
 
 1. Install [Sideloadly](https://sideloadly.io/) on a Mac or Windows PC. On Windows, follow the prerequisites on the download page.
 2. Connect your iOS device by USB, unlock it, and accept the computer trust prompt if shown.
@@ -39,21 +39,32 @@ Download [iOS IPA for 0.5.0 Build 63][wa2-ios]. This public preview is unsigned 
 
 ### Android
 
-**Android 0.5.0 Build 63** is available as a single APK for compatible ARM64 and ARMv7 devices. [Download the Android APK][wa2-android]
+**Android 0.5.1 Build 64** is available as a single APK for compatible ARM64 and ARMv7 devices. [Download the Android APK][wa2-android]
 
 [Android release notes][wa2-release] · [SHA-256 checksums][wa2-checksums]
 
 Open the APK on your device and follow the Android installer. Uninstalling removes the app’s private data.
 
-### Prepare and import the game data
+### Install the game files
 
-Create a folder named `Wa2Res`. Copy the top-level `.pak` files, including the movie archives, and the entire `IC` directory from the Windows installation. Preserve the original folder structure. If you own Special Contents, prepare a separate `Wa2SC` folder for its game files.
+WA2 Mobile uses the files from your own Windows copy of **WHITE ALBUM2**. Open **Game Setup** in the app on Android or iOS. The ZIP and Wi-Fi methods below are available in 0.5.1 and later.
 
-On your iOS device, transfer the folder to **WHITE ALBUM 2** using Finder or Apple Devices. You can transfer a ZIP and extract it in Files if your transfer tool accepts files only. Place `Wa2Res` or `Wa2SC` directly inside the app’s **WHITE ALBUM 2** folder in Files. [Finder File Sharing](https://support.apple.com/en-us/119585) · [Apple Devices for Windows](https://support.apple.com/en-us/120402)
+**If you downloaded the game files on your phone**
 
-On Android, copy the prepared folder to a location available in Android Files. Open **Game Setup**, select an edition, and choose **Import game folder**. Keep enough space for an app-private copy of the archives in addition to the source folder.
+1. Tap **Import Game ZIP** and choose the downloaded ZIP in the file picker. The ZIP should contain the extracted game files. A Windows installer needs to be unpacked on a computer first.
+2. Wait for WA2 to extract and check the files. When it finishes, select **Play**. You can then delete the downloaded ZIP from your phone.
 
-In **Game Setup**, select **Main game** or **Special Contents**, select a language, and use **Check files** before **Play**. To return to Game Setup while playing, open **Options → Option 4 → Game setup**.
+**If the game is already installed on your computer**
+
+1. Connect your computer and phone to the same Wi-Fi network. In **Game Setup**, tap **Install from PC**.
+2. Open the address shown on your phone in your computer's browser. Drop the original Windows installation folder onto the page, or use **Choose folder**. Send Main Game and Special Contents one at a time.
+3. Select **Transfer to phone**. Keep Game Setup open until the transfer completes, then select **Play**. The transfer stays on your local network and does not require an internet connection.
+
+For a fresh Wi-Fi install, your phone needs space for the installed game only. A ZIP import needs space for both the downloaded ZIP and the installed game. When replacing an existing installation, WA2 keeps the current files until the incoming copy passes its checks. Reinstalling game files preserves existing saves and settings.
+
+You can still use **Import game folder** on Android for an already-extracted folder. On iOS, you can copy the prepared `Wa2Res` or `Wa2SC` folder directly into **WHITE ALBUM2** and select **Check files**. Keep the main game's `IC` folder inside `Wa2Res`. [Finder File Sharing](https://support.apple.com/en-us/119585) · [Apple Devices for Windows](https://support.apple.com/en-us/120402)
+
+To return to Game Setup while playing, open **Options → Option 4 → Game setup**.
 
 ## Translations and Special Contents
 
@@ -84,7 +95,7 @@ Starting in 0.4.3, you can also bring over gallery unlocks and completed endings
 
 ## Troubleshooting and updates
 
-- **Missing or invalid files.** On iOS, place the prepared folder directly inside the app’s Documents folder. On Android, use **Import game folder**. Select **Check files** to identify missing archives or an incorrect edition.
+- **Missing or invalid files.** Select **Check files** to see which archives are missing. For Main Game, make sure the ZIP or folder includes `IC`. Transfer one edition at a time.
 - **English patch fails to import.** Check the supported revision and edition. If the ZIP is rejected, select its `en.pak` directly.
 - **Save backup and transfer.** On either platform, use **Options → Option 4 → Save transfers** to export and import numbered slots as `.sav` files. Back up the iOS `saves` folder before changing signing accounts or reinstalling. Portable saves require a matching edition and compatible script revision.
 - **Reporting an issue.** In the repository’s Issues tab, include the app build, device, OS, orientation, game edition, language or patch, and steps to reproduce.
@@ -97,8 +108,8 @@ The iOS app uses FFmpeg 7.1.5 under the GNU LGPL version 2.1 or later. [FFmpeg s
 
 OpenAI Codex was used in the development of this application.
 
-[wa2-ios]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.0-build.63/WA2-Mobile-0.5.0-build63.ipa
-[wa2-android]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.0-build.63/WA2-Mobile-0.5.0-build63.apk
-[wa2-release]: https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.5.0-build.63
-[wa2-checksums]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.0-build.63/SHA256SUMS.txt
-[wa2-ffmpeg]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.0-build.63/ffmpeg-7.1.5.tar.xz
+[wa2-ios]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.1-build.64/WA2-Mobile-0.5.1-build64.ipa
+[wa2-android]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.1-build.64/WA2-Mobile-0.5.1-build64.apk
+[wa2-release]: https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.5.1-build.64
+[wa2-checksums]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.1-build.64/SHA256SUMS.txt
+[wa2-ffmpeg]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.1-build.64/ffmpeg-7.1.5.tar.xz

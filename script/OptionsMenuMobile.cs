@@ -37,6 +37,7 @@ public partial class OptionsMenu
     private ScrollContainer _optionsScroll;
     private Wa2MobileBacklogTrack _optionsTrack;
     private Wa2MobileTouchList _optionsTouch;
+    internal void ClearPointerMeter()=>_optionsTouch?.ClearPointerMeter();
     private Vector2 _optionsViewport;
     private Rect2 _optionsSafe;
     private HBoxContainer[] _voiceRows;
@@ -104,7 +105,9 @@ public partial class OptionsMenu
                     if(!IsInstanceValid(button) || press!=revision || button.Disabled || !button.IsVisibleInTree() ||
                         !_engine.UiMgr.UiQueue.TryPeek(out var top) || top!=this || !button._HasPoint(button.GetLocalMousePosition()))return;
                     repeated=true;
+                    double previous=meter.Value;
                     meter.Value+=step;
+                    if(meter.Value!=previous)Wa2Haptics.Adjust();
                     ulong held=Time.GetTicksMsec()-started;
                     wait=Wa2SettingFocus.RepeatInterval(held/1000.0);
                 }
@@ -177,7 +180,10 @@ public partial class OptionsMenu
             var page=PageList.GetChild<TextureRect>(p);
             var panel=new Wa2MobileOptionsGroup {Atlas=_sectionMatte,MouseFilter=MouseFilterEnum.Ignore};
             page.AddChild(panel);page.MoveChild(panel,0);_sectionPanels[p].Add(panel);
-            var title=Crop(page,page.Texture,new Rect2(26,y,360,16));
+            // The Japanese sheet packs the first option label against the header.
+            // Leave its top fringe outside the crop and clamp filtering to the slice.
+            var title=Crop(page,page.Texture,new Rect2(26,y,360,Wa2MenuText.Japanese?14:16));
+            ((AtlasTexture)title.Texture).FilterClip=true;
             var tint=p==2?Colors.White:OptionHeadingTint;
             title.SelfModulate=new Color(1.12f,1.46f,1.46f)*tint;
             if(caption==null && SpecialEnglish && p!=0)
@@ -239,7 +245,7 @@ public partial class OptionsMenu
                     button.TextureNormal=new AtlasTexture {Atlas=PageList.GetChild<TextureRect>(1).Texture,Region=arrow.Region};
                     // A lifted finger can leave Godot's emulated pointer over
                     // the arrow. Only the active press gets the yellow artwork.
-                    button.TextureHover=null;
+                    button.HoverArtwork=null;
                     button.TexturePressed=new AtlasTexture {Atlas=Wa2Resource.GetTgaImage("sys_03211.tga"),Region=arrow.Region};
                     button.ControllerHoverArtwork=button.TexturePressed;
                     button.TextureDisabled=button.TextureNormal;button.TextureFocused=null;
@@ -269,7 +275,7 @@ public partial class OptionsMenu
             if(phoneRows==null)return;
             foreach(var action in actions)
             {
-                var spec=phoneRows[action];
+                if(!phoneRows.TryGetValue(action,out var spec))continue;
                 string title=spec["title"].AsString();
                 string detail=spec.TryGetValue("detail",out var explanation)?explanation.AsString():"";
                 var root=new Control {Name="Setting_"+action.Replace(':','_'),MouseFilter=MouseFilterEnum.Pass};
@@ -510,7 +516,7 @@ public partial class OptionsMenu
                 }
                 var target=Wa2SettingFocus.Add(row.Root,new Wa2SettingFocus {
                     Key=row.SettingKey??$"row:{index}",AccessibilityName=row.Caption?.Text??row.Detail,Label=toggle.Length==0?label:null,
-                    Meter=row.Meter,MeterStep=row.SettingKey!=null&&row.Meter!=null?5:1,ScrollAnchor=toggle.Length==0?heading:null,
+                    Meter=row.Meter,Scrubber=row.Scrubber,MeterStep=row.SettingKey!=null&&row.Meter!=null?5:1,ScrollAnchor=toggle.Length==0?heading:null,
                     SelectedIndex=row.Values==null?null:()=>Array.IndexOf(row.Values,PhoneSettings.ReadRelocatedOption(row.SettingKey)),
                     Choices=row.Buttons.GetChildren().OfType<Wa2Button>().ToArray()
                 },0);
@@ -521,7 +527,7 @@ public partial class OptionsMenu
             var hoverAtlas=Wa2Resource.GetTgaImage($"sys_032{p}0.tga");
             foreach(var row in _mobileRows[p])
             foreach(var button in row.Buttons.GetChildren().OfType<Wa2Button>())
-                if(button.ControllerHoverFeedback==null && button.TextureNormal is AtlasTexture art &&
+                if(!button.HasAuthoredHoverFeedback && button.TextureNormal is AtlasTexture art &&
                     art.GetWidth()>=120 && art.GetHeight()<=40)
                     Wa2OptionHoverFrame.Attach(button,hoverAtlas,art);
         }
@@ -531,7 +537,7 @@ public partial class OptionsMenu
     public event Action MobileTitleRequested;
     private bool _optionsReadingFooter,_optionsPadFooter;
     private Texture2D _restoreDefaultsArtwork;
-    internal Texture2D RestoreDefaultsArtwork => _restoreDefaultsArtwork??=DefaultBtn.TextureNormal;
+    internal Texture2D RestoreDefaultsArtwork => _restoreDefaultsArtwork??=Wa2FooterTexture.DefaultButton(DefaultBtn.TextureNormal);
 
     public override void ConfigureMobileViewport(Vector2 viewport,Rect2 safeArea)
     {
@@ -573,7 +579,8 @@ public partial class OptionsMenu
         GetNode<Control>("TextureRect2").Hide();GetNode<Control>("TextureRect3").Hide();
         var logo=GetNode<TextureRect>("Logo");logo.Scale=Vector2.One*0.55f;
         logo.Position=new Vector2(content.Position.X+8,MobileFrame.BodyTop-8);
-        float width=content.Size.X-96,x=content.GetCenter().X-width/2;
+        var column=Wa2MenuColumn.Fit(content,content.Size.X-96);
+        float width=column.Width,x=column.Left;
         var tabs=Wa2OptionTabArt.GetMobileStrip(content,portrait,MobileFrame.BodyTop);
         float tabsTop=tabs.Position.Y;
         OptionButtonList.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
@@ -605,10 +612,15 @@ public partial class OptionsMenu
                     sectionStarts.Add(y);heading.image.Position=new Vector2(8,y+4);
                     var headingAtlas=(AtlasTexture)heading.image.Texture;
                     float headingWidth=Math.Min(360,width-16);
-                    headingAtlas.Region=new Rect2(headingAtlas.Region.Position,new Vector2(headingWidth,16));
-                    heading.image.Size=headingAtlas.Region.Size;
+                    // Keep both language captions in the Japanese artwork when the
+                    // available space is narrower than the original section heading.
+                    float captionWidth=Wa2MenuText.Japanese?(p==2?360:228):0;
+                    float sourceWidth=Math.Max(headingWidth,captionWidth);
+                    headingAtlas.Region=new Rect2(headingAtlas.Region.Position,new Vector2(sourceWidth,headingAtlas.Region.Size.Y));
+                    heading.image.Size=new Vector2(headingWidth,16);
                     if(heading.rule!=null)
                     {
+                        heading.image.GetChild<Wa2MenuSmallCaps>(0).Size=new Vector2(headingWidth-6,17);
                         heading.rule.Position=heading.image.Position;
                         heading.rule.Size=new Vector2(width-16,20);
                         heading.rule.QueueRedraw();
@@ -704,10 +716,11 @@ public partial class OptionsMenu
                 else row.Leader?.Hide();
                 if(p==2)
                 {
-                    float nameWidth=Math.Min(230,Math.Max(108,width*.36f));
+                    float nameWidth=Math.Min(240,Math.Max(108,width*.46f));
                     float controlsX=width>=560?width*.43f:nameWidth;
-                    float voiceColumn=portrait?controlsX*.70f:leaderColumn;
-                    float nameScale=Math.Min(.87f,Math.Max(32,voiceColumn-22)/Wa2MobileSettingsRule.TextureInkWidth(row.Label,labelSize.X));
+                    float nameSpace=(portrait?controlsX:Math.Min(controlsX,leaderColumn))-24;
+                    float voiceColumn=portrait?controlsX-22:leaderColumn;
+                    float nameScale=Math.Min(1.10f,nameSpace/Wa2MobileSettingsRule.TextureInkWidth(row.Label,labelSize.X));
                     row.Label.Size=labelSize*nameScale;
                     row.Label.Position=new Vector2(12,(MobileOptionHeight-row.Label.Size.Y)/2);
                     row.Buttons.Position=new Vector2(controlsX,0);
@@ -728,10 +741,10 @@ public partial class OptionsMenu
         // landscape-to-portrait rotation otherwise retains invisible width.
         PageList.Size=new Vector2(width,PageList.CustomMinimumSize.Y);
         _optionsScroll.Position=new Vector2(x,tabsTop+Wa2OptionTabArt.MobileTabHeight+4);_optionsScroll.Size=new Vector2(width,Math.Max(40,bottom-tabsTop-Wa2OptionTabArt.MobileTabHeight-4));
-        _optionsTrack.Position=new Vector2(x+width,_optionsScroll.Position.Y);_optionsTrack.Size=new Vector2(44,_optionsScroll.Size.Y);_optionsTrack.QueueRedraw();
+        column.PlaceTrack(_optionsTrack,_optionsScroll.Position.Y,_optionsScroll.Size.Y);_optionsTrack.QueueRedraw();
         var caption=GetNode<TextureRect>("OriginalPageCaption");caption.Show();
         caption.ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize;caption.StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered;
-        var nav=CenterPageControls(new Rect2(x,0,width,0),viewport.X/2,navigationTop,portrait?328:260);
+        var nav=CenterPageControls(new Rect2(x,0,width,0),content.GetCenter().X,navigationTop,portrait?328:260);
         float navWidth=nav.Size.X,navX=nav.Position.X,navY=nav.Position.Y;
         LayoutMobileDetails(new Rect2(x,bottom+2,width,guideHeight));
         caption.Position=new Vector2(navX+48,navY);caption.Size=new Vector2(navWidth-96,44);
@@ -739,12 +752,10 @@ public partial class OptionsMenu
         foreach(var arrow in new[]{previous,next})
         {
             arrow.IgnoreTextureSize=true;arrow.StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered;
-            arrow.TextureHover=arrow.TextureNormal;
+            arrow.HoverArtwork=arrow.TextureNormal;
             arrow.Size=new Vector2(44,44);
         }
         previous.Position=new Vector2(navX,navY);next.Position=new Vector2(navX+navWidth-44,navY);
-        Wa2ShoulderPrompt.Attach(previous,ExitBtn,JoyButton.LeftShoulder);
-        Wa2ShoulderPrompt.Attach(next,ExitBtn,JoyButton.RightShoulder);
         DefaultBtn.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);DefaultBtn.IgnoreTextureSize=true;DefaultBtn.StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered;
         DefaultBtn.ZIndex=6;
         PlaceRestoreDefaults(DefaultBtn,content,RestoreDefaultsArtwork);
@@ -766,7 +777,7 @@ public partial class OptionsMenu
         if(inline && leaderColumn is float column)labelWidth=Math.Min(labelWidth,column-inset-gap);
         row.Label.Position=new Vector2(inset,inline?(MobileOptionHeight-labelHeight)/2:0);
         row.Label.Size=row.Caption.Size=new Vector2(labelWidth,labelHeight);
-        row.Buttons.Position=new Vector2(width-inset-buttonWidth,controlY);
+        row.Buttons.Position=new Vector2(inline?width-inset-buttonWidth:(width-buttonWidth)/2,controlY);
         row.Buttons.Size=new Vector2(buttonWidth,MobileOptionHeight);
         if(inline && leaderColumn is float start)
         {
@@ -821,14 +832,9 @@ public partial class OptionsMenu
     private static void StyleClassicToggle(Wa2Button button,string text,int size,int height)
     {
         button.AccessibilityName=text;
-        button.TextureNormal=button.TexturePressed=button.TextureHover=null;
+        button.TextureNormal=button.TexturePressed=button.HoverArtwork=null;
         var art=Wa2MobileSettingsButtonArt.AddCaption(button,text,size,height);
-        void Restyle()
-        {
-            art.Selected=button.ButtonPressed;
-            art.Caption.Tint=art.Selected?Colors.White:new Color(.48f,.67f,.69f);
-            art.QueueRedraw();
-        }
+        void Restyle()=>art.SetCaptionSelected(button.ButtonPressed);
         button.Toggled+=_=>Restyle();
         button.ButtonUp+=Restyle;
         Restyle();
@@ -840,16 +846,13 @@ public partial class OptionsMenu
 public partial class Wa2MobileCompactToggle : Control
 {
     public Wa2Button Button;
-    private bool _held,_controllerHover;
     private Texture2D _outline;
-    public bool ShowingPress=>_held && !Button.Disabled;
+    public bool ShowingPress=>Button.AuthoredHover && !Button.Disabled;
     public override void _Ready()
     {
         Button.Resized+=()=>{Size=Button.Size;QueueRedraw();};Size=Button.Size;
         Button.Toggled+=_=>QueueRedraw();
-        Button.ButtonDown+=()=>{_held=true;QueueRedraw();};
-        Button.ButtonUp+=()=>{_held=false;QueueRedraw();};
-        Button.ControllerHoverFeedback=hovered=>{_controllerHover=hovered;QueueRedraw();};
+        Button.AuthoredHoverChanged+=_=>QueueRedraw();
         if(Button.TextureNormal is AtlasTexture original)
             _outline=Wa2OptionHoverFrame.Outline(Wa2Resource.GetTgaImage("sys_03220.tga"),(Rect2I)original.Region);
     }
@@ -878,7 +881,7 @@ public partial class Wa2MobileCompactToggle : Control
             Slice(width-cap,cap,sourceWidth-24,24);
         }
         DrawPlate(texture,tint);
-        if(_outline!=null && (pressed || _controllerHover && !Button.Disabled))
+        if(_outline!=null && pressed)
             DrawPlate(_outline,Colors.White);
     }
 }

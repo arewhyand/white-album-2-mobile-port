@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1 Build 64
+
+- Install your game files from a ZIP on your phone or transfer them from a computer on the same Wi-Fi network. Game Setup now makes it easier to check files and manage languages and translation patches.
+- Refined touch and controller interaction across the main game and Special Contents, including focus, hold feedback, and prompts that fit portrait and landscape screens.
+- Added continuous scrolling to Save, Load, CG Gallery, Scene Replay, and Music Mode.
+- Improved reading and layout customization, including previews for dialogue choices and full-page scenes.
+- Expanded optional haptic feedback for interface actions and story scenes.
+- Improved menu readability and Japanese presentation.
+
 ## 0.5.0 Build 63
 
 The Android download is one APK for compatible ARM64 and ARMv7 devices with Vulkan graphics.

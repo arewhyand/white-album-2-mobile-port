@@ -18,8 +18,9 @@ public partial class Wa2MobileExtrasMenu
 
     private static Label MenuText(string text,Font face,int size,Color ink)
     {
+        text=Wa2MenuText.Message(text,Wa2MenuText.Japanese);
         var label=new Label {ClipText=true,Text=text,MouseFilter=MouseFilterEnum.Ignore,VerticalAlignment=VerticalAlignment.Center};
-        label.AddThemeFontOverride("font",face);
+        label.AddThemeFontOverride("font",Wa2MenuTypography.ForText(face,text,Wa2MenuText.Japanese));
         label.AddThemeFontSizeOverride("font_size",size);
         label.AddThemeColorOverride("font_color",ink);
         label.AddThemeColorOverride("font_outline_color",Color.Color8(15,41,49,216));
@@ -77,7 +78,7 @@ public partial class Wa2MobileExtrasMenu
         if(icon.Length>0)
         {
             float size=glyphOnly?24:20;
-            var badge=new Wa2ControllerBadge {Name="ControllerButtonIcon",Symbol=icon,Boxed=false,
+            var badge=new Wa2ControllerBadge {Name="ControllerButtonIcon",Symbol=icon,Boxed=false,HighContrast=glyphOnly,
                 Position=new Vector2(glyphOnly?(rect.Size.X-size)/2:rect.Size.X-28,(rect.Size.Y-size)/2),
                 Size=new Vector2(size,size),MouseFilter=MouseFilterEnum.Ignore};
             if(command.TryGetValue("liveControllerButton",out var key))badge.LiveButton=(JoyButton)key.AsInt32();
@@ -114,9 +115,8 @@ public partial class Wa2MobileExtrasMenu
         }
         float top=MobileFrame.BodyTop+(_viewport.Y>_viewport.X?112:78);
         _scroll.Position=new Vector2(_scroll.Position.X,top);
-        _scroll.Size=new Vector2(_scroll.Size.X,Math.Max(44,_viewport.Y-MobileFrame.FooterHeight-top-10));
-        _track.Position=new Vector2(_scroll.Position.X+_scroll.Size.X,top);
-        _track.Size=new Vector2(44,_scroll.Size.Y);
+        _scroll.Size=new Vector2(_scroll.Size.X,Math.Max(44,_viewport.Y-MobileFrame.ContentFooterHeight-top-10));
+        Wa2MenuColumn.Fit(content,_scroll.Size.X).PlaceTrack(_track,top,_scroll.Size.Y);
     }
     private void CreateSettingsRestore(Rect2 content,string action)
     {
@@ -214,7 +214,7 @@ public partial class Wa2MobileExtrasMenu
             var bounds=new Control {Position=new Vector2(8,y),Size=new Vector2(width-16,rowHeight),MouseFilter=MouseFilterEnum.Ignore};
             _content.AddChild(bounds);
             var focus=Wa2SettingFocus.Add(_content,new Wa2SettingFocus {Key=action,AccessibilityName=title,
-                FocusFrame=bounds,Choices=[button],Disabled=button.Disabled},_content.GetChildCount()-1);
+                FocusFrame=bounds,Choices=[button],Disabled=button.Disabled},button.GetIndex());
             _controllerRows.Add(focus);
             if(button.Disabled && !selected)button.Modulate=new Color(1,1,1,.5f);
             y+=rowHeight+2;
@@ -250,16 +250,21 @@ public partial class Wa2MobileExtrasMenu
 public partial class Wa2MobileSettingsButtonArt : Control
 {
     public Texture2D Base,Active;public Wa2Button Button;public bool Selected,Tab;
-    private bool _controllerHover,_held;
     public float PlateHeight=30;
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D,ImageTexture> CleanButtons=new();
     private Texture2D _baseButton,_activeButton,_outline;
+    private Color _captionTint=Colors.White;
     public Wa2MenuSmallCaps Caption {get;private set;}
     internal void SetCaptionSelected(bool selected)
     {
         Selected=selected;
-        Caption.Tint=selected?Colors.White:new Color(.48f,.67f,.69f);
+        _captionTint=selected?Colors.White:new Color(.48f,.67f,.69f);
+        RefreshCaption();
         QueueRedraw();
+    }
+    private void RefreshCaption()
+    {
+        if(Caption!=null)Caption.Tint=Button.AuthoredHover?new Color(1,.957f,.361f):_captionTint;
     }
     internal static Wa2MobileSettingsButtonArt AddCaption(Wa2Button button,string text,int fontSize=16,float plateHeight=30,bool tab=false,int iconGutter=0)
     {
@@ -276,8 +281,6 @@ public partial class Wa2MobileSettingsButtonArt : Control
             caption.Size=new Vector2(Math.Max(1,button.Size.X-left-right),button.Size.Y);
         }
         button.Resized+=Align;Align();
-        button.ButtonDown+=()=>caption.Tint=new Color(1,.957f,.361f);
-        button.ButtonUp+=()=>caption.Tint=Colors.White;
         return art;
     }
     private static ImageTexture ExtractButton(Texture2D atlas,bool removePanel)
@@ -289,10 +292,10 @@ public partial class Wa2MobileSettingsButtonArt : Control
     }
     public override void _Ready(){
         if(!Tab){_baseButton=CleanButtons.GetValue(Base,texture=>ExtractButton(texture,true));_activeButton=CleanButtons.GetValue(Active,texture=>ExtractButton(texture,false));_outline=Wa2OptionHoverFrame.PlateOutline();}
-        Button.ControllerHoverFeedback=hovered=>{_controllerHover=hovered;QueueRedraw();};
+        Button.AuthoredHoverChanged+=_=>{RefreshCaption();QueueRedraw();};
         Size=Button.Size;
-        Button.ButtonDown+=()=>{_held=true;QueueRedraw();};
-        Button.ButtonUp+=()=>{_held=false;QueueRedraw();};
+        Button.ButtonDown+=QueueRedraw;
+        Button.ButtonUp+=QueueRedraw;
         Button.Resized+=()=>{Size=Button.Size;QueueRedraw();};
     }
     internal Rect2 PlateBounds
@@ -305,9 +308,9 @@ public partial class Wa2MobileSettingsButtonArt : Control
     }
     public override void _Draw()
     {
-        bool pressed=Button.IsPressed();
+        bool pressed=Button.VisuallyPressed;
         var bounds=PlateBounds;
-        if(Tab){float sy=pressed?32:Selected?0:_controllerHover?32:64,h=bounds.Size.Y,y=bounds.Position.Y;DrawTextureRectRegion(Base,new Rect2(0,y,8,h),new Rect2(0,sy,8,32));DrawTextureRectRegion(Base,new Rect2(8,y,Size.X-24,h),new Rect2(8,sy,1,32));DrawTextureRectRegion(Base,new Rect2(Size.X-16,y,16,h),new Rect2(176,sy,16,32));return;}
+        if(Tab){float sy=pressed||Button.AuthoredHover?32:Selected?0:64,h=bounds.Size.Y,y=bounds.Position.Y;DrawTextureRectRegion(Base,new Rect2(0,y,8,h),new Rect2(0,sy,8,32));DrawTextureRectRegion(Base,new Rect2(8,y,Size.X-24,h),new Rect2(8,sy,1,32));DrawTextureRectRegion(Base,new Rect2(Size.X-16,y,16,h),new Rect2(176,sy,16,32));return;}
         var source=Selected||pressed?_activeButton:_baseButton;
         float height=bounds.Size.Y,top=bounds.Position.Y,cap=Math.Min(height*32/30,Size.X/3);
         void DrawPlate(Texture2D art)
@@ -317,7 +320,7 @@ public partial class Wa2MobileSettingsButtonArt : Control
             DrawTextureRectRegion(art,new Rect2(Size.X-cap,top,cap,height),new Rect2(204,0,48,36));
         }
         DrawPlate(source);
-        if((_held || _controllerHover) && !Button.Disabled)DrawPlate(_outline);
+        if(Button.AuthoredHover && !Button.Disabled)DrawPlate(_outline);
     }
 }
 public partial class Wa2MobileSettingsRule : Control

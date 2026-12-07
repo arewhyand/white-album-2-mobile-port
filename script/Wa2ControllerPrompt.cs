@@ -8,15 +8,17 @@ using Godot;
 // the mark inside the original box while a controller owns navigation.
 public partial class Wa2ControllerPrompt : Control
 {
-    private sealed record FooterArtwork(Texture2D Texture,Color Ink,Vector2 GlyphCenter);
+    private sealed record FooterArtwork(Texture2D Caption,Texture2D Box,Color Ink,Vector2 GlyphCenter);
     private static readonly ConditionalWeakTable<Texture2D,FooterArtwork> Artwork=new();
-    private static readonly ConditionalWeakTable<Texture2D,FooterArtwork> Boxes=new();
     internal const float BoxWidth=25;
+    internal const float ArtworkHeight=24;
     internal const float BoxGap=4;
+    internal const float FooterGap=8;
     internal const float DefaultCaptionWidth=64;
     internal const float DefaultPromptWidth=DefaultCaptionWidth+BoxGap+BoxWidth;
     private static readonly ConditionalWeakTable<Texture2D,Texture2D> DefaultCaptions=new();
     private static readonly ConditionalWeakTable<Texture2D,Texture2D> BackCaptions=new();
+    private static readonly ConditionalWeakTable<Texture2D,Texture2D> JapaneseBackCaptions=new();
     private static readonly Dictionary<char,Texture2D> FooterLetters=new();
     private Wa2Button _button,_boxReference;
     private Wa2ControllerAction _action;
@@ -84,7 +86,7 @@ public partial class Wa2ControllerPrompt : Control
         var source=_held && !_button.Disabled?_button.TexturePressed:_button.GetDrawMode() switch {
             BaseButton.DrawMode.Pressed or BaseButton.DrawMode.HoverPressed=>_button.TexturePressed,
             BaseButton.DrawMode.Disabled=>_button.TextureDisabled,
-            BaseButton.DrawMode.Hover=>_button.ActiveControllerHover??_button.TextureHover,
+            BaseButton.DrawMode.Hover=>_button.ActiveControllerHover??_button.HoverArtwork,
             _=>_button.ActiveControllerHover};
         source??=normal;
         if(_boxReference!=null)
@@ -98,9 +100,7 @@ public partial class Wa2ControllerPrompt : Control
         QueueRedraw();
     }
 
-    private static FooterArtwork WithoutArrow(Texture2D source)=>WithoutArrow(source,false);
-
-    private static FooterArtwork WithoutArrow(Texture2D source,bool boxOnly)
+    private static FooterArtwork WithoutArrow(Texture2D source)
     {
         using var image=Wa2FooterTexture.Source(source).GetImage();
         image.Convert(Image.Format.Rgba8);
@@ -126,9 +126,10 @@ public partial class Wa2ControllerPrompt : Control
             image.SetPixel(x,y,new Color(pixel,0));
         }
         image.FixAlphaEdges();
-        if(!boxOnly)return new FooterArtwork(Wa2FooterTexture.Upscale(ImageTexture.CreateFromImage(image)),ink,center);
+        using var caption=image.GetRegion(new Rect2I(0,0,boxLeft,image.GetHeight()));
         using var box=image.GetRegion(new Rect2I(boxLeft,0,(int)BoxWidth,image.GetHeight()));
-        return new FooterArtwork(Wa2FooterTexture.Upscale(ImageTexture.CreateFromImage(box)),ink,center-new Vector2(boxLeft,0));
+        return new FooterArtwork(Wa2FooterTexture.Upscale(ImageTexture.CreateFromImage(caption)),
+            Wa2FooterTexture.Upscale(ImageTexture.CreateFromImage(box)),ink,center-new Vector2(boxLeft,0));
     }
 
     public override void _Draw()
@@ -139,17 +140,34 @@ public partial class Wa2ControllerPrompt : Control
         DrawFooterPrompt(this,artwork,new Rect2(Vector2.Zero,Size),_symbol,_originalTint);
     }
 
-    private static Texture2D BackArtwork(Texture2D exit)=>BackCaptions.GetValue(exit,source=>DeriveFooterPrompt(source,"BACK"));
+    private static Texture2D BackArtwork(Texture2D exit)=>Wa2MenuText.Japanese
+        ? JapaneseBackCaptions.GetValue(exit,source=>DeriveFooterPrompt(source,"戻る"))
+        : BackCaptions.GetValue(exit,source=>DeriveFooterPrompt(source,"BACK"));
     internal static Vector2 BackPromptSize(Texture2D exit)=>BackArtwork(exit).GetSize();
+
+    internal static float FooterScale(Wa2Button exit)
+    {
+        var art=BackPromptSize(exit.TextureNormal);
+        return Math.Min(exit.Size.X/art.X,exit.Size.Y/art.Y);
+    }
+
+    internal static Vector2 BoxSize(float scale)=>new(BoxWidth*scale,ArtworkHeight*scale);
+
+    internal static Rect2 AdjacentFooterPrompt(Rect2 anchor,float width,bool stacked)
+    {
+        float right=stacked?anchor.End.X:anchor.Position.X-FooterGap;
+        float top=anchor.Position.Y-(stacked?anchor.Size.Y:0);
+        return new Rect2(right-width,top,width,anchor.Size.Y);
+    }
 
     internal static void DrawFooterPrompt(CanvasItem canvas,Texture2D source,Rect2 bounds,string glyph,Color tint)
     {
         var art=Artwork.GetValue(source,WithoutArrow);
-        var size=art.Texture.GetSize();
+        var size=new Vector2(art.Caption.GetWidth()+art.Box.GetWidth(),art.Box.GetHeight());
         float scale=Math.Min(bounds.Size.X/size.X,bounds.Size.Y/size.Y);
         var origin=bounds.GetCenter()-size*scale/2;
-        canvas.DrawTextureRect(art.Texture,new Rect2(origin,size*scale),false,tint);
-        DrawGlyph(canvas,origin+art.GlyphCenter*scale,scale*6.2f,glyph,art.Ink*tint);
+        canvas.DrawTextureRect(art.Caption,new Rect2(origin,art.Caption.GetSize()*scale),false,tint);
+        DrawFrame(canvas,art,origin+new Vector2(art.Caption.GetWidth()*scale,0),scale,glyph,tint);
     }
 
     internal static Texture2D DeriveFooterPrompt(Texture2D exit,string label)
@@ -201,29 +219,33 @@ public partial class Wa2ControllerPrompt : Control
 
     private void DrawRestorePrompt()
     {
-        var defaults=Wa2Resource.GetTgaImage("sys_03030.tga");
+        var defaults=Wa2FooterTexture.DefaultSheet(Wa2Resource.GetTgaImage("sys_03030.tga"));
         var caption=DefaultCaptions.GetValue(defaults,source=>{
             using var image=source.GetImage();
             using var word=image.GetRegion(new Rect2I(0,0,(int)DefaultCaptionWidth,24));
             word.FixAlphaEdges();
             return Wa2FooterTexture.Upscale(ImageTexture.CreateFromImage(word));
         });
-        var referenceArt=BackPromptSize(_boxReference.TextureNormal);
-        float scale=Math.Min(_boxReference.Size.X/referenceArt.X,_boxReference.Size.Y/referenceArt.Y);
+        float scale=FooterScale(_boxReference);
         var width=DefaultPromptWidth*scale;
         var x=Size.X-width;
-        var y=(Size.Y-24*scale)/2;
-        DrawTextureRect(caption,new Rect2(x,y-scale,DefaultCaptionWidth*scale,24*scale),false,_originalTint);
-        DrawBox(this,_source,new Rect2(x+(DefaultCaptionWidth+BoxGap)*scale,y,BoxWidth*scale,24*scale),_symbol,_originalTint);
+        var y=(Size.Y-ArtworkHeight*scale)/2;
+        DrawTextureRect(caption,new Rect2(x,y,DefaultCaptionWidth*scale,ArtworkHeight*scale),false,_originalTint);
+        DrawBox(this,_source,new Rect2(new Vector2(Size.X-BoxWidth*scale,y),BoxSize(scale)),_symbol,_originalTint);
     }
 
     internal static void DrawBox(CanvasItem canvas,Texture2D exitArt,Rect2 bounds,string symbol,Color tint)
     {
-        var art=Boxes.GetValue(exitArt,source=>WithoutArrow(source,true));
-        var sourceSize=art.Texture.GetSize();
+        var art=Artwork.GetValue(exitArt,WithoutArrow);
+        var sourceSize=art.Box.GetSize();
         float scale=Math.Min(bounds.Size.X/sourceSize.X,bounds.Size.Y/sourceSize.Y);
         var origin=bounds.GetCenter()-sourceSize*scale/2;
-        canvas.DrawTextureRect(art.Texture,new Rect2(origin,sourceSize*scale),false,tint);
+        DrawFrame(canvas,art,origin,scale,symbol,tint);
+    }
+
+    private static void DrawFrame(CanvasItem canvas,FooterArtwork art,Vector2 origin,float scale,string symbol,Color tint)
+    {
+        canvas.DrawTextureRect(art.Box,new Rect2(origin,art.Box.GetSize()*scale),false,tint);
         DrawGlyph(canvas,origin+art.GlyphCenter*scale,scale*6.2f,symbol,art.Ink*tint);
     }
 
@@ -297,6 +319,7 @@ public partial class Wa2ControllerPrompt : Control
         float scale=Math.Min(1,radius*2.1f/width);
         float x=center.X-width*scale/2;
         height*=scale;
+        gap*=scale;
         foreach(char letter in symbol)
         {
             var texture=FooterLetter(letter);
@@ -312,7 +335,7 @@ public partial class Wa2ControllerBadge : Control
     internal string Symbol;
     internal JoyButton? LiveButton;
     internal bool PreviewDetectedFamily,UpdateAccessibleName;
-    internal bool Boxed=true;
+    internal bool Boxed=true,HighContrast;
     private Wa2ControllerFamily? _renderedFamily;
     private bool _pressed;
 
@@ -347,8 +370,18 @@ public partial class Wa2ControllerBadge : Control
     {
         var ink=_pressed?Color.Color8(255,230,97):new Color(.66f,.88f,.91f);
         var edge=_pressed?ink:new Color(.35f,.63f,.70f);
-        if(Boxed)DrawRect(new Rect2(1,1,Size.X-2,Size.Y-2),edge,false,1);
-        Wa2ControllerPrompt.DrawGlyph(this,Size/2,Size.Y/4,Symbol,ink);
+        float scale=Math.Min(Size.X/Wa2ControllerPrompt.BoxWidth,Size.Y/Wa2ControllerPrompt.ArtworkHeight);
+        var box=Wa2ControllerPrompt.BoxSize(scale);
+        if(Boxed)DrawRect(new Rect2((Size-box)/2+Vector2.One,box-2*Vector2.One),edge,false,1);
+        float radius=scale*6.2f;
+        if(HighContrast)
+        {
+            var outline=Color.Color8(8,43,51);
+            foreach(var offset in new[]{Vector2.Left,Vector2.Right,Vector2.Up,Vector2.Down})
+                Wa2ControllerPrompt.DrawGlyph(this,Size/2+offset,radius,Symbol,outline);
+            if(!_pressed)ink=Color.Color8(223,251,252);
+        }
+        Wa2ControllerPrompt.DrawGlyph(this,Size/2,radius,Symbol,ink);
     }
 }
 

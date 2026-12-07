@@ -12,8 +12,8 @@ public partial class Wa2OptionTabArt : Control
     public Texture2D Atlas;
     public int OriginalIndex;
     public bool Selected;
-    private bool _held,_pending,_controllerHover;
-    public int ArtworkRow=>_held||_pending||_controllerHover?32:Selected?0:64;
+    private bool _pending;
+    public int ArtworkRow=>Button.AuthoredHover||_pending?32:Selected?0:64;
 
     public static Rect2 GetMobileStrip(Rect2 content, bool portrait, float bodyTop)
     {
@@ -27,9 +27,7 @@ public partial class Wa2OptionTabArt : Control
     {
         MouseFilter=MouseFilterEnum.Ignore;Size=new Vector2(192,32);
         Button.Resized+=Layout;
-        Button.ButtonDown+=()=>{_held=true;Refresh();};
-        Button.ButtonUp+=()=>{_held=false;Refresh();};
-        Button.ControllerHoverFeedback=hovered=>{_controllerHover=hovered;Refresh();};
+        Button.AuthoredHoverChanged+=_=>Refresh();
         Layout();Refresh();
     }
     private void Layout()

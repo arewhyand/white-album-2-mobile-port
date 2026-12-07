@@ -103,9 +103,11 @@ def verify_apk(apk, abis, sdk, *, release=False):
     subprocess.run([tools / f'zipalign{suffix}', '-c', '-P', '16', '4', apk], check=True)
     aapt = tools / f'aapt{suffix}'
     permissions = subprocess.check_output([aapt, 'dump', 'permissions', apk], text=True)
-    for permission in ('MANAGE_EXTERNAL_STORAGE', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'INTERNET'):
+    for permission in ('MANAGE_EXTERNAL_STORAGE', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE'):
         if 'android.permission.' + permission in permissions:
-            raise RuntimeError(f'Unexpected permission in offline APK: {permission}')
+            raise RuntimeError(f'Unexpected storage permission in APK: {permission}')
+    if 'android.permission.INTERNET' not in permissions:
+        raise RuntimeError('The APK is missing the permission for a user-started local Wi-Fi transfer.')
     if 'android.permission.VIBRATE' not in permissions:
         raise RuntimeError('The APK is missing its story haptics permission.')
     details = subprocess.check_output([aapt, 'dump', 'badging', apk], text=True, encoding='utf-8')

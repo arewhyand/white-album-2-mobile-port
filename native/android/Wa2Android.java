@@ -15,6 +15,10 @@ import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
+import android.os.ParcelFileDescriptor;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.ErrnoException;
 import android.os.StatFs;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -57,7 +61,7 @@ public final class Wa2Android extends GodotPlugin {
             Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE
     };
 
-    private enum Mode { OPEN, CREATE, TREE }
+    private enum Mode { OPEN, CREATE, TREE, ARCHIVE }
 
     private static final class Request {
         final String id;
@@ -179,18 +183,17 @@ public final class Wa2Android extends GodotPlugin {
 
     @UsedByGodot public boolean hasAudioFocus() { return audioFocused; }
 
-    @UsedByGodot public void playStoryHaptic(int[] milliseconds, int[] amplitudes, String controllerName) {
+    @UsedByGodot public void playStoryHaptic(int[] milliseconds, int[] amplitudes, String controllerName, boolean controllerOnly) {
         Activity activity = getActivity();
         if (activity == null || milliseconds.length == 0 || milliseconds.length != amplitudes.length) return;
         activity.runOnUiThread(() -> {
             if (activity.isFinishing() || activity.isDestroyed()) return;
-            Vibrator controller = storyController(controllerName);
-            playStoryWaveform(controller == null ? storyVibrator : controller, milliseconds, amplitudes);
+            Vibrator controller = controllerOnly || !controllerName.isEmpty() ? storyController(controllerName) : null;
+            playStoryWaveform(controller == null && !controllerOnly ? storyVibrator : controller, milliseconds, amplitudes);
         });
     }
 
     private static Vibrator storyController(String name) {
-        if (name == null || name.isEmpty()) return null;
         Vibrator soleController = null;
         int controllers = 0;
         for (int id : InputDevice.getDeviceIds()) {
@@ -251,6 +254,11 @@ public final class Wa2Android extends GodotPlugin {
 
     @UsedByGodot public void openDocument(String request, String path, long limit) {
         launch(new Request(request, path, limit, Mode.OPEN), new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"));
+    }
+
+    @UsedByGodot public void openGameArchive() {
+        launch(new Request("game_archive", "", 0, Mode.ARCHIVE), new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"));
     }
 
@@ -321,6 +329,14 @@ public final class Wa2Android extends GodotPlugin {
         try {
             switch (operation.mode) {
                 case TREE: copyTree(resolver, uri, operation.file); break;
+                case ARCHIVE:
+                    try (ParcelFileDescriptor file=resolver.openFileDescriptor(uri,"r")) {
+                        if(file==null)throw new IOException("The selected ZIP could not be opened.");
+                        try { Os.lseek(file.getFileDescriptor(),0,OsConstants.SEEK_SET); }
+                        catch(ErrnoException error) { throw new IOException("Download the ZIP to your device and select the local copy.",error); }
+                        finish(operation,"done",Integer.toString(file.detachFd()));
+                    }
+                    return;
                 case OPEN:
                     requireSpace(operation.file.getParentFile(), 0);
                     try (InputStream input = resolver.openInputStream(uri);

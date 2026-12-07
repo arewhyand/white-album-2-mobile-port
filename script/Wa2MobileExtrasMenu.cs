@@ -74,12 +74,14 @@ public partial class Wa2MobileExtrasMenu : BasePage
     public int ScrollPosition=>_scroll.ScrollVertical;
     internal bool ScrollControllerDocument(int direction)
     {
-        if(_controllerRows.Count!=0 || _documentBody==null)return false;
+        if(HasServiceActions || _documentBody==null)return false;
+        if(_scroll.GetVScrollBar() is { } bar && bar.MaxValue>bar.Page)
+            _track.FlashScrollIndicator();
         _scroll.ScrollVertical+=direction*Mathf.Max(30,Mathf.RoundToInt(_scroll.Size.Y*.16f));
         return true;
     }
     public bool CanGoBack=>_parents.Count>0;
-    internal bool HasManualBack=>CanGoBack || OpenedFromOptions;
+    internal bool HasServiceActions=>_controllerRows.Count>0;
     public float HeadingOpacity=>_heading.Modulate.A;
     public float PageChromeOpacity=>GodotObject.IsInstanceValid(_settingsChrome)?_settingsChrome.Modulate.A:_heading.Modulate.A;
     public GDict CurrentModel=>_model;
@@ -122,11 +124,12 @@ public partial class Wa2MobileExtrasMenu : BasePage
         _heading=new Wa2MenuSmallCaps {Name="PageHeading",FontSize=20,Visible=false,
             Tint=OptionsMenu.OptionHeadingTint,InkLift=OptionsMenu.OptionHeadingInkLift};
         AddChild(_heading);
-        _back=new Wa2Button {Name="BackToParentPage",IgnoreTextureSize=true,AccessibilityName="Back",ZIndex=6,
+        _back=new Wa2Button {Name="BackToParentPage",IgnoreTextureSize=true,AccessibilityName=Wa2MenuText.Display("Back"),ZIndex=6,
             ClickStream=Wa2Resource.GetSeStream(9213)};
         AddChild(_back);
         Wa2MobileSettingsButtonArt.AddCaption(_back,"Back",15,24);
         _back.Pressed+=Close;
+        UpdateBackControls();
         _scroll=new ScrollContainer {HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,VerticalScrollMode=ScrollContainer.ScrollMode.ShowNever,FollowFocus=false};
         AddChild(_scroll);_content=new Control {MouseFilter=MouseFilterEnum.Pass};_scroll.AddChild(_content);
         _track=new Wa2MobileBacklogTrack {Name="MobileOptionsTrack",Bar=_scroll.GetVScrollBar(),
@@ -308,10 +311,18 @@ public partial class Wa2MobileExtrasMenu : BasePage
         _blendingOptions=false;
         base.OnOpenAnimationFinished();
     }
+    private void UpdateBackControls()
+    {
+        bool controller=Wa2ControllerSettings.ControllerPresent;
+        if(controller && _back.Visible)_back.CancelHeldPhonePress();
+        _back.Visible=!controller;
+        ExitBtn.AccessibilityName=Wa2MenuText.Display(controller?"Back":"Exit");
+    }
+
     public override void ConfigureMobileViewport(Vector2 viewport,Rect2 safe)
     {
+        UpdateBackControls();
         bool changed=viewport!=_viewport || safe!=_safe || _padFooter!=UsesControllerFooter;_viewport=viewport;_safe=safe;
-        _back.Visible=HasManualBack && !Wa2ControllerSettings.ControllerPresent;
         if(!changed && UsesSharedMobileLayout)
         {
             var stableContent=MobileFrame.ContentArea;
@@ -334,14 +345,15 @@ public partial class Wa2MobileExtrasMenu : BasePage
         _heading.Size=new Vector2(content.Size.X-(portrait?122:330),30);
         _back.Position=new Vector2(content.End.X-100,_heading.Position.Y-8);
         _back.Size=new Vector2(88,44);
-        float width=content.Size.X-96,x=content.GetCenter().X-width/2;
+        var column=Wa2MenuColumn.Fit(content,content.Size.X-96);
+        float width=column.Width,x=column.Left;
         float top=MobileFrame.BodyTop+(portrait?112:72);
         // Release the preceding page's horizontal minimum before measuring
         // the new viewport. Rebuild derives every row from this actual width.
         _content.CustomMinimumSize=new Vector2(width,_content.CustomMinimumSize.Y);
         _content.Size=new Vector2(width,_content.Size.Y);
-        _scroll.Position=new Vector2(x,top);_scroll.Size=new Vector2(width,Math.Max(44,viewport.Y-MobileFrame.FooterHeight-top-10));
-        _track.Position=new Vector2(x+width,top);_track.Size=new Vector2(44,_scroll.Size.Y);
+        _scroll.Position=new Vector2(x,top);_scroll.Size=new Vector2(width,Math.Max(44,viewport.Y-MobileFrame.ContentFooterHeight-top-10));
+        column.PlaceTrack(_track,top,_scroll.Size.Y);
         if(_model!=null){Rebuild();RestoreScroll(scroll);}
     }
 
@@ -356,10 +368,16 @@ public partial class Wa2MobileExtrasMenu : BasePage
         _controllerRows.Clear();
         _documentBody=null;
         ConfigureSettingsChrome();
-        _back.Visible=HasManualBack && !Wa2ControllerSettings.ControllerPresent;
         _heading.Text=PageTitle;
         _heading.Show();
         RebuildServicePage();
+        if(UsesControllerFooter)
+        {
+            var footerContent=MobileFrame.ContentArea;
+            FitSettingsFooter(footerContent,HasRestoreFooter);
+            if(ControllerRestoreDefaults is { } restore)
+                PlaceRestoreDefaults(restore,footerContent,_engine.UiMgr.OptionsMenu.RestoreDefaultsArtwork);
+        }
         _touchList.ResetForReplacedContent();
         // The positions and extent are measured by this layout. Publish the
         // same extent immediately so a reflow never clamps to the old list.
@@ -384,7 +402,7 @@ public partial class Wa2MobileExtrasMenu : BasePage
 
     public override void OnExitBtnDown()
     {
-        if(Wa2ControllerSettings.ControllerPresent && HasManualBack){Close();return;}
+        if(Wa2ControllerSettings.ControllerPresent){Close();return;}
         if(!OpenedFromOptions){base.OnExitBtnDown();return;}
         if(!IsVisibleInTree() || AnimationPlayer.IsPlaying() || PageTransitionBusy || _engine.UiMgr.Transition.Busy ||
             !_engine.UiMgr.UiQueue.TryPeek(out var top) || top!=this)return;
@@ -401,6 +419,15 @@ public partial class Wa2MobileExtrasMenu : BasePage
         if(_parents.Count>0){
             var parent=_parents.Pop();
             FadePageContent(()=>{_model=parent.model;Rebuild();RestoreScroll(parent.scroll);});
+            return;
+        }
+        // Transfer steps refresh the same page title and carry their own
+        // return command. Use it for the header and controller Back as well.
+        if(PageTitle==Wa2PhoneUi.TransferTitle && _model["rows"].AsGodotArray()
+            .Select(item=>item.AsGodotDictionary()).FirstOrDefault(row=>
+                row.TryGetValue("buttonCaption",out var caption) && caption.AsString()=="Back") is { } previous)
+        {
+            _activate(previous);
             return;
         }
         CancelHeldControls();

@@ -46,6 +46,8 @@ public partial class UIConfirm : Control
   }
   public void Open(string text1, string text2, bool confirm, Action action)
   {
+    text1=AuthoredLineBreaks(Wa2MenuText.Message(text1,Wa2MenuText.Japanese));
+    text2=AuthoredLineBreaks(Wa2MenuText.Message(text2,Wa2MenuText.Japanese));
     ResetNoticePresentation();
     ResetTipFade();
     _generation++; _accepted=false;
@@ -69,9 +71,12 @@ public partial class UIConfirm : Control
     }
 
   }
+  private static string AuthoredLineBreaks(string text) =>
+    text?.Replace("\r\n","\n").Replace("\r","\n").Replace("\n","\\n");
+
   public void OpenNotice(string text, Action suppress = null)
   {
-    Open(text.Replace("\r\n","\n").Replace("\r","\n").Replace("\n","\\n"),"",true,()=>{if(_noticeToggle?.ButtonPressed==true)suppress?.Invoke();});
+    Open(text,"",true,()=>{if(_noticeToggle?.ButtonPressed==true)suppress?.Invoke();});
     ConfigureNoticePresentation(suppress!=null);
     if(_mobileSafe.Size.X>0)LayoutMobileConfirmation(_mobileSafe,true);
   }

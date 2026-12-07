@@ -7,6 +7,7 @@ public partial class TitleMenu
 {
     private Vector2 _mobileViewport;
     private Rect2 _mobileSafe;
+    private bool _portraitTitle;
     private Tween _sectionTween;
     private Wa2Button _coveredButton;
     private Texture2D _coveredButtonNormal;
@@ -132,6 +133,7 @@ public partial class TitleMenu
         if(_mobileViewport==viewport && _mobileSafe==safe)return;
         bool first=!UsesSharedMobileLayout;
         _mobileViewport=viewport;_mobileSafe=safe;
+        _portraitTitle=UsesPortraitTitle(viewport,safe);
         TopLevel=true;SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
         Position=Vector2.Zero;Scale=Vector2.One;Size=viewport;ClipContents=true;
         var background=GetNode<ColorRect>("ColorRect");
@@ -142,10 +144,10 @@ public partial class TitleMenu
         var logo=GetNode<TextureRect>("TextureRect");
         // The animation still owns Scale and Modulate. Change the rectangle,
         // not its animation transform, and keep the entire source proportional.
-        float logoWidth=Math.Min(safe.Size.X-32,viewport.Y>viewport.X ? 540 : safe.Size.Y*1.25f);
+        float logoWidth=Math.Min(safe.Size.X-32,_portraitTitle ? 540 : safe.Size.Y*1.25f);
         logo.ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize;
         logo.Size=new Vector2(logoWidth,logoWidth*448/752);
-        logo.Position=new Vector2(safe.GetCenter().X-logoWidth/2,safe.Position.Y+(viewport.Y>viewport.X ? 40 : -28));
+        logo.Position=new Vector2(safe.GetCenter().X-logoWidth/2,safe.Position.Y+(_portraitTitle ? 40 : -28));
         logo.PivotOffset=logo.Size/2;
         var copyright=GetNode<TextureRect>("TextureRect2");
         copyright.ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize;
@@ -166,7 +168,7 @@ public partial class TitleMenu
                 if(first && button.TextureNormal is AtlasTexture atlas)
                 {
                     var selected=new AtlasTexture {Atlas=atlas.Atlas,Region=new Rect2(atlas.Region.Position+new Vector2(320,0),atlas.Region.Size)};
-                    button.TexturePressed=selected;button.TextureHover=button.TextureNormal;button.TextureFocused=selected;
+                    button.TexturePressed=selected;button.HoverArtwork=selected;button.TextureFocused=selected;
                     button.TextureDisabled=button.TextureNormal;
                 }
                 if(button.GetNodeOrNull<TextureRect>("TextureRect") is {} glow)
@@ -190,10 +192,8 @@ public partial class TitleMenu
             {
                 foreach(var button in buttons)
                 {
-                    button.ButtonDown+=()=>SetTitleFeedback(button,true);
-                    button.ButtonUp+=()=>SetTitleFeedback(button,button.HasFocus());
-                    button.FocusEntered+=()=>SetTitleFeedback(button,true);
-                    button.FocusExited+=()=>SetTitleFeedback(button,false);
+                    button.ActionMode=BaseButton.ActionModeEnum.Release;
+                    button.AuthoredHoverChanged+=active=>SetTitleFeedback(button,active);
                 }
             }
             LayoutTitleRows(group);
@@ -222,16 +222,34 @@ public partial class TitleMenu
         snow.VisibilityRect=new Rect2(-1024,-512,4096,2048);
     }
 
+    // Reserve the Specials row even while progression keeps the button hidden.
+    private Wa2Button[] TitleRowButtons(Control group)=>group.GetChildren().OfType<Wa2Button>()
+        .Where(b=>b!=QuitButton && (b.Visible || b==SpecialButton)).ToArray();
+
+    private bool UsesPortraitTitle(Vector2 viewport,Rect2 safe)
+    {
+        if(viewport.Y<=viewport.X)return false;
+        // The portrait stack is lifted from 43% of the safe height when it
+        // must clear the bottom margin. In short portrait windows such as
+        // Android split screen, the six Specials rows then cross the logo.
+        // The PC title starts its rows 349 pixels into the 448-pixel logo
+        // box. When the tallest portrait stack cannot keep that clearance,
+        // use the landscape title composition (shorter rows, two Specials
+        // columns, logo fitted to the safe height) instead.
+        int rows=new[]{MenuBttons,InitalStart,Special,DigitalNovel}.Max(group=>TitleRowButtons(group).Length);
+        float stackTop=Math.Min(safe.Position.Y+safe.Size.Y*.43f,safe.End.Y-(rows*50+24)-28);
+        float logoHeight=Math.Min(safe.Size.X-32,540)*448/752;
+        return stackTop>=safe.Position.Y+40+logoHeight*349/448;
+    }
+
     private void LayoutTitleRows(Control group)
     {
         var safe=_mobileSafe;
-        bool portrait=_mobileViewport.Y>_mobileViewport.X;
+        bool portrait=_portraitTitle;
         bool columns=group==Special && !portrait;
         group.CustomMinimumSize=Vector2.Zero;
         group.Size=new Vector2(Math.Min(columns?640:320,safe.Size.X-32),1);
-        // Reserve the Specials row even while progression keeps the button hidden.
-        var buttons=group.GetChildren().OfType<Wa2Button>()
-            .Where(b=>b!=QuitButton && (b.Visible || b==SpecialButton)).ToArray();
+        var buttons=TitleRowButtons(group);
         float row=portrait?50:44;
         int rows=columns?(buttons.Length+1)/2:buttons.Length;
         float width=group.Size.X/(columns?2:1);
@@ -278,7 +296,7 @@ public partial class TitleMenu
         // highlight as artwork only, without holding or latching the control.
         _coveredButton=button;
         _coveredButtonNormal=button.TextureNormal;
-        button.TextureNormal=button.TextureHover=button.TexturePressed;
+        button.TextureNormal=button.TexturePressed;
         SetTitleFeedback(button,true);
     }
 
@@ -286,7 +304,7 @@ public partial class TitleMenu
     {
         if(_coveredButton==null)return;
         var button=_coveredButton;
-        button.TextureNormal=button.TextureHover=_coveredButtonNormal;
+        button.TextureNormal=_coveredButtonNormal;
         _coveredButton=null;
         _coveredButtonNormal=null;
         SetTitleFeedback(button,button.HasFocus());
@@ -300,6 +318,7 @@ public partial class TitleMenu
     }
 
     internal void CommitReturnedFocus()=>ClearCoveredSelection();
+    internal Wa2Button CoveredControllerButton=>_coveredButton;
 
     private void SetTitleFeedback(Wa2Button button, bool active)
     {

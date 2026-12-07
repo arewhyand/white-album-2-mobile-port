@@ -9,6 +9,7 @@ public partial class Wa2RemoteNavigation
     private readonly Dictionary<string,string> _settingsPositions=new();
     private string _activeSettingsPage;
     private (string Page,string Row)? _editingSetting;
+    private Wa2MobileOptionMeter _editedMeter;
     private int _editingChoice;
     private int _meterDirection;
     private (int Device,JoyButton? Button,Wa2SettingFocus Target,int Direction)? _heldSetting;
@@ -58,11 +59,7 @@ public partial class Wa2RemoteNavigation
             buttons.Add(saves.ControllerNumbered);
             buttons.Add(saves.ControllerQuick);
         }
-        if(scope is Wa2MobileExtrasMenu extras)
-        {
-            buttons.AddRange(extras.ControllerRows);
-            if(buttons.Count==0)buttons.Add(extras.ExitBtn);
-        }
+        if(scope is Wa2MobileExtrasMenu extras)buttons.AddRange(extras.ControllerRows);
         foreach(var button in buttons.OfType<Wa2SettingFocus>())button.Fit();
         return buttons.Where(button=>Available(button,scope)).ToList();
     }
@@ -78,6 +75,9 @@ public partial class Wa2RemoteNavigation
     {
         if(IsMobileHistory(scope))return VisibleHistoryVoice(scope,buttons)??buttons[^1];
         if(scope is Wa2RemotePauseMenu pause && buttons.Contains(pause.ResumeButton))return pause.ResumeButton;
+        if(scope is TitleMenu {CoveredControllerButton:{ } covered} && buttons.Contains(covered))return covered;
+        if(scope is BasePage {UsesExtrasController:true} extrasPage && _extrasFocus.TryGetValue(extrasPage,out var extraChoice) &&
+            buttons.Contains(extraChoice))return extraChoice;
         if(IsTitleScope(scope) && _titleFocus.TryGetValue(scope,out var remembered) &&
             buttons.FirstOrDefault(button=>SettingKey(button)==remembered) is { } titleButton)return titleButton;
         if(scope is Wa2HudEditor editor && buttons.Contains(editor.LastControllerTool))return editor.LastControllerTool;
@@ -118,7 +118,6 @@ public partial class Wa2RemoteNavigation
             int next=Mathf.Clamp(current+dy,0,buttons.Count-1);
             if(next==current)
             {
-                if(scope is Wa2MobileExtrasMenu extras && extras.ScrollControllerDocument(dy))return;
                 var scroll=ControllerScroll(_focused);
                 if(scroll!=null)scroll.ScrollVertical=dy<0?0:Mathf.CeilToInt(scroll.GetVScrollBar().MaxValue);
                 return;
@@ -143,6 +142,8 @@ public partial class Wa2RemoteNavigation
         if(playBackCue && _editingSetting!=null)
             Wa2EngineMain.Engine?.SoundMgr.PlayMenuCue(Wa2Resource.GetSeStream(9213));
         _editingSetting=null;
+        if(IsInstanceValid(_editedMeter))_editedMeter.Release();
+        _editedMeter=null;
         _heldSetting=null;
         _meterDirection=0;
     }
@@ -158,8 +159,11 @@ public partial class Wa2RemoteNavigation
 
     private void EnterSetting(Wa2SettingFocus setting,bool fromVerticalNavigation=false)
     {
+        if(IsInstanceValid(_editedMeter))_editedMeter.Release();
+        _editedMeter=setting.Scrubber;
+        _editedMeter?.ShowCurrent();
         _editingSetting=(_activeSettingsPage,setting.Key);
-        _editingChoice=fromVerticalNavigation?0:Math.Max(0,Array.IndexOf(setting.EditingChoices(),setting.CurrentChoice()));
+        _editingChoice=fromVerticalNavigation && _scope is not LoadSaveMenu?0:Math.Max(0,Array.IndexOf(setting.EditingChoices(),setting.CurrentChoice()));
         if(_scope is Wa2SpecialMenu && _catalogChoices.TryGetValue(_activeSettingsPage,out var key))
             _editingChoice=Math.Max(0,Array.FindIndex(setting.EditingChoices(),button=>SettingKey(button)==key));
         _meterDirection=0;
@@ -254,7 +258,7 @@ public partial class Wa2RemoteNavigation
     private void ReleaseCurrentFocus()
     {
         if(!IsInstanceValid(_focused))return;
-        _focused.ReleaseFocus();
+        if(_focused.IsInsideTree())_focused.ReleaseFocus();
         if(_focused is Wa2SettingFocus)_focused.FocusMode=FocusModeEnum.None;
     }
 }

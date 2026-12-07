@@ -6,10 +6,19 @@ using System.Linq;
 public partial class LoadSaveMenu
 {
     private ScrollContainer _saveScroll,_tabScroll;
+    private VBoxContainer _saveSections;
+    private GridContainer[] _savePages;
+    private DataSlot[] _mobileSlots;
+    private bool[] _loadedSavePages;
+    private bool _saveLayoutReady,_savePageRefreshQueued;
+    private int _saveLayoutRevision;
+    private int _pendingSavePageSteps;
+    private Tween _saveTabReveal;
     private Wa2MobilePageStrip _pageStrip;
     private Wa2MobileBacklogTrack _saveTrack;
     private Wa2MobileTouchList _saveListInput,_saveTabInput,_quickSaveInput;
     private Vector2 _saveViewport;
+    private Wa2MenuColumn _saveColumn;
     private Rect2 _saveSafe;
     private Wa2Button _previousPage,_nextPage;
     private TextureRect _pageCaption;
@@ -18,7 +27,7 @@ public partial class LoadSaveMenu
     internal Wa2SettingFocus ControllerQuick {get;private set;}
     internal bool HasControllerSaveGroups=>ControllerNumbered!=null;
     internal bool ControllerSaveBusy=>!CanInteractWithSlots();
-    internal string ControllerSavePageKey=>$"saves:{_mode}:{_pageNum}";
+    internal string ControllerSavePageKey=>$"saves:{_mode}";
     internal bool ControllerDeleteAvailable=>CanDeleteSave(GetViewport().GuiGetFocusOwner());
     private bool _savePadFooter;
     public Rect2 MobileScrollRect=>_saveScroll?.GetGlobalRect() ?? default;
@@ -26,10 +35,16 @@ public partial class LoadSaveMenu
     public Rect2 MobileTabRect=>_tabScroll?.GetGlobalRect() ?? default;
     public int MobileTabPosition=>_tabScroll?.ScrollHorizontal ?? 0;
 
-    public override void ConfigureMobileViewport(Vector2 viewport,Rect2 safe)
+    public override async void ConfigureMobileViewport(Vector2 viewport,Rect2 safe)
     {
         if(_saveScroll!=null && _saveViewport==viewport && _saveSafe==safe && _savePadFooter==UsesControllerFooter)
             return;
+        bool first=_saveScroll==null;
+        var focused=GetViewport().GuiGetFocusOwner() as DataSlot;
+        bool revealFocus=!first && focused!=null && focused.IsVisibleInTree() && _saveScroll.IsAncestorOf(focused);
+        bool atEnd=!first && !revealFocus && _pageNum==_savePages.Length-1 && Wa2ContinuousPages.AtEnd(_saveScroll);
+        int revision=++_saveLayoutRevision;
+        _saveLayoutReady=false;
         CancelMobilePageInput(preserveRow:true);
         _saveViewport=viewport;_saveSafe=safe;
         base.ConfigureMobileViewport(viewport,safe);
@@ -37,18 +52,21 @@ public partial class LoadSaveMenu
         {
             _saveScroll=new ScrollContainer {Name="MobileSaveSlots",HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,
                 VerticalScrollMode=ScrollContainer.ScrollMode.ShowNever,FollowFocus=false};
-            AddChild(_saveScroll);DataSlots.Reparent(_saveScroll,false);
-            DataSlots.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
-            DataSlots.AddThemeConstantOverride("h_separation",12);DataSlots.AddThemeConstantOverride("v_separation",10);
-            _saveTrack=new Wa2MobileBacklogTrack {Bar=_saveScroll.GetVScrollBar(),Atlas=Wa2Resource.GetTgaImage("sys_00030.tga")};
+            AddChild(_saveScroll);
+            BuildMobileSavePages();
+            _saveTrack=new Wa2MobileBacklogTrack {Name="SaveSlotTrack",Bar=_saveScroll.GetVScrollBar(),Atlas=Wa2Resource.GetTgaImage("sys_00030.tga")};
             _saveTrack.Active=CanInteractWithSlots;
-            AddChild(_saveTrack);_saveTrack.Bar.ValueChanged+=_=>_saveTrack.QueueRedraw();
+            AddChild(_saveTrack);_saveTrack.Bar.ValueChanged+=_=>{
+                _saveTrack.QueueRedraw();
+                SyncSaveScroll();
+            };
             _saveTrack.Bar.Changed+=_saveTrack.QueueRedraw;
             _saveListInput=new Wa2MobileTouchList {Scroll=_saveScroll,
-                Buttons=()=>DataSlots.GetChildren().Cast<Wa2Button>().ToArray(),
+                Buttons=()=>_mobileSlots,
                 Active=CanInteractWithSlots,
                 CanLongPress=button=>((DataSlot)button).HasMobileSave,
-                LongPress=button=>ConfirmDelete((DataSlot)button),ScrollGestureChanged=_saveTrack.SetScrollInteraction};
+                LongPress=button=>ConfirmDelete((DataSlot)button),ScrollGestureChanged=_saveTrack.SetScrollInteraction,
+                ScrollAttempt=_saveTrack.FlashScrollIndicator};
             AddChild(_saveListInput);
             _saveTrack.UserInteraction=_saveListInput.CancelLayoutRestore;
             _tabScroll=new ScrollContainer {Name="MobileSavePages",HorizontalScrollMode=ScrollContainer.ScrollMode.ShowNever,
@@ -62,11 +80,15 @@ public partial class LoadSaveMenu
             foreach(Wa2Button tab in Tabs.GetChildren())
                 if(tab.TextureNormal is AtlasTexture normal)
                 {
-                    tab.TextureHover=new AtlasTexture {Atlas=normal.Atlas,Region=new Rect2(normal.Region.Position.X,32,64,32)};
+                    tab.HoverArtwork=new AtlasTexture {Atlas=normal.Atlas,Region=new Rect2(normal.Region.Position.X,32,64,32)};
                     tab.TexturePressed=new AtlasTexture {Atlas=normal.Atlas,Region=new Rect2(normal.Region.Position.X,0,64,32)};
                 }
             _saveTabInput=new Wa2MobileTouchList {Scroll=_tabScroll,Horizontal=true,Buttons=()=>Tabs.GetChildren().Cast<Wa2Button>().ToArray(),
-                Active=CanInteractWithSlots};
+                Active=CanInteractWithSlots,
+                ScrollGestureChanged=dragging=>{
+                    if(dragging)_saveTabReveal?.Kill();
+                    else _tabScroll.ScrollHorizontal=Mathf.RoundToInt(_tabScroll.ScrollHorizontal/44f)*44;
+                }};
             AddChild(_saveTabInput);
             var arrows=Wa2Resource.GetTgaImage("sys_01022.tga");
             for(int n=0;n<2;n++)
@@ -75,7 +97,7 @@ public partial class LoadSaveMenu
                 var button=new Wa2Button {IgnoreTextureSize=true,StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered,
                     TextureNormal=new AtlasTexture {Atlas=arrows,Region=new Rect2(0,n*64,48,64)},
                     TexturePressed=new AtlasTexture {Atlas=arrows,Region=new Rect2(96,n*64,48,64)},ClickStream=Wa2Resource.GetSeStream(9212)};
-                button.TextureHover=button.TextureNormal;
+                button.HoverArtwork=button.TextureNormal;
                 AddChild(button);
                 button.Pressed+=()=>{
                     if(!CanInteractWithSlots())return;
@@ -87,11 +109,9 @@ public partial class LoadSaveMenu
             _quickCard=new Wa2QuickSaveCard { Name="QuickSaveCard",ActionMode=BaseButton.ActionModeEnum.Release };
             AddChild(_quickCard);_quickCard.Pressed+=OpenQuickSave;
             ControllerNumbered=Wa2SettingFocus.Add(this,new Wa2SettingFocus {Name="ControllerNumberedSaves",Key="numbered",
-                AccessibilityName="Numbered saves",FocusFrame=_saveScroll,Choices=_slots},_saveScroll.GetIndex()+1);
+                AccessibilityName="Numbered saves",FocusFrame=_saveScroll,HighlightFrame=true,Choices=_mobileSlots,SelectedIndex=FirstVisibleSaveIndex},_saveScroll.GetIndex());
             ControllerQuick=Wa2SettingFocus.Add(this,new Wa2SettingFocus {Name="ControllerQuickSave",Key="quick",
-                AccessibilityName="Quick Save Data",Choices=new Wa2Button[]{_quickCard}},_quickCard.GetIndex()+1);
-            Wa2ShoulderPrompt.Attach(_previousPage,ExitBtn,JoyButton.LeftShoulder);
-            Wa2ShoulderPrompt.Attach(_nextPage,ExitBtn,JoyButton.RightShoulder);
+                AccessibilityName="Quick Save Data",Choices=new Wa2Button[]{_quickCard}},_quickCard.GetIndex());
             var quickButtons=new Wa2Button[]{_quickCard};
             _quickSaveInput=new Wa2MobileTouchList {TouchSurface=_quickCard,Buttons=()=>quickButtons,
                 Active=CanInteractWithSlots,LongPress=_=>ConfirmDeleteQuickSave()};
@@ -105,11 +125,10 @@ public partial class LoadSaveMenu
         titleBackdrop.Hide(); // The actual title remains beneath the translucent menu.
         var content=MobileFrame.ContentArea;
         _savePadFooter=UsesControllerFooter;
-        if(_savePadFooter)FitSettingsFooter(content,false);
-        else MobileFrame.SafeFooterDepth=Wa2MobileMenuFrame.FooterControlHeight;
         var logo=GetNode<TextureRect>("Logo");logo.Scale=Vector2.One*0.55f;logo.Position=new Vector2(content.Position.X+8,MobileFrame.BodyTop-8);
         bool portrait=viewport.X<viewport.Y;
-        float width=Math.Min(900,content.Size.X-64),x=content.Position.X+12+(content.Size.X-64-width)/2;
+        _saveColumn=Wa2MenuColumn.Fit(content,Math.Min(900,content.Size.X-64));
+        float width=_saveColumn.Width,x=_saveColumn.Left;
         // Use the available landscape width for all ten 44-point page targets.
         // The old fixed span hid page 10 even on a wide iPhone. Compact/portrait
         // layouts retain horizontal scrolling rather than shrinking targets.
@@ -123,18 +142,103 @@ public partial class LoadSaveMenu
         _saveScroll.Position=new Vector2(x,top);
         // A compact landscape pair reduced chapter captions to five points.
         // Keep a chronological column until two readable original cards fit.
-        int columns=portrait || width<732 ? 1 : 2;DataSlots.Columns=columns;
+        int columns=portrait || width<732 ? 1 : 2;
         float cardWidth=(width-(columns-1)*12)/columns;
-        foreach(DataSlot slot in DataSlots.GetChildren())slot.ConfigureMobile(cardWidth);
-        DataSlots.CustomMinimumSize=new Vector2(width,0);
-        // Reparenting retains the desktop grid's actual width independently
-        // of its minimum. Reset both, then the scroll clip: otherwise the
-        // invisible hit area can extend through the right-hand scroll track.
-        DataSlots.Size=new Vector2(width,0);
+        for(int page=0;page<_savePages.Length;page++)
+        {
+            var grid=_savePages[page];
+            grid.Columns=columns;
+            for(int i=0;i<_slots.Length;i++)
+            {
+                // Preserve the original numbering down the left column, then the right.
+                int index=columns==1?i:i/2+5*(i%2);
+                var slot=_mobileSlots[page*_slots.Length+index];
+                if(slot.GetIndex()!=i)grid.MoveChild(slot,i);
+                slot.ConfigureMobile(cardWidth);
+            }
+            grid.CustomMinimumSize=new Vector2(width,0);
+            grid.Size=new Vector2(width,0);
+        }
+        _saveSections.CustomMinimumSize=new Vector2(width,0);
+        _saveSections.Size=new Vector2(width,0);
         _saveScroll.Size=new Vector2(width,_saveScroll.Size.Y);
         _engine.UiMgr.UIConfirm.ConfigureMobileViewport(viewport,safe);
         RefreshMobileSavePage();
-        Callable.From(RevealSelectedSavePage).CallDeferred();
+        var tree=GetTree();
+        await ToSignal(tree,SceneTree.SignalName.ProcessFrame);
+        await ToSignal(tree,SceneTree.SignalName.ProcessFrame);
+        if(!IsInstanceValid(this) || revision!=_saveLayoutRevision)return;
+        _saveLayoutReady=true;
+        if(revealFocus && focused.IsVisibleInTree())
+        {
+            // Read the card in list coordinates. The scrollbar value and the
+            // viewport transform can settle on separate frames after reflow.
+            var area=_saveSections.GetGlobalTransform().AffineInverse()*focused.GetGlobalRect();
+            int cardTop=Mathf.FloorToInt(area.Position.Y);
+            int bottom=Mathf.CeilToInt(area.End.Y-_saveScroll.Size.Y);
+            _saveScroll.ScrollVertical=Mathf.Clamp(_saveScroll.ScrollVertical,Math.Min(bottom,cardTop),cardTop);
+        }
+        else if(atEnd)_saveScroll.ScrollVertical=int.MaxValue;
+        else if(first && _pageNum>0)JumpToSavePage(_pageNum);
+        SyncSaveScroll();
+        int pendingSteps=_pendingSavePageSteps;
+        _pendingSavePageSteps=0;
+        if(pendingSteps!=0 && Wa2ControllerSettings.ControllerPresent)
+            StepControllerPage(pendingSteps);
+        RevealSelectedSavePage(animate:false);
+    }
+
+    private void BuildMobileSavePages()
+    {
+        var cardScene=GD.Load<PackedScene>("res://scene/data_slot.tscn");
+        _saveSections=new VBoxContainer {Name="SavePages"};
+        _saveSections.AddThemeConstantOverride("separation",14);
+        _saveScroll.AddChild(_saveSections);
+        _savePages=new GridContainer[Tabs.GetChildCount()];
+        _loadedSavePages=new bool[_savePages.Length];
+        _mobileSlots=new DataSlot[_savePages.Length*_slots.Length];
+        DataSlots.Reparent(_saveSections,false);
+        DataSlots.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
+        for(int page=0;page<_savePages.Length;page++)
+        {
+            var grid=page==0?DataSlots:new GridContainer {Name=$"SavePage{page+1}"};
+            if(page!=0)_saveSections.AddChild(grid);
+            grid.AddThemeConstantOverride("h_separation",12);
+            grid.AddThemeConstantOverride("v_separation",10);
+            _savePages[page]=grid;
+            for(int i=0;i<_slots.Length;i++)
+            {
+                int index=page*_slots.Length+i;
+                var slot=page==0?_slots[i]:cardScene.Instantiate<DataSlot>();
+                if(page!=0)
+                {
+                    slot.ButtonGroup=_slots[0].ButtonGroup;
+                    grid.AddChild(slot);
+                    slot.Pressed+=()=>OnDataSlotPressed(slot);
+                }
+                slot.SetSlotIndex(index);
+                slot.Clear();
+                _mobileSlots[index]=slot;
+            }
+        }
+    }
+
+    private int FirstVisibleSaveIndex()
+    {
+        var frame=_saveScroll.GetGlobalRect().Grow(.5f);
+        int partial=-1;
+        for(int page=0;page<_savePages.Length;page++)
+        {
+            var grid=_savePages[page];
+            if(!frame.Intersects(grid.GetGlobalRect()))continue;
+            foreach(DataSlot slot in grid.GetChildren())
+            {
+                var area=slot.GetGlobalRect();
+                if(frame.Encloses(area))return slot.SlotIndex;
+                if(partial<0 && frame.Intersects(area))partial=slot.SlotIndex;
+            }
+        }
+        return partial>=0?partial:_pageNum*_slots.Length;
     }
 
 #if DEBUG
@@ -151,83 +255,129 @@ public partial class LoadSaveMenu
     {
         var content=MobileFrame.ContentArea;
         float navY=_saveViewport.Y-MobileFrame.FooterHeight-46;
-        var nav=CenterPageControls(content,_saveViewport.X/2,navY,Math.Min(316,_saveScroll.Size.X));
+        var nav=CenterPageControls(content,content.GetCenter().X,navY,Math.Min(316,_saveScroll.Size.X));
         _previousPage.Position=nav.Position;
         _nextPage.Position=new Vector2(nav.End.X-44,navY);
         _previousPage.Size=_nextPage.Size=new Vector2(44,44);
         _pageCaption.Position=nav.Position+new Vector2(48,0);
         _pageCaption.Size=new Vector2(nav.Size.X-96,44);
         // An occupied quick save can also be managed from Save.
-        var quick=CenterPageControls(content,_saveViewport.X/2,navY-44,Math.Min(228,_saveScroll.Size.X));
+        var quick=CenterPageControls(content,content.GetCenter().X,navY-44,Math.Min(228,_saveScroll.Size.X));
         _quickCard.Position=quick.Position;
         _quickCard.Size=quick.Size;
         float footerTop=_quickCard.Visible?quick.Position.Y:navY;
         float gap=_quickCard.Disabled?DataSlots.GetThemeConstant("v_separation"):6;
         float bottom=footerTop-gap;
         _saveScroll.Size=new Vector2(_saveScroll.Size.X,Math.Max(44,bottom-_saveScroll.Position.Y));
-        _saveTrack.Position=new Vector2(_saveScroll.Position.X+_saveScroll.Size.X,_saveScroll.Position.Y);
-        _saveTrack.Size=new Vector2(44,_saveScroll.Size.Y);
+        _saveColumn.PlaceTrack(_saveTrack,_saveScroll.Position.Y,_saveScroll.Size.Y);
     }
 
     internal void StepControllerPage(int direction)
     {
         if(!CanInteractWithSlots())return;
-        _pageNum=(_pageNum+direction+10)%10;
-        UpdatePage();
+        if(_savePages==null){_pageNum=(_pageNum+direction+10)%10;UpdatePage();return;}
+        if(!_saveLayoutReady)
+        {
+            _pendingSavePageSteps=(_pendingSavePageSteps+direction+_savePages.Length)%_savePages.Length;
+            return;
+        }
+        JumpToSavePage((_pageNum+direction+_savePages.Length)%_savePages.Length);
     }
 
     private void CancelMobilePageInput(bool preserveRow=false)
     {
         if(_saveListInput==null)return;
-        if(preserveRow)_saveListInput.PreserveVerticalPosition(DataSlots);
+        if(preserveRow)_saveListInput.PreserveVerticalPosition(_saveSections);
         else _saveListInput.CancelGesture();
         _saveTabInput.CancelGesture();
         _quickSaveInput.CancelGesture();
         _saveTrack.ReleaseGrip();
+        _saveTabReveal?.Kill();
         foreach(var button in GetAllButtons(this))button.CancelHeldPhonePress();
     }
 
-    private void RevealSelectedSavePage()
+    private void RevealSelectedSavePage(bool animate=true)
     {
-        if(IsInstanceValid(_tabScroll) && _tabScroll.IsVisibleInTree())
-            _tabScroll.EnsureControlVisible(Tabs.GetChild<Control>(_pageNum));
+        if(!_tabScroll.IsVisibleInTree())return;
+        _saveTabReveal=Wa2ContinuousPages.RevealTab(_tabScroll,_pageNum,44,_saveTabReveal,
+            animate && _engine.UiMgr.MobileMotionEnabled ? .28*_engine.UiMgr.MobileMotionScale:0);
     }
+
+    private void MarkSavePage(int page)
+    {
+        _pageNum=page;
+        Tabs.GetChild<Wa2Button>(page).ButtonPressed=true;
+        RevealSelectedSavePage();
+    }
+
+    private void JumpToSavePage(int page)
+    {
+        if(!_saveLayoutReady)return;
+        CancelMobilePageInput();
+        _saveListInput.CancelLayoutRestore();
+        _saveScroll.ScrollVertical=Mathf.RoundToInt(_savePages[page].Position.Y);
+        MarkSavePage(page);
+        LoadMobileSavePage(page);
+        QueueNearbySavePages();
+    }
+
+    private void SyncSaveScroll()
+    {
+        if(!_saveLayoutReady)return;
+        int page=Wa2ContinuousPages.Current(_saveScroll,_savePages);
+        if(page!=_pageNum || !Tabs.GetChild<Wa2Button>(page).ButtonPressed)MarkSavePage(page);
+        QueueNearbySavePages();
+    }
+
+    private void QueueNearbySavePages()
+    {
+        if(_savePageRefreshQueued)return;
+        _savePageRefreshQueued=true;
+        Callable.From(LoadNearbySavePages).CallDeferred();
+    }
+
+    private void LoadNearbySavePages()
+    {
+        _savePageRefreshQueued=false;
+        if(!_saveLayoutReady || !IsVisibleInTree())return;
+        float near=_saveScroll.ScrollVertical-_saveScroll.Size.Y*.5f;
+        float far=near+_saveScroll.Size.Y*2;
+        for(int page=0;page<_savePages.Length;page++)
+        {
+            var grid=_savePages[page];
+            if(grid.Position.Y<far && grid.Position.Y+grid.Size.Y>near)LoadMobileSavePage(page);
+        }
+    }
+
+    private void LoadMobileSavePage(int page)
+    {
+        if(_loadedSavePages[page])return;
+        _loadedSavePages[page]=true;
+        int start=page*_slots.Length;
+        for(int i=start;i<start+_slots.Length;i++)
+        {
+            _mobileSlots[i].Update(i);
+            _mobileSlots[i].SetMobileNewest(i==_newDataIdx);
+        }
+    }
+
     private void RefreshMobileSavePage()
     {
         if(_saveScroll==null)return;
         _quickCard.Refresh(_engine,_mode==DataMode.Save);
         _quickCard.Visible=_mode==DataMode.Load || !_quickCard.Disabled;
         LayoutMobileSaveFooter();
-        // The numbered layout reads down each original column.
-        for(int i=0;i<_slots.Length;i++)
-        {
-            int index=DataSlots.Columns==1 ? i : i/2+5*(i%2);
-            if(_slots[index].GetIndex()!=i)DataSlots.MoveChild(_slots[index],i);
-        }
         MobileFrame.Header=PageTop.Texture;MobileFrame.QueueRedraw();
         GetNode<TextureRect>("MobileTitleBackdrop").Hide();
         _pageCaption.Texture=new AtlasTexture {Atlas=Wa2Resource.GetTgaImage("sys_01022.tga"),Region=new Rect2(144,_mode==DataMode.Save?0:40,288,40)};
-        NewDataTexture.Hide(); // New Data is placed inside its actual card below.
+        NewDataTexture.Hide();
         var outline=Wa2Resource.GetTgaImage(_mode==DataMode.Save?"sys_01011.tga":"sys_02011.tga");
-        foreach(DataSlot slot in DataSlots.GetChildren())
+        foreach(var slot in _mobileSlots)
         {
             slot.SetMobileSlotOutline(outline);
             slot.SetMobileNewest(slot.SlotIndex==_newDataIdx);
         }
         _saveTrack.QueueRedraw();
-    }
-    private void ResetMobileSaveScroll()
-    {
-        if(_saveScroll==null)return;
-        _saveListInput.CancelLayoutRestore();
-        _saveScroll.ScrollVertical=0;
-        RefreshMobileSavePage();
-        _saveTrack.ShowIdleIndicator();
-        RevealSelectedSavePage();
-    }
-    internal void ClearMobilePointerHover()
-    {
-        foreach(var slot in _slots)slot.ClearMobileSlotPointerHover();
     }
     private void OpenQuickSave()
     {
@@ -243,7 +393,7 @@ public partial class LoadSaveMenu
 
     private bool CanDeleteSave(Control target) => CanInteractWithSlots() &&
         (target==_quickCard && _quickCard is {Visible:true,Disabled:false} ||
-         target is DataSlot {HasMobileSave:true,Disabled:false} slot && DataSlots.IsAncestorOf(slot));
+         target is DataSlot {HasMobileSave:true,Disabled:false} slot && _saveScroll?.IsAncestorOf(slot)==true);
 
     internal void DeleteControllerSelection(Wa2Button target)
     {
@@ -273,7 +423,7 @@ public partial class DataSlot
     public Rect2 MobileExcerptRect=>new Rect2(FirstSentenceLabel.Position,FirstSentenceLabel.TextBounds.Size);
     private TextureRect _mobileNew;
     private TextureRect _mobileSlotOutline;
-    private bool _mobileSlotSelected,_mobileSlotHovered,_mobileSlotHeld,_mobileSlotControllerHover;
+    private bool _mobileSlotSelected;
     private float _mobileCardWidth;
     private string _previewText="";
     internal bool HasMobileSave=>ExistData.Visible;
@@ -288,19 +438,13 @@ public partial class DataSlot
     }
     internal void ClearMobileSlotState()
     {
-        _mobileSlotSelected=_mobileSlotHovered=_mobileSlotHeld=false;
-        RefreshMobileSlotState();
-    }
-    internal void ClearMobileSlotPointerHover()
-    {
-        if(!_mobileSlotHovered)return;
-        _mobileSlotHovered=false;
+        _mobileSlotSelected=false;
         RefreshMobileSlotState();
     }
     private void RefreshMobileSlotState()
     {
         if(_mobileSlotOutline!=null)_mobileSlotOutline.Visible=!Disabled &&
-            (_mobileSlotSelected || _mobileSlotHeld || _mobileSlotHovered || _mobileSlotControllerHover);
+            (_mobileSlotSelected || AuthoredHover);
     }
 
     public void ConfigureMobile(float width)
@@ -315,14 +459,7 @@ public partial class DataSlot
             _mobileSlotOutline=new TextureRect {Name="SlotSelection",Visible=false,ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,
                 StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,MouseFilter=MouseFilterEnum.Ignore};
             AddChild(_mobileSlotOutline);
-            ControllerHoverFeedback=hovered=>{_mobileSlotControllerHover=hovered;RefreshMobileSlotState();};
-            ButtonDown+=()=>{_mobileSlotHeld=true;RefreshMobileSlotState();};
-            ButtonUp+=()=>{_mobileSlotHeld=false;RefreshMobileSlotState();};
-            MouseExited+=ClearMobileSlotPointerHover;
-            GuiInput+=input=>{
-                if(input is not InputEventMouseMotion {Device:not -1})return;
-                _mobileSlotHovered=true;RefreshMobileSlotState();
-            };
+            AuthoredHoverChanged+=_=>RefreshMobileSlotState();
             _mobileIndex=new Wa2SaveDigits {RightAligned=true,Size=new Vector2(48,16)};AddChild(_mobileIndex);
             _mobileDate=new Wa2SaveDigits();AddChild(_mobileDate);
             _mobileStoryDay=new Wa2SaveDigits();AddChild(_mobileStoryDay);

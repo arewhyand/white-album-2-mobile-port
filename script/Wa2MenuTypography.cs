@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 using Godot;
+using System.Linq;
+using System.Runtime.CompilerServices;
 
 // Runtime platform faces for text that has no authored bitmap caption. Imported
 // captions are preferred; none of these fonts is copied into the application.
@@ -15,6 +17,18 @@ public static class Wa2MenuTypography
     public static readonly Font Body=MenuFace(TextFamilies,400,false);
     public static readonly Font Context=MenuFace(TabFamilies,700,false);
     public static readonly Font Tab=MenuFace(TabFamilies,700,true);
+    private static readonly ConditionalWeakTable<FontFile,FontVariation> JapaneseMenuFonts=new();
+    private static readonly Font JapaneseFallback=new SystemFont {
+        FontNames=["Noto Serif CJK JP","Yu Mincho","MS Mincho","serif"]};
+
+    internal static Font ForText(Font fallback,string text,bool japanese=true)
+    {
+        if(!japanese || string.IsNullOrEmpty(text) || !text.Any(c=>c is >= '\u3040' and <= '\u30ff' or >= '\u4e00' and <= '\u9fff'))
+            return fallback;
+        if(!Wa2MenuText.Japanese || !Wa2Resource.FileDic.ContainsKey("本体80.tga"))return JapaneseFallback;
+        return JapaneseMenuFonts.GetValue(Wa2EditionTypeface.Current,font=>new FontVariation {
+            BaseFont=font,Fallbacks=[JapaneseFallback]});
+    }
 
     private static Font MenuFace(string[] names,int weight,bool italic)
     {

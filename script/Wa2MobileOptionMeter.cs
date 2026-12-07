@@ -12,9 +12,10 @@ public partial class Wa2MobileOptionMeter : Control
     private static readonly Color PreviewInk=new(.40f,.47f,.29f);
     private Texture2D _preview;
     private int _startValue;
+    private int _feedbackSegment=-1;
     private Color _meterTint;
 
-    public void Scrub(Vector2 position,bool commit)
+    public void Scrub(Vector2 position,bool commit,bool feedback=false)
     {
         var track=Meter.GetGlobalRect();
         float ratio=Mathf.Clamp((position.X-track.Position.X)/track.Size.X,0,1);
@@ -29,6 +30,11 @@ public partial class Wa2MobileOptionMeter : Control
         }
         HeldSegment=Mathf.Clamp(Mathf.FloorToInt(ratio*steps),0,steps-1);
         if(commit)Meter.Value=Mathf.RoundToInt(ratio*(float)Meter.MaxValue);
+        if(feedback && _feedbackSegment!=HeldSegment)
+        {
+            _feedbackSegment=HeldSegment;
+            Wa2Haptics.Adjust();
+        }
         QueueRedraw();
     }
 
@@ -36,8 +42,17 @@ public partial class Wa2MobileOptionMeter : Control
     {
         if(HeldSegment<0)return;
         HeldSegment=-1;
+        _feedbackSegment=-1;
         Meter.SelfModulate=_meterTint;
         QueueRedraw();
+    }
+
+    internal void ShowCurrent()
+    {
+        var track=Meter.GetGlobalRect();
+        int steps=VisualSteps;
+        float segment=Mathf.Clamp(Mathf.RoundToInt((float)Meter.Ratio*steps),0,steps-1)+.5f;
+        Scrub(new Vector2(track.Position.X+track.Size.X*segment/steps,track.GetCenter().Y),commit:false);
     }
 
     public override void _Draw()

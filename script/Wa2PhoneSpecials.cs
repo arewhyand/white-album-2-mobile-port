@@ -71,6 +71,14 @@ public partial class Wa2PhoneUi
 
     private void ShowSpecials()
     {
+        var title=Wa2EngineMain.Engine.UiMgr.TitleMenu;
+        if(title.UsesSharedMobileLayout)
+        {
+            EndSpecials();
+            Resume(); Dismiss();
+            title.OnSpecialButtonDown();
+            return;
+        }
         BeginSpecials("hub");
         SpecialMenu("Specials", new GArray {
             Row("CG gallery", "extras:gallery:0", "Illustrations you have encountered"),
