@@ -2,7 +2,7 @@
 
 An unofficial native mobile port of the Windows visual novel WHITE ALBUM 2 for Android and iOS devices. Builds upon already existing work by faithfully redesigning and reconfiguring the entirety of the UI and implementing new mobile quality of life features. Play offline using game files from your own installation.
 
-[See the port running on iOS devices](https://imgur.com/a/2c0snzY)
+[View image previews](https://imgur.com/a/2c0snzY)
 
 [Compatibility](#compatibility) · [iOS devices](#ios-devices) · [Android](#android) · [Translations and Special Contents](#translations-and-special-contents) · [Import Windows saves](#import-windows-saves) · [Troubleshooting](#troubleshooting-and-updates)
 
