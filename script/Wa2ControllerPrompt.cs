@@ -170,7 +170,7 @@ public partial class Wa2ControllerPrompt : Control
         DrawFrame(canvas,art,origin+new Vector2(art.Caption.GetWidth()*scale,0),scale,glyph,tint);
     }
 
-    internal static Texture2D DeriveFooterPrompt(Texture2D exit,string label)
+    internal static Texture2D DeriveFooterPrompt(Texture2D exit,string label,bool pointingLeft=false)
     {
         using var source=Wa2FooterTexture.ReadArtwork(Wa2FooterTexture.Source(exit));
         using var exitInk=source.GetRegion(new Rect2I(0,0,29,source.GetHeight()));
@@ -213,6 +213,12 @@ public partial class Wa2ControllerPrompt : Control
         using var result=Image.CreateEmpty(boxStart+source.GetWidth()-29,source.GetHeight(),false,Image.Format.Rgba8);
         result.BlitRect(letters,new Rect2I(0,0,x-1,letters.GetHeight()),Vector2I.Zero);
         result.BlitRect(source,new Rect2I(29,0,source.GetWidth()-29,source.GetHeight()),new Vector2I(boxStart,0));
+        if(pointingLeft)
+        {
+            using var arrow=source.GetRegion(new Rect2I(35,4,15,15));
+            arrow.Rotate90(ClockDirection.Clockwise);
+            result.BlitRect(arrow,new Rect2I(Vector2I.Zero,arrow.GetSize()),new Vector2I(boxStart+6,4));
+        }
         result.FixAlphaEdges();
         return ImageTexture.CreateFromImage(result);
     }

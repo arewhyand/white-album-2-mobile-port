@@ -91,6 +91,10 @@ class ConversionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.converter.convert_argument(struct.pack('<5I', 5, 5, 0x123456, 0, 0))
 
+    def test_saved_display_text_fits_without_splitting_utf16(self):
+        self.assertEqual(self.converter.display_text('雪' * 32 + '奈', 64).decode('utf-16-le'), '雪' * 32)
+        self.assertEqual(self.converter.display_text('a' * 7 + '🎵', 16).decode('utf-16-le'), 'a' * 7 + '\0')
+
     def test_local_variables_use_native_frame_stride(self):
         data = bytearray(348112)
         struct.pack_into('<i', data, 0x1d594 + 64, 37)

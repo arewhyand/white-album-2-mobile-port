@@ -7,12 +7,13 @@ Select a compatible original Windows `.sav` in the app. The app converts the sav
 1. On Windows, locate and back up the saves from your own main-game installation. Numbered slots may be named `save_00.sav`, `save_01.sav`, and so on. `save_Q.sav` is the Windows quick save.
 2. Copy the save to a folder you can browse on your device. On Android, **Downloads** works. On iOS, use a location available in **Files**. Keep its `.sav` extension.
 3. Open **Main game** with game files and a translation that match the save. In **Options → Option 4 → Save transfers**, select **Import a save → Browse** and pick the original `.sav`.
-4. The **Load** screen opens for you to choose a numbered destination slot by touch or controller. If the slot already contains a save, confirm to replace it. Then open the imported save in **Load** to check the scene and dialogue. The same steps import a compatible PC quick save into a numbered slot.
+4. The **Load** screen opens for you to choose a numbered destination slot by touch or controller. If the slot already contains a save, confirm to replace it. Then open the imported save in **Load** to check the scene and dialogue, or use **Back** to return to **Save transfers**. The same steps import a compatible PC quick save into a numbered slot.
 
 ## Supported saves
 
 - The importer supports the verified main-game PC v2 layout with VM 1.00 (348,112 bytes), including stable dialogue and supported route choices. If a snapshot uses an unsupported script frame, make a new numbered save at a regular dialogue line on Windows.
 - The matching scene, reading position, choices, route variables, and thumbnail carry over with a numbered save. Settings, backlog, and transient effects stay with the original installation. Special Contents uses a separate save profile and is outside this Windows import workflow.
+- Display text that exceeds a mobile save field is shortened to fit. The saved script position and route state carry over.
 - If the saved passage or scene fails validation, check the game edition, revision, and translation in Game Setup. If an existing slot is selected, the app asks for confirmation before replacing it.
 
 ## Transfer gallery and ending progress

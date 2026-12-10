@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3 Build 66
+
+- Refined touch and controller scrolling across menus and long dialogue. Touching a moving list stops it immediately, and adjusting a slider keeps its menu in place.
+- Improved Windows save compatibility and navigation through Save Transfers, the import slot picker, and other settings screens.
+
 ## 0.5.2 Build 65
 
 - Improved scrolling across menus with momentum, tap-to-stop, and clearer cues when more content is available.

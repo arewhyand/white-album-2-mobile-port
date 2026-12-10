@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 using Godot;
 using System;
+using System.Runtime.CompilerServices;
 
 // Shared by touch lists and the scripted reader, which owns its own gestures.
 internal sealed class Wa2ScrollMomentum
@@ -8,6 +9,8 @@ internal sealed class Wa2ScrollMomentum
     private const double DragTimeout=.095, MinimumSpeed=65, MaximumSpeed=3000, Friction=7;
     private ulong _sampleTime,_frameTime;
     private double _speed,_position,_lastValue,_minimum,_maximum;
+    private ScrollBar _range;
+    private static readonly ConditionalWeakTable<ScrollBar,Wa2ScrollMomentum> ActiveGlides=new();
     internal bool Gliding {get;private set;}
 
     internal void Begin()
@@ -33,7 +36,11 @@ internal sealed class Wa2ScrollMomentum
         _minimum=bar.MinValue;
         _maximum=Math.Max(_minimum,bar.MaxValue-bar.Page);
         _position=_lastValue=bar.Value;
-        return Gliding=_maximum>_minimum;
+        if(_maximum<=_minimum)return false;
+        Interrupt(bar);
+        _range=bar;
+        ActiveGlides.Add(bar,this);
+        return Gliding=true;
     }
 
     // A new page, resize or programmatic jump takes ownership immediately.
@@ -61,8 +68,18 @@ internal sealed class Wa2ScrollMomentum
 
     internal void Stop()
     {
+        if(_range!=null)ActiveGlides.Remove(_range);
+        _range=null;
         Gliding=false;
         _speed=0;
+    }
+
+    // The list and its scrollbar can start a glide on the same range.
+    internal static bool Interrupt(ScrollBar bar)
+    {
+        if(bar==null || !ActiveGlides.TryGetValue(bar,out var glide))return false;
+        glide.Stop();
+        return true;
     }
 
     internal static bool Interrupts(InputEvent input)=>input is

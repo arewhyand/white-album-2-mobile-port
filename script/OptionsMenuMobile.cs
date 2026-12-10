@@ -40,6 +40,7 @@ public partial class OptionsMenu
     private Wa2Button _heldMeterArrow;
     internal void ClearPointerMeter()=>_optionsTouch?.ClearPointerMeter();
     internal bool SliderAdjusting=>_optionsTouch?.MeterAdjusting==true;
+    internal Func<bool> ControllerMeterHeld;
     private Vector2 _optionsViewport;
     private Rect2 _optionsSafe;
     private HBoxContainer[] _voiceRows;
@@ -104,6 +105,11 @@ public partial class OptionsMenu
                 if(!UsesSharedMobileLayout)return;
                 _heldMeterArrow=button;
                 _optionsTouch?.StopMomentum();
+                if(_optionsTrack!=null)
+                {
+                    _optionsTrack.ReleaseGrip();
+                    Wa2ScrollEdges.Interrupt(_optionsTrack.Bar);
+                }
                 int press=++revision;
                 ulong started=Time.GetTicksMsec();
                 double wait=Wa2SettingFocus.RepeatDelay;
@@ -161,8 +167,9 @@ public partial class OptionsMenu
         _optionsTrack.Bar.Changed+=_optionsTrack.QueueRedraw;
         bool Active()=>Visible && !AnimationPlayer.IsPlaying() && !PageTransitionBusy &&
             _engine.UiMgr.UiQueue.Count>0 && _engine.UiMgr.UiQueue.Peek()==this;
-        _optionsTrack.Active=()=>Active() && !SliderAdjusting;
+        _optionsTrack.Active=()=>Active() && !SliderAdjusting && ControllerMeterHeld?.Invoke()!=true;
         _optionsTouch=new Wa2MobileTouchList {Scroll=_optionsScroll,Buttons=()=>GetAllButtons(this).ToArray(),Active=Active,DimWhileDragging=true,
+            ScrollBlocked=()=>ControllerMeterHeld?.Invoke()==true,
             MeterArrowHeld=()=>IsInstanceValid(_heldMeterArrow) && _heldMeterArrow.IsVisibleInTree() && _heldMeterArrow.IsPressed(),
             ScrollGestureChanged=held=>{DimMobileMeters(held);_optionsTrack.SetScrollInteraction(held);},
             MeterAt=point=>_mobileRows[_page].Select(row=>row.Scrubber).FirstOrDefault(meter=>meter!=null &&
@@ -605,7 +612,6 @@ public partial class OptionsMenu
         float guideHeight=OptionsGuideHeight(viewport);
         float navigationTop=viewport.Y-MobileFrame.FooterHeight-46;
         float bottom=navigationTop-guideHeight-2;
-        _optionsScroll.MouseFilter=MouseFilterEnum.Stop;
         bool stackedLabels=portrait;
         float labelW=stackedLabels?width:Math.Min(268,width*.42f);
         float leaderColumn=Math.Min(labelW*.74f,labelW-42);

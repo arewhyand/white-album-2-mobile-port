@@ -394,6 +394,16 @@ public partial class Wa2RemoteNavigation : Control
 
     public override void _Input(InputEvent input)
     {
+        if(ActiveScope() is OptionsMenu options)
+        {
+            if(options.SliderAdjusting && input is (InputEventJoypadButton or InputEventJoypadMotion))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if(ControllerSliderAdjusting(options) && input is (InputEventMouseMotion or InputEventMouseButton or InputEventScreenTouch))
+                return;
+        }
         if((Phone!=null || Wa2PhoneUi.IsNativeMobile) &&
             input is InputEventJoypadMotion trigger && trigger.Axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight)
         {
@@ -643,6 +653,7 @@ public partial class Wa2RemoteNavigation : Control
             }
             return;
         }
+        if(ControllerSliderAdjusting(scope) && button.ButtonIndex is (JoyButton.LeftShoulder or JoyButton.RightShoulder))return;
         var tabs=settings?PrimarySettingsTabs(scope):null;
         bool savePages=scope is LoadSaveMenu { HasControllerSaveGroups:true };
         bool history=IsMobileHistory(scope);
@@ -1092,6 +1103,12 @@ public partial class Wa2RemoteNavigation : Control
             (scope as TitleMenu)?.ClearCoveredSelection();
             ReleaseCurrentFocus();_focused=null;
             ClearFocusLight();
+            return;
+        }
+        if(scope is LoadSaveMenu {InImportSession:true} import)
+        {
+            LeaveSetting();
+            if(!import.ControllerSaveBusy)import.Close();
             return;
         }
         if(UseConfigurationNavigation(scope) && _editingSetting!=null)

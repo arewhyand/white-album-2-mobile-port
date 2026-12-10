@@ -1138,9 +1138,16 @@ public partial class Wa2PhoneUi : Node
     {
         var game=Wa2EngineMain.Engine;
         if(game==null || game.ReplayMode>0 || game.UiMgr.LoadSaveMenu.OperationInProgress || saving && !CanSave(game) || game.UiMgr.UiQueue.Count>0 && game.UiMgr.UiQueue.Peek()==game.UiMgr.LoadSaveMenu)return;
-        game.StopAutoMode();game.StopSkip();Resume();Dismiss();_legacyUi=true;
+        game.StopAutoMode();game.StopSkip();
+        // A slot-picker opened from Save Transfers is a child of that page.
+        // Keep its owner in the stack until Back or Exit resolves the flow.
+        bool fromTransfer=import!=null && SharedExtras!=null &&
+            game.UiMgr.UiQueue.TryPeek(out var owner) && owner==SharedExtras;
+        if(fromTransfer)SharedExtras.Hide();
+        else Resume();
+        Dismiss();_legacyUi=true;
         if(_screen.X>0)game.UiMgr.LoadSaveMenu.ConfigureMobileViewport(_screen,_safeArea);
-        if(import!=null)game.UiMgr.OpenImportMenu(import);
+        if(import!=null)game.UiMgr.OpenImportMenu(import, fromTransfer?Resume:null);
         else if(saving)game.UiMgr.OpenSaveMenu();
         else game.UiMgr.OpenLoadMenu();
     }

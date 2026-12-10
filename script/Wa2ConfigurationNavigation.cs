@@ -237,6 +237,7 @@ public partial class Wa2RemoteNavigation
         if(_focused is not Wa2SettingFocus { Meter:not null } target ||
             !EditingSetting(target) || _scope!=ActiveScope() || !Available(target,_scope))return;
         _heldSetting=(device,button,target,direction);
+        if(_scope is OptionsMenu options)options.ControllerMeterHeld=()=>ControllerSliderAdjusting(options);
         _settingHoldTime=0;
         _nextSettingStep=Wa2SettingFocus.RepeatDelay;
     }

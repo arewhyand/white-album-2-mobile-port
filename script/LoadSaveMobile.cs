@@ -255,6 +255,7 @@ public partial class LoadSaveMenu
 
     private void LayoutMobileSaveFooter()
     {
+        PlaceSecondaryBack(InImportSession,Close);
         var content=MobileFrame.ContentArea;
         float navY=_saveViewport.Y-MobileFrame.FooterHeight-46;
         var nav=CenterPageControls(content,content.GetCenter().X,navY,Math.Min(316,_saveScroll.Size.X));

@@ -78,6 +78,15 @@ internal static class Wa2PcSaveImport
             output.Write(bytes);
             output.Write(new byte[length - bytes.Length]);
         }
+        void DisplayText(int offset, int sourceLength, int fieldLength)
+        {
+            string text=Text(offset,sourceLength);
+            int count=Math.Min(text.Length,fieldLength/2);
+            // The mobile format uses fixed-width UTF-16 captions. Keep the
+            // interpreter state intact and trim at a complete character.
+            if(count>0 && count<text.Length && char.IsHighSurrogate(text[count-1]))count--;
+            Fixed(Encoding.Unicode.GetBytes(text[..count]),fieldLength);
+        }
 
         for (int i = 0; i < 8; i++) output.Write((int)BinaryPrimitives.ReadUInt16LittleEndian(Slice(8 + 2 * i, 2)));
         for (int y = 0; y < 144; y++)
@@ -89,8 +98,8 @@ internal static class Wa2PcSaveImport
 
         Fixed(Encoding.ASCII.GetBytes(script), 8);
         Fields(Setting(2313), Setting(2314), Setting(2316), Setting(2315));
-        Fixed(Encoding.Unicode.GetBytes(Text(State + 546, 1024)), 1024);
-        Fixed(Encoding.Unicode.GetBytes(Text(State + 1572, 16)), 16);
+        DisplayText(State + 546, 1024, 1024);
+        DisplayText(State + 1572, 16, 16);
         output.Write(position);
         Fields(flags);
         foreach (int locals in new[] { LocalInts, LocalFloats })
@@ -138,7 +147,7 @@ internal static class Wa2PcSaveImport
         output.Write(choices);
         for (int i = 0; i < choices; i++)
         {
-            Fixed(Encoding.Unicode.GetBytes(Text(State + 1652 + i * 256, 256)), 64);
+            DisplayText(State + 1652 + i * 256, 256, 64);
             Fields(input[State + 941 * 4 + i], input[State + 943 * 4 + i], input[State + 945 * 4 + i]);
         }
         Fields(Setting(19), Setting(1091), 0);

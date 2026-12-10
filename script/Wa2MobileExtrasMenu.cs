@@ -16,7 +16,6 @@ public partial class Wa2MobileExtrasMenu : BasePage
     private Wa2MobileBacklogTrack _track;
     private Wa2MobileTouchList _touchList;
     private Wa2MenuSmallCaps _heading;
-    private Wa2Button _back;
     private Label _documentBody;
     private TextureRect _backdrop;
     private Vector2 _viewport;
@@ -32,7 +31,6 @@ public partial class Wa2MobileExtrasMenu : BasePage
     internal string PreferredControllerAction { get; set; }
     internal Action RestoreControllerBindings { get; set; }
     internal bool IsControllerBindings=>PageTitle=="Controller";
-    internal Wa2Button HeaderBackButton=>_back;
 
     internal void OpenAssignment(Wa2ControllerAction action,Func<JoyButton,string> commit,Action choose)
     {
@@ -124,12 +122,6 @@ public partial class Wa2MobileExtrasMenu : BasePage
         _heading=new Wa2MenuSmallCaps {Name="PageHeading",FontSize=20,Visible=false,
             Tint=OptionsMenu.OptionHeadingTint,InkLift=OptionsMenu.OptionHeadingInkLift};
         AddChild(_heading);
-        _back=new Wa2Button {Name="BackToParentPage",IgnoreTextureSize=true,AccessibilityName=Wa2MenuText.Display("Back"),ZIndex=6,
-            ClickStream=Wa2Resource.GetSeStream(9213)};
-        AddChild(_back);
-        Wa2MobileSettingsButtonArt.AddCaption(_back,"Back",15,24);
-        _back.Pressed+=Close;
-        UpdateBackControls();
         _scroll=new ScrollContainer {HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,VerticalScrollMode=ScrollContainer.ScrollMode.ShowNever,FollowFocus=false};
         AddChild(_scroll);_content=new Control {MouseFilter=MouseFilterEnum.Pass};_scroll.AddChild(_content);
         _track=new Wa2MobileBacklogTrack {Name="MobileOptionsTrack",Bar=_scroll.GetVScrollBar(),
@@ -311,17 +303,9 @@ public partial class Wa2MobileExtrasMenu : BasePage
         _blendingOptions=false;
         base.OnOpenAnimationFinished();
     }
-    private void UpdateBackControls()
-    {
-        bool controller=Wa2ControllerSettings.ControllerPresent;
-        if(controller && _back.Visible)_back.CancelHeldPhonePress();
-        _back.Visible=!controller;
-        ExitBtn.AccessibilityName=Wa2MenuText.Display(controller?"Back":"Exit");
-    }
-
     public override void ConfigureMobileViewport(Vector2 viewport,Rect2 safe)
     {
-        UpdateBackControls();
+        ExitBtn.AccessibilityName=Wa2MenuText.Display(Wa2ControllerSettings.ControllerPresent?"Back":"Exit");
         bool changed=viewport!=_viewport || safe!=_safe || _padFooter!=UsesControllerFooter;_viewport=viewport;_safe=safe;
         if(!changed && UsesSharedMobileLayout)
         {
@@ -342,9 +326,7 @@ public partial class Wa2MobileExtrasMenu : BasePage
         var logo=GetNode<TextureRect>("Logo");logo.Scale=Vector2.One*.55f;logo.Position=new Vector2(content.Position.X+8,MobileFrame.BodyTop-8);
         bool portrait=viewport.Y>viewport.X;
         _heading.Position=new Vector2(content.Position.X+(portrait?16:216),MobileFrame.BodyTop+(portrait?70:18));
-        _heading.Size=new Vector2(content.Size.X-(portrait?122:330),30);
-        _back.Position=new Vector2(content.End.X-100,_heading.Position.Y-8);
-        _back.Size=new Vector2(88,44);
+        _heading.Size=new Vector2(content.Size.X-(portrait?32:232),30);
         var column=Wa2MenuColumn.Fit(content,content.Size.X-96);
         float width=column.Width,x=column.Left;
         float top=MobileFrame.BodyTop+(portrait?112:72);
@@ -357,8 +339,11 @@ public partial class Wa2MobileExtrasMenu : BasePage
         if(_model!=null){Rebuild();RestoreScroll(scroll);}
     }
 
-    private void ConfigureMobileSettingsTitle(Rect2 content) =>
+    private void ConfigureMobileSettingsTitle(Rect2 content)
+    {
         ConfigureTitleShortcut(content,()=>_activate(new GDict {["action"]="confirm_title"}),UsesCompactRestoreFooter,reserveRestore:HasRestoreFooter);
+        PlaceSecondaryBack(true,Close);
+    }
     private void Rebuild()
     {
         if(_model==null || _viewport.X<=0)return;
@@ -396,13 +381,18 @@ public partial class Wa2MobileExtrasMenu : BasePage
     {
         _track.ReleaseGrip();
         ExitBtn.CancelHeldPhonePress();
-        _back.CancelHeldPhonePress();
+        TouchBackButton?.CancelHeldPhonePress();
         foreach(var button in _buttons)button.CancelHeldPhonePress();
     }
 
     public override void OnExitBtnDown()
     {
         if(Wa2ControllerSettings.ControllerPresent){Close();return;}
+        ExitSettings();
+    }
+
+    internal void ExitSettings()
+    {
         if(!OpenedFromOptions){base.OnExitBtnDown();return;}
         if(!IsVisibleInTree() || AnimationPlayer.IsPlaying() || PageTransitionBusy || _engine.UiMgr.Transition.Busy ||
             !_engine.UiMgr.UiQueue.TryPeek(out var top) || top!=this)return;
@@ -422,7 +412,7 @@ public partial class Wa2MobileExtrasMenu : BasePage
             return;
         }
         // Transfer steps refresh the same page title and carry their own
-        // return command. Use it for the header and controller Back as well.
+        // return command. Both Back inputs use it.
         if(PageTitle==Wa2PhoneUi.TransferTitle && _model["rows"].AsGodotArray()
             .Select(item=>item.AsGodotDictionary()).FirstOrDefault(row=>
                 row.TryGetValue("buttonCaption",out var caption) && caption.AsString()=="Back") is { } previous)

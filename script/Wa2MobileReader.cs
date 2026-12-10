@@ -745,9 +745,14 @@ public partial class Wa2MobileReader : Control
 
     public override void _Input(InputEvent input)
     {
-        if(_momentum.Gliding && (Wa2ScrollMomentum.Interrupts(input) ||
-            input is InputEventScreenTouch {Pressed:true} finger && !_HasPoint(GetGlobalTransformWithCanvas().AffineInverse()*finger.Position)))
-            StopMomentum();
+        Vector2? pointer=input switch
+        {
+            InputEventScreenTouch {Pressed:true} finger=>finger.Position,
+            InputEventMouseButton {Pressed:true,ButtonIndex:MouseButton.Left} mouse=>mouse.Position,
+            _=>null
+        };
+        if(pointer is { } point ? !_HasPoint(GetGlobalTransformWithCanvas().AffineInverse()*point) :
+            Wa2ScrollMomentum.Interrupts(input))Wa2ScrollMomentum.Interrupt(_bar);
         if(_touchGesture==TouchGesture.None || input is not (InputEventScreenTouch or InputEventScreenDrag))return;
         if(!OwnsReaderInput() || GetGlobalRect()!=_touchOrigin)
         {
@@ -816,8 +821,7 @@ public partial class Wa2MobileReader : Control
             _mousePressed=false;
             if(touch is {Index:0,Pressed:true,Canceled:false})
             {
-                bool interruptedBounce=Wa2ScrollEdges.Interrupt(_bar);
-                bool interrupting=_momentum.Gliding || interruptedBounce;
+                bool interrupting=Wa2ScrollMomentum.Interrupt(_bar) | Wa2ScrollEdges.Interrupt(_bar);
                 StopMomentum();
                 _momentum.Begin();
                 _down=touch.Position;
@@ -835,7 +839,8 @@ public partial class Wa2MobileReader : Control
             {
                 if(mouse.Pressed)
                 {
-                    _down=mouse.Position;_mousePressed=true;_mouseDragged=Wa2ScrollEdges.Interrupt(_bar);
+                    _down=mouse.Position;_mousePressed=true;
+                    _mouseDragged=Wa2ScrollMomentum.Interrupt(_bar) | Wa2ScrollEdges.Interrupt(_bar);
                     _outsidePress=!new Rect2(Vector2.Zero,Size).HasPoint(_down);
                     _outsidePressTime=Time.GetTicksMsec();
                 }

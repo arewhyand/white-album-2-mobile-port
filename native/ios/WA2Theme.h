@@ -247,6 +247,7 @@ static UIImage *WA2PanelArt(CGSize size, BOOL selected, BOOL save) {
 @interface WA2LevelControl : UIControl
 @property(nonatomic) float value;
 @property(nonatomic) float maximum;
+@property(nonatomic, weak) UIScrollView *lockedScrollView;
 @end
 @implementation WA2LevelControl
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -271,8 +272,29 @@ static UIImage *WA2PanelArt(CGSize size, BOOL selected, BOOL save) {
     else if (x > width - 44) { if (first) [self change:self.value + [self levelStep]]; }
     else [self change:(x - 48) / MAX(1, width - 96) * self.maximum];
 }
-- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self track:touches.anyObject first:YES]; }
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    for (UIView *parent = self.superview; parent; parent = parent.superview) {
+        if (![parent isKindOfClass:UIScrollView.class]) continue;
+        UIScrollView *scroll = (UIScrollView *)parent;
+        if (scroll.scrollEnabled) {
+            self.lockedScrollView = scroll;
+            scroll.scrollEnabled = NO;
+        }
+        break;
+    }
+    [self track:touches.anyObject first:YES];
+}
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self track:touches.anyObject first:NO]; }
+- (void)releaseScrollLock {
+    self.lockedScrollView.scrollEnabled = YES;
+    self.lockedScrollView = nil;
+}
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self releaseScrollLock]; }
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self releaseScrollLock]; }
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (!self.window) [self releaseScrollLock];
+}
 - (void)drawRect:(CGRect)rect {
     CGFloat width = self.bounds.size.width;
     [WA2Crop(@"sys_03101", CGRectMake(482,118,52,36)) drawInRect:CGRectMake(0,7,44,30)];

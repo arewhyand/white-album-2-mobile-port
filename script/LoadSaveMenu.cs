@@ -39,6 +39,9 @@ public partial class LoadSaveMenu : BasePage
 
   private DataMode _mode;
   private Wa2SaveTransfer.Draft _importDraft;
+  internal bool InImportSession {get;private set;}
+  private bool _exitImport;
+  private System.Action _leaveImportForStory;
   private bool Importing => _importDraft != null;
   private DataSlot[] _slots;
   public DataSlot GetSlot(int index)=>_mobileSlots==null?_slots[index]:_mobileSlots[_pageNum*_slots.Length+index];
@@ -222,6 +225,9 @@ public partial class LoadSaveMenu : BasePage
           // Validate/load before retiring menus; failed saves keep the load UI.
           loadAction();
           _engine.UiMgr.OpenGame();
+          _leaveImportForStory?.Invoke();
+          _leaveImportForStory = null;
+          InImportSession = false;
           _engine.AdvMain.Show();
         });
       }
@@ -245,14 +251,17 @@ public partial class LoadSaveMenu : BasePage
   public void Open(DataMode mode)
     => Open(mode, null);
 
-  internal void OpenImport(Wa2SaveTransfer.Draft draft)
-    => Open(DataMode.Load, draft);
+  internal void OpenImport(Wa2SaveTransfer.Draft draft, System.Action leaveForStory)
+    => Open(DataMode.Load, draft, leaveForStory);
 
-  private void Open(DataMode mode, Wa2SaveTransfer.Draft draft)
+  private void Open(DataMode mode, Wa2SaveTransfer.Draft draft, System.Action leaveForStory=null)
   {
-    base.Open();
     _mode = mode;
     _importDraft = draft;
+    InImportSession = draft != null;
+    _leaveImportForStory = leaveForStory;
+    _exitImport = false;
+    base.Open();
     if (_mode == DataMode.Save)
     {
       PageTop.Texture = ResourceLoader.Load<Texture2D>("res://assets/grp/sys_01000.png");
@@ -268,8 +277,24 @@ public partial class LoadSaveMenu : BasePage
 
   public override void OnCloseAnimationFinished()
   {
+    bool returningFromImport = InImportSession;
     _importDraft = null;
+    _leaveImportForStory = null;
+    InImportSession = false;
     base.OnCloseAnimationFinished();
+    if (returningFromImport && _engine.UiMgr.UiQueue.TryPeek(out var parent) && parent is Wa2MobileExtrasMenu transfer)
+    {
+      transfer.Show();
+      if (_exitImport) transfer.ExitSettings();
+    }
+    _exitImport = false;
+  }
+
+  public override void OnExitBtnDown()
+  {
+    if (!CanInteractWithSlots()) return;
+    _exitImport = InImportSession && !Wa2ControllerSettings.ControllerPresent;
+    base.OnExitBtnDown();
   }
 
   private void SelectImportSlot(DataSlot slot, Wa2SaveTransfer.Draft draft)

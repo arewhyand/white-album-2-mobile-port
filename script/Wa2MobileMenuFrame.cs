@@ -269,6 +269,7 @@ public partial class BasePage
     private const int ExitCaptionLeft=1, ExitCaptionRight=28;
     private const int ReturnCaptionExtension=12;
     private Wa2Button _returnToTitle;
+    protected Wa2Button TouchBackButton {get;private set;}
     private Wa2SettingsControllerFooter _leftControllerFooter;
     internal Wa2Button ControllerTitleButton=>_returnToTitle;
     private sealed record FooterStates(Texture2D Normal,Texture2D Hover,Texture2D Pressed,Texture2D Disabled,Texture2D Focused)
@@ -490,6 +491,34 @@ public partial class BasePage
         ? Math.Min(MobileFrame.Size.X/2,_returnToTitle.Position.X-MobileFrame.LeafWidth/2-RestoreGap)
         : MobileFrame.Size.X/2;
 
+    protected void PlaceSecondaryBack(bool visible,Action back)
+    {
+        visible &= !Wa2ControllerSettings.ControllerPresent;
+        if(TouchBackButton==null && visible)
+        {
+            Texture2D Artwork(Texture2D state)=>state==null?null:Wa2ControllerPrompt.DeriveFooterPrompt(state,
+                Wa2MenuText.Japanese?"戻る":"BACK",pointingLeft:true);
+            TouchBackButton=new Wa2Button {Name="BackToParentPage",IgnoreTextureSize=true,ZIndex=ExitBtn.ZIndex,
+                StretchMode=ExitBtn.StretchMode,ClickStream=Wa2Resource.GetSeStream(9213),AccessibilityName=Wa2MenuText.Display("Back")};
+            new FooterStates(Artwork(ExitBtn.TextureNormal),Artwork(ExitBtn.HoverArtwork),Artwork(ExitBtn.TexturePressed),
+                Artwork(ExitBtn.TextureDisabled),Artwork(ExitBtn.TextureFocused)).Apply(TouchBackButton);
+            AddChild(TouchBackButton);
+            TouchBackButton.Pressed+=back;
+        }
+        if(TouchBackButton==null)return;
+        if(!visible && TouchBackButton.Visible)TouchBackButton.CancelHeldPhonePress();
+        TouchBackButton.Visible=visible;
+        if(!visible)return;
+        float scale=ExitBtn.Size.X/ExitBtn.TextureNormal.GetWidth();
+        TouchBackButton.Size=new Vector2(TouchBackButton.TextureNormal.GetWidth()*scale,ExitBtn.Size.Y);
+        TouchBackButton.Position=new Vector2(ExitBtn.Position.X-FooterEdgeInset-TouchBackButton.Size.X,ExitBtn.Position.Y);
+        if(_returnToTitle is {Visible:true})
+            _returnToTitle.Position=new Vector2(TouchBackButton.Position.X-FooterEdgeInset-_returnToTitle.Size.X,ExitBtn.Position.Y);
+        float leftmost=_returnToTitle is {Visible:true}?_returnToTitle.Position.X:TouchBackButton.Position.X;
+        MobileFrame.LeafCenter=Math.Min(MobileFrame.LeafCenter,leftmost-MobileFrame.LeafWidth/2-RestoreGap);
+        MobileFrame.QueueRedraw();
+    }
+
     private (Rect2 Bounds, int? GroupTrim) RestoreDefaultsLayout(Rect2 content,Texture2D original,bool legacy=false)
     {
         const float height=Wa2MobileMenuFrame.FooterControlHeight;
@@ -500,10 +529,11 @@ public partial class BasePage
             float width=Math.Min(UsesCompactRestoreFooter?140:206,content.Size.X-24);
             return (new Rect2(ExitBtn.GetRect().End.X-width-RestoreShortcutSpace,ExitBtn.Position.Y-height+6,width,height),null);
         }
-        float right=(_returnToTitle.Visible?_returnToTitle.Position.X:ExitBtn.Position.X)-RestoreGap-RestoreShortcutSpace;
+        var preceding=_returnToTitle.Visible?_returnToTitle:TouchBackButton is {Visible:true}?TouchBackButton:ExitBtn;
+        float right=preceding.Position.X-RestoreGap-RestoreShortcutSpace;
         float leafCenter=PreferredFooterLeafCenter();
         float left=leafCenter+MobileFrame.LeafWidth/2+RestoreGap;
-        if(_returnToTitle.Visible && original is AtlasTexture)
+        if(_returnToTitle.Visible && TouchBackButton is not {Visible:true} && original is AtlasTexture)
         {
             var title=PlacedFooterInk(_returnToTitle);
             float gap=PlacedFooterInk(ExitBtn).Position.X-title.End.X;

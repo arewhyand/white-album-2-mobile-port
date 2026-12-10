@@ -18,6 +18,7 @@ public partial class Wa2MobileTouchList : Node
     public Predicate<Wa2Button> CanLongPress;
     public Func<Vector2,Wa2MobileOptionMeter> MeterAt;
     public Func<bool> MeterArrowHeld;
+    public Func<bool> ScrollBlocked;
     internal bool MeterAdjusting=>_meter!=null || MeterArrowHeld?.Invoke()==true;
     public Action<bool> ScrollGestureChanged;
     public Action ScrollAttempt;
@@ -71,6 +72,8 @@ public partial class Wa2MobileTouchList : Node
     }
     internal void CancelGesture()
     {
+        Wa2ScrollMomentum.Interrupt(CurrentRange);
+        Wa2ScrollEdges.Interrupt(CurrentRange);
         StopMomentum();
         _holdTimer?.Stop();
         if((_touch || _mouse) && Buttons!=null)
@@ -117,7 +120,7 @@ public partial class Wa2MobileTouchList : Node
     private bool CanScroll()
     {
         var mode=Horizontal?Scroll?.HorizontalScrollMode:Scroll?.VerticalScrollMode;
-        if(mode==ScrollContainer.ScrollMode.Disabled)return false;
+        if(mode==ScrollContainer.ScrollMode.Disabled || MeterAdjusting || ScrollBlocked?.Invoke()==true)return false;
         var range=CurrentRange;
         return range!=null && range.MaxValue-range.Page>range.MinValue;
     }
@@ -292,7 +295,20 @@ public partial class Wa2MobileTouchList : Node
             else {ClearPointerMeter();ReleaseMeter();RestoreButtons();}
             return;
         }
-        if(Wa2ScrollMomentum.Interrupts(input) && _momentum.Gliding)StopMomentum();
+        bool pointerDown=input is InputEventScreenTouch {Index:0,Pressed:true,Canceled:false} or
+            InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:true,Device:not -1};
+        bool interrupting=false;
+        if(pointerDown)
+            interrupting=Wa2ScrollMomentum.Interrupt(CurrentRange) | Wa2ScrollEdges.Interrupt(CurrentRange);
+        else if(Wa2ScrollMomentum.Interrupts(input))Wa2ScrollMomentum.Interrupt(CurrentRange);
+        if(ScrollBlocked?.Invoke()==true && input is (InputEventScreenTouch or InputEventScreenDrag or InputEventPanGesture or InputEventMouseButton))
+        {
+            if(input is InputEventPanGesture ||
+                input is InputEventMouseButton {Pressed:true} mouseBlock && surface.GetGlobalRect().HasPoint(mouseBlock.Position) ||
+                input is InputEventScreenTouch {Pressed:true} touchBlock && surface.GetGlobalRect().HasPoint(touchBlock.Position))
+                GetViewport().SetInputAsHandled();
+            return;
+        }
         if(MeterAdjusting && input is InputEventPanGesture or InputEventMouseButton {
             ButtonIndex:MouseButton.WheelUp or MouseButton.WheelDown or MouseButton.WheelLeft or MouseButton.WheelRight })
         {
@@ -327,8 +343,6 @@ public partial class Wa2MobileTouchList : Node
                 StartDrag();
                 break;
             case InputEventScreenTouch { Index:0, Pressed:true, Canceled:false } finger:
-                bool interruptedBounce=Wa2ScrollEdges.Interrupt(CurrentRange);
-                bool interrupting=_momentum.Gliding || interruptedBounce;
                 StopMomentum();
                 _touch=surface.GetGlobalRect().HasPoint(finger.Position) && !HitsNativeScrollbar(finger.Position);
                 _mouse=false;
@@ -350,7 +364,7 @@ public partial class Wa2MobileTouchList : Node
                 if(mouse.Pressed)
                 {
                     _mouse=surface.GetGlobalRect().HasPoint(mouse.Position) && !HitsNativeScrollbar(mouse.Position);
-                    if(_mouse)Begin(mouse.Position,Wa2ScrollEdges.Interrupt(CurrentRange));
+                    if(_mouse)Begin(mouse.Position,interrupting);
                 }
                 else if(_mouse)
                 {
@@ -376,13 +390,13 @@ public partial class Wa2MobileTouchList : Node
         ClearPointerMeter();
         ReleaseMeter();
         CancelLayoutRestore();
-        _meter=MeterAt?.Invoke(position);
-        if(interrupting && _meter==null)
+        if(interrupting)
         {
             StartDrag();
             GetViewport().SetInputAsHandled();
             return;
         }
+        _meter=MeterAt?.Invoke(position);
         if(_meter!=null)
         {
             if(_mouse)_meter.Scrub(position,commit:false);

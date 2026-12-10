@@ -95,6 +95,14 @@ def fixed_text(text, size):
     return raw.ljust(size, b'\0')
 
 
+def display_text(text, size):
+    # Keep the same whole-character UTF-16 prefix as the in-app importer.
+    raw = text.encode('utf-16-le')[:size]
+    if len(raw) >= 2 and 0xd800 <= int.from_bytes(raw[-2:], 'little') <= 0xdbff:
+        raw = raw[:-2]
+    return raw.ljust(size, b'\0')
+
+
 def local_values(data, offset, kind):
     # Native VM has 16 call frames per local variable; imported saves use frame 0.
     return [struct.unpack_from('<' + kind, data, offset + index * 64)[0] for index in range(26)]
@@ -297,14 +305,14 @@ def convert(data, scripts):
     out += thumbnail(data)
     out += state['script'].encode('ascii').ljust(8, b'\0')
     out += ints(s(2313), s(2314), s(2316), s(2315))
-    out += fixed_text(state['text'], 1024) + fixed_text(state['name'], 16)
+    out += display_text(state['text'], 1024) + display_text(state['name'], 16)
     out += ints(pos, *state['flags'], *state['locals']) + floats(*state['local_floats'])
     out += ints(len(state['jumps'])) + b''.join(state['jumps'])
     out += ints(len(state['args'])) + b''.join(state['args'])
     out += ints(len(state['chars']))
     for char in state['chars']: out += ints(*char)
     out += ints(len(state['choices']))
-    for text, *values in state['choices']: out += fixed_text(text, 64) + ints(*values)
+    for text, *values in state['choices']: out += display_text(text, 64) + ints(*values)
     out += ints(s(19), s(1091), 0) + fixed_text(state['bg_path'], 32)
     out += data[STATE+36:STATE+44] + floats(float(s(7)), float(s(8)))
     out += ints(0, state['bg_type'], 0, 0, 0, 0)

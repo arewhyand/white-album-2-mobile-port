@@ -23,7 +23,7 @@ public partial class Wa2DramaPlayer : Control
     private ScrollContainer _scroll,_captionScroll;
     private VBoxContainer _chapterButtons,_captions;
     private Wa2Button _exit;
-    private Wa2MobileTouchList _touchList;
+    private Wa2MobileTouchList _touchList,_captionTouch;
     private Wa2MobileBacklogTrack _track;
     private Wa2Button _pause, _restart, _next;
     private Wa2Button _transportHover;
@@ -173,7 +173,7 @@ public partial class Wa2DramaPlayer : Control
             button.Pressed+=()=>PlayChapter(index);
         }
         _track=new Wa2MobileBacklogTrack {Bar=_scroll.GetVScrollBar(),Atlas=Wa2Resource.GetTgaImage("sys_00030.tga"),
-            Active=CanInteract};
+            Active=()=>CanInteract() && !_scrubbing};
         _chapterPane.AddChild(_track);
         void FitChapters()
         {
@@ -196,7 +196,8 @@ public partial class Wa2DramaPlayer : Control
         _track.Bar.ValueChanged+=_=>_track.QueueRedraw();
         AlignChapters();
         _touchList=new Wa2MobileTouchList {Scroll=_scroll,Buttons=()=>_chapterButtons.GetChildren().OfType<Wa2Button>().ToArray(),
-            Active=CanInteract,ScrollGestureChanged=_track.SetScrollInteraction,ScrollAttempt=_track.FlashScrollIndicator};
+            Active=CanInteract,ScrollBlocked=()=>_scrubbing,
+            ScrollGestureChanged=_track.SetScrollInteraction,ScrollAttempt=_track.FlashScrollIndicator};
         AddChild(_touchList);_track.UserInteraction=_touchList.CancelLayoutRestore;
         _track.GripChanged=_touchList.SetScrollbarGrip;
         var information=EditionArt("4030");
@@ -205,10 +206,12 @@ public partial class Wa2DramaPlayer : Control
         _captionScroll=new ScrollContainer {HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,VerticalScrollMode=ScrollContainer.ScrollMode.Auto};
         AddChild(_captionScroll);
         var captionBar=_captionScroll.GetVScrollBar();
-        var captionFade=new Wa2MobileBacklogTrack {Bar=captionBar,Indicator=captionBar,MouseFilter=MouseFilterEnum.Ignore,Active=CanInteract};
+        var captionFade=new Wa2MobileBacklogTrack {Bar=captionBar,Indicator=captionBar,MouseFilter=MouseFilterEnum.Ignore,
+            Active=()=>CanInteract() && !_scrubbing};
         AddChild(captionFade);
-        AddChild(new Wa2MobileTouchList {Scroll=_captionScroll,Active=CanInteract,
-            ScrollGestureChanged=captionFade.SetScrollInteraction,ScrollAttempt=captionFade.FlashScrollIndicator});
+        _captionTouch=new Wa2MobileTouchList {Scroll=_captionScroll,Active=CanInteract,ScrollBlocked=()=>_scrubbing,
+            ScrollGestureChanged=captionFade.SetScrollInteraction,ScrollAttempt=captionFade.FlashScrollIndicator};
+        AddChild(_captionTouch);
         _captions=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};_captions.AddThemeConstantOverride("separation",2);_captionScroll.AddChild(_captions);
         _status=Caption();_status.Text="";_captions.AddChild(_status);
         _dialogue=Caption();_dialogue.Name="DramaCaption";_captions.AddChild(_dialogue);_dialogue.Hide();
@@ -600,6 +603,9 @@ public partial class Wa2DramaPlayer : Control
     private async void StartSeekGesture()
     {
         _scrubbing=true;
+        _touchList.CancelGesture();
+        _captionTouch.CancelGesture();
+        _track.ReleaseGrip();
         _seekGestureCanceled=false;
         _seekFeedbackSegment=-1;
         _seekPressX=_seek.GetLocalMousePosition().X;

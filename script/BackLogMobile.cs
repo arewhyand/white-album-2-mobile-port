@@ -333,6 +333,7 @@ public partial class Wa2MobileBacklogTrack : Control
     private void PressAt(float y)
     {
         if(Bar==null || Extent<=0)return;
+        Wa2ScrollMomentum.Interrupt(Bar);
         Wa2ScrollEdges.Interrupt(Bar);
         UserInteraction?.Invoke();
         SetScrollInteraction(true);
@@ -382,6 +383,7 @@ public partial class Wa2MobileBacklogTrack : Control
         if(Active?.Invoke()==false ||
             input is not InputEventMouseButton { ButtonIndex:MouseButton.Left, Pressed:true })return;
         _nativeGrip=true;
+        Wa2ScrollMomentum.Interrupt(Bar);
         Wa2ScrollEdges.Interrupt(Bar);
         _nativeValue=Bar.Value;
         _thumbMomentum.Begin();
@@ -405,7 +407,7 @@ public partial class Wa2MobileBacklogTrack : Control
 
     private void StopThumbMomentum()
     {
-        if(!_thumbMomentum.Gliding)return;
+        if(!IsProcessing())return;
         _thumbMomentum.Stop();
         SetProcess(false);
         SetScrollInteraction(false);
@@ -426,7 +428,9 @@ public partial class Wa2MobileBacklogTrack : Control
     }
     public override void _Input(InputEvent input)
     {
-        if(_thumbMomentum.Gliding && (input is InputEventScreenTouch {Pressed:true} || Wa2ScrollMomentum.Interrupts(input)))
+        // A list press observes the range's glide before stopping it, so it
+        // can consume the press instead of clicking the row under the finger.
+        if(input is not InputEventMouseButton {ButtonIndex:MouseButton.Left} && Wa2ScrollMomentum.Interrupts(input))
             StopThumbMomentum();
         if(_nativeGrip)
         {
