@@ -151,8 +151,9 @@ public partial class Wa2MobileExtrasMenu
         float width=_scroll.Size.X,y=0;
         var rows=_model.TryGetValue("rows",out var entries)?entries.AsGodotArray():new GArray();
         string body=_model.TryGetValue("message",out var message)?message.AsString():_model.TryGetValue("body",out var document)?document.AsString():"";
+        var detailFace=PageTitle==Wa2PhoneUi.TransferTitle?Wa2MenuTypography.Body:Wa2MenuTypography.Context;
         float Paragraph(string text,float x,float top,float available,int font)
-            =>PlaceWrappedText(MenuText(text,Wa2MenuTypography.Context,font,SupportingInk),new Vector2(x,top),available);
+            =>PlaceWrappedText(MenuText(text,detailFace,font,SupportingInk),new Vector2(x,top),available);
         if(body.Length>0){
             var rule=new Wa2MobileSettingsRule {Atlas=_sectionInk,Position=new Vector2(8,2),Size=new Vector2(width-16,20),MouseFilter=MouseFilterEnum.Ignore};_content.AddChild(rule);
             var bodyPanel=new Wa2MobileOptionsGroup {Atlas=_sectionAtlas,MouseFilter=MouseFilterEnum.Ignore};_content.AddChild(bodyPanel);_content.MoveChild(bodyPanel,0);
@@ -186,6 +187,7 @@ public partial class Wa2MobileExtrasMenu
             bool sideBySideDetail=!primary && _viewport.X>_viewport.Y && detail.Length>0;
             bool showLeaders=_viewport.X>_viewport.Y;
             float rowHeight=44;
+            float? buttonY=null;
             if(!primary){
                 float titleHeight=28;
                 float column=buttonX*.66f;
@@ -207,9 +209,10 @@ public partial class Wa2MobileExtrasMenu
                 {
                     var leader=Wa2MobileSettingsRule.AddLeader(_content);
                     leader.PlaceLeader(column,buttonX,centerY);
+                    buttonY=centerY-22;
                 }
             }
-            var button=SettingsButton(_content,buttonText,action,new Rect2(buttonX,y+(rowHeight-44)/2,buttonWidth,44),selected||primary,command:row);
+            var button=SettingsButton(_content,buttonText,action,new Rect2(buttonX,buttonY??y+(rowHeight-44)/2,buttonWidth,44),selected||primary,command:row);
             button.Disabled=row.TryGetValue("enabled",out var enabled)&&!enabled.AsBool();
             var bounds=new Control {Position=new Vector2(8,y),Size=new Vector2(width-16,rowHeight),MouseFilter=MouseFilterEnum.Ignore};
             _content.AddChild(bounds);

@@ -48,12 +48,9 @@ public partial class UIConfirm
             bool Active()=>IsVisibleInTree() && ConfirmMessage.Visible && !_accepted &&
                 _engine.UiMgr.UiQueue.Count>0 && _engine.UiMgr.UiQueue.Peek()==this;
             _messageTrack.Active=Active;
-            _messageTrack.UserInteraction=ClearMessageAnchor;
             _messageInput=new Wa2MobileTouchList {Scroll=_messageScroll,Buttons=()=>new[]{ConfirmBtn,CancelBtn},
-                Move=amount=>{
-                    ClearMessageAnchor();
-                    _messageScroll.ScrollVertical+=Mathf.RoundToInt(amount/ConfirmMessage.Scale.Y);
-                },Active=Active};
+                ScrollAttempt=ClearMessageAnchor,Active=Active};
+            _messageTrack.UserInteraction=()=>{_messageInput.StopMomentum();ClearMessageAnchor();};
             original.AddChild(_messageInput);
         }
         float scale=Math.Min(1,(safe.Size.X-24)/544f);

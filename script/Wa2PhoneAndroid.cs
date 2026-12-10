@@ -2,6 +2,7 @@
 using Godot;
 using System;
 using System.IO;
+using System.Linq;
 using GArray = Godot.Collections.Array;
 using GDict = Godot.Collections.Dictionary;
 
@@ -211,6 +212,8 @@ public partial class Wa2PhoneUi
         var column = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         scroll.AddChild(column);
         Wa2MenuColumn.BalanceNativeScrollbar(scroll,column);
+        dialog.AddChild(new Wa2MobileTouchList {Scroll=scroll,Buttons=()=>column.GetChildren().OfType<BaseButton>().ToArray(),
+            Active=dialog.IsVisible});
         if (message.Length > 0) column.AddChild(new Label { Text = message, AutowrapMode = TextServer.AutowrapMode.WordSmart });
         foreach (var value in rows)
         {

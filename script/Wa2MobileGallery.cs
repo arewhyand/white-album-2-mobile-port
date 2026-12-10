@@ -96,7 +96,7 @@ public partial class Wa2MobileGallery : Control
         _track.UserInteraction=_gridInput.CancelLayoutRestore;
         _track.GripChanged=_gridInput.SetScrollbarGrip;
         _tabInput=new Wa2MobileTouchList {Scroll=_tabs,Horizontal=true,Buttons=()=>_tabButtons.GetChildren().Cast<Wa2Button>().ToArray(),
-            Active=Active,ScrollGestureChanged=dragging=>{if(dragging)_tabReveal?.Kill();else SnapPageTabs();}};
+            Active=Active,ScrollGestureChanged=dragging=>{if(dragging)_tabReveal?.Kill();},ScrollSettled=SnapPageTabs};
         AddChild(_tabInput);
         foreach(Wa2Button tab in tabs.GetChildren())
         {

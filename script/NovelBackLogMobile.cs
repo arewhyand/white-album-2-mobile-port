@@ -128,6 +128,7 @@ public partial class NovelBackLogMenu
                 Buttons=()=>new[]{_previous,_next,_pageReplay},
                 Active=Active,ScrollGestureChanged=_contentTrack.SetScrollInteraction};
             AddChild(_pageInput);
+            _contentTrack.UserInteraction=_pageInput.StopMomentum;
             ScrollBar.Hide();
         }
         var content=MobileFrame.ContentArea;

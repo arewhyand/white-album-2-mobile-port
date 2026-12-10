@@ -261,6 +261,8 @@ internal static class Wa2FooterTexture
 public partial class BasePage
 {
     protected Wa2MobileMenuFrame MobileFrame;
+    internal float? MobileFooterTop=>MobileFrame is { } frame
+        ? (frame.GetGlobalTransform()*new Vector2(0,frame.Size.Y-frame.FooterHeight)).Y : null;
     private const float FooterExitWidth=68;
     private const float FooterEdgeInset=8;
     protected bool UsesControllerFooter=>_leftControllerFooter!=null && Wa2ControllerSettings.ControllerFooter;
@@ -286,23 +288,37 @@ public partial class BasePage
         using var atlas=state.Atlas.GetImage();
         atlas.Convert(Image.Format.Rgba8);
         var cell=(Vector2I)state.Region.Position;
-        int width=state.GetWidth()+ReturnCaptionExtension,height=state.GetHeight();
-        using var output=Image.CreateEmpty(width,height,false,Image.Format.Rgba8);
+        int height=state.GetHeight();
+        using var replayCaption=replay?ReplayCaption(atlas,cell,height):null;
+        int frameLeft=replayCaption?.GetWidth()??29+ReturnCaptionExtension;
+        int extension=frameLeft-29;
+        using var output=Image.CreateEmpty(state.GetWidth()+extension,height,false,Image.Format.Rgba8);
+        if(replayCaption!=null)
+            output.BlitRect(replayCaption,new Rect2I(Vector2I.Zero,replayCaption.GetSize()),Vector2I.Zero);
         output.BlitRect(atlas,new Rect2I(cell+new Vector2I(29,0),new Vector2I(state.GetWidth()-29,height)),
-            new Vector2I(29+ReturnCaptionExtension,0));
+            new Vector2I(frameLeft,0));
 
-        // Rotate only the down glyph. The outer pixels of the cell include
-        // frame glow in the held state, which must stay on the frame.
-        var glyphCell=new Rect2I(cell+new Vector2I(36,6),new Vector2I(13,13));
-        using var arrow=atlas.GetRegion(glyphCell);
-        arrow.Rotate90(ClockDirection.Clockwise);
-        var interior=new Rect2I(34+ReturnCaptionExtension,4,17,17);
-        output.FillRect(interior,Colors.Transparent);
-        var glyph=arrow.GetUsedRect();
-        if(glyph.HasArea())
-            output.BlitRect(arrow,glyph,interior.Position+(interior.Size-glyph.Size)/2);
-        if(!replay)
+        if(replay)
         {
+            // The original pressed state fills the square under the arrow.
+            // Rotate the insert intact so that fill and its opacity survive.
+            var inset=new Vector2I(35,4);
+            using var insert=atlas.GetRegion(new Rect2I(cell+inset,new Vector2I(15,15)));
+            insert.Rotate90(ClockDirection.Clockwise);
+            output.BlitRect(insert,new Rect2I(Vector2I.Zero,insert.GetSize()),inset+new Vector2I(extension,0));
+        }
+        else
+        {
+            // Rotate only the down glyph. The outer pixels of the cell include
+            // frame glow in the held state, which must stay on the frame.
+            var glyphCell=new Rect2I(cell+new Vector2I(36,6),new Vector2I(13,13));
+            using var arrow=atlas.GetRegion(glyphCell);
+            arrow.Rotate90(ClockDirection.Clockwise);
+            var interior=new Rect2I(34+extension,4,17,17);
+            output.FillRect(interior,Colors.Transparent);
+            var glyph=arrow.GetUsedRect();
+            if(glyph.HasArea())
+                output.BlitRect(arrow,glyph,interior.Position+(interior.Size-glyph.Size)/2);
             // EXIT supplies T, I and E. DEFAULT has the matching authored L
             // in the same face and baseline, with a cell for each state.
             using var defaults=Wa2Resource.GetTgaImage("sys_03030.tga").GetImage();
@@ -341,37 +357,41 @@ public partial class BasePage
             var inkBounds=tunedCaption.GetUsedRect();
             output.BlitRect(tunedCaption,inkBounds,
                 new Vector2I(ExitCaptionRight+ReturnCaptionExtension-inkBounds.Size.X,captionTop+inkBounds.Position.Y));
-            output.FixAlphaEdges();
-            return ImageTexture.CreateFromImage(output);
         }
-        // Align the clean caption to the original Exit ink rather than the
-        // hitbox. Use the mounted state texture's brighter stroke color.
-        using var exitInk=atlas.GetRegion(new Rect2I(cell,new Vector2I(29,24)));
-        var exitBounds=exitInk.GetUsedRect();
-        Color ink=Colors.Transparent;
-        for(int y=exitBounds.Position.Y;y<exitBounds.End.Y;y++)
-        for(int x=exitBounds.Position.X;x<exitBounds.End.X;x++)
-        {
-            var pixel=exitInk.GetPixel(x,y);
-            if(pixel.A*pixel.V>ink.A*ink.V)ink=pixel;
-        }
-
-        // Sample the supersampled text back to the original atlas density.
-        // Both words then receive the same filtering from the live buttons.
-        using var lettering=Wa2MenuTypography.RasterizeCapitals("REPLAY");
-        int inkHeight=exitBounds.Size.Y,inkWidth=Math.Min(38,Mathf.RoundToInt(inkHeight*lettering.GetWidth()/(float)lettering.GetHeight()));
-        lettering.Resize(inkWidth,inkHeight,Image.Interpolation.Lanczos);
-        int left=exitBounds.End.X+ReturnCaptionExtension-inkWidth,top=exitBounds.End.Y-inkHeight;
-        // Keep the ink color under the transparent pixels as well. Linear
-        // filtering across black transparent padding creates a dark fringe.
-        for(int y=0;y<24;y++)
-        for(int x=0;x<41;x++)
-        {
-            float coverage=x>=left && x<left+inkWidth && y>=top && y<top+inkHeight
-                ? lettering.GetPixel(x-left,y-top).A : 0;
-            output.SetPixel(x,y,new Color(ink.R,ink.G,ink.B,ink.A*coverage));
-        }
+        output.FixAlphaEdges();
         return ImageTexture.CreateFromImage(output);
+    }
+
+    private static Image ReplayCaption(Image exit,Vector2I exitCell,int height)
+    {
+        using var defaults=Wa2Resource.GetTgaImage("sys_03030.tga").GetImage();
+        defaults.Convert(Image.Format.Rgba8);
+        int defaultY=exitCell.Y;
+        using var bowl=Image.CreateEmpty(9,height,false,Image.Format.Rgba8);
+        // The upper half of the original D supplies the round bowl and stem
+        // for P. Reflect the bowl to close it without resizing the artwork.
+        bowl.BlitRect(defaults,new Rect2I(4,defaultY+12,9,4),new Vector2I(0,12));
+        for(int row=0;row<3;row++)
+            bowl.BlitRect(defaults,new Rect2I(4,defaultY+15-row,9,1),new Vector2I(0,16+row));
+        bowl.BlitRect(exit,new Rect2I(exitCell+new Vector2I(17,15),new Vector2I(3,8)),new Vector2I(0,15));
+
+        // Keep the native advances and baseline. These are atlas coordinates,
+        // and the completed word grows to its bitmap width before the frame.
+        const int r=0,e=9,p=17,l=26,a=35,y=44;
+        var caption=Image.CreateEmpty(y+10,height,false,Image.Format.Rgba8);
+        var bowlBounds=new Rect2I(Vector2I.Zero,bowl.GetSize());
+        caption.BlitRect(bowl,bowlBounds,new Vector2I(r,0));
+        caption.BlendRect(exit,new Rect2I(exitCell+new Vector2I(12,17),new Vector2I(5,6)),new Vector2I(r+4,17));
+        caption.BlitRect(exit,new Rect2I(exitCell,new Vector2I(8,height)),new Vector2I(e,0));
+        caption.BlitRect(bowl,bowlBounds,new Vector2I(p,0));
+        caption.BlitRect(defaults,new Rect2I(47,defaultY+12,4,7),new Vector2I(l,12));
+        caption.BlitRect(defaults,new Rect2I(47,defaultY+19,8,4),new Vector2I(l,19));
+        // Exclude the adjoining F at the tip of A and the adjoining T above L.
+        caption.BlitRect(defaults,new Rect2I(30,defaultY+12,9,7),new Vector2I(a+1,12));
+        caption.BlitRect(defaults,new Rect2I(29,defaultY+19,10,4),new Vector2I(a,19));
+        caption.BlendRect(exit,new Rect2I(exitCell+new Vector2I(8,12),new Vector2I(9,6)),new Vector2I(y,12));
+        caption.BlitRect(exit,new Rect2I(exitCell+new Vector2I(17,18),new Vector2I(3,5)),new Vector2I(y+3,18));
+        return caption;
     }
 
     protected bool UsesCompactRestoreFooter =>

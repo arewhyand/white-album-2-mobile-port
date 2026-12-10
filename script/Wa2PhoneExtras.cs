@@ -106,7 +106,7 @@ public partial class Wa2PhoneUi
         ("native_scene_layout","Scene layout",new[]{"Original framing","Portrait composition"}),
         ("native_low_power","Low Power Mode",new[]{"Follow System","On","Off"}),
         ("native_mix_audio","Allow other audio",new[]{"Off","On"}),
-        ("native_animations","Menu animations",new[]{"Off","Subtle","Standard"}),
+        ("native_animations","Menu animations",new[]{"Off","Subtle","Normal"}),
         ("native_tap_feedback","Touch feedback",new[]{"Off","Subtle snowflake","Larger snowflake"}),
         ("native_backdrop","Backdrop",new[]{"Plain","Soft scene colors","Winter ornaments"})
     };
@@ -176,7 +176,7 @@ public partial class Wa2PhoneUi
             2=>"Tap the double arrow to show the reading dock.",
             _=>"Keep the full White Album 2 dock visible."};
         if(action=="setting:"+Wa2StoryHaptics.Preference)row["detail"]="Feel selected story moments through gentle taps and vibration.";
-        if(action=="setting:"+Wa2Haptics.ControlPreference)row["detail"]="Feel a short pulse when holding a control or adjusting a slider.";
+        if(action=="setting:"+Wa2Haptics.ControlPreference)row["detail"]="Feel a short pulse when you hold a control or keep adjusting a slider.";
         if(action=="setting:read_per_translation")row["detail"]="Share read history across translations or track it separately for each one.";
         if(action=="setting:"+Wa2ChapterProgress.Preference)row["detail"]="Choose what occupied save slots show about reading progress.";
         if(action=="restore_notices")row["title"]="Dismissed notices";

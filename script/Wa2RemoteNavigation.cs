@@ -236,7 +236,7 @@ public partial class Wa2RemoteNavigation : Control
 
     public override void _Process(double delta)
     {
-        if(GodotObject.IsInstanceValid(_controllerDock) && (!_controllerDock.IsVisibleInTree() || Phone?.ControllerOwnsCanvas==false))
+        if(GodotObject.IsInstanceValid(_controllerDock) && (!_controllerDock.AcceptsInput || Phone?.ControllerOwnsCanvas==false))
             CloseControllerDock();
         var scope = ActiveScope();
         if(scope!=_scope)
@@ -711,7 +711,7 @@ public partial class Wa2RemoteNavigation : Control
             var direction=DpadDirection(button.ButtonIndex);
             if(direction!=Vector2I.Zero)
             {
-                _heldSetting=null;
+                if(direction.X!=0)_heldSetting=null;
                 MoveControllerFocus(direction.X,direction.Y);
                 if(direction.X!=0 && !extras)BeginSettingRepeat(button.Device,button.ButtonIndex,direction.X);
                 else BeginNavigationRepeat(button.Device,button.ButtonIndex,direction);
@@ -726,7 +726,8 @@ public partial class Wa2RemoteNavigation : Control
     private void BeginNavigationRepeat(int device,JoyButton? button,Vector2I direction)
     {
         var scope=ActiveScope();
-        if(scope==null || scope is UIConfirm or Wa2ControllerAssignment or Wa2HudEditor { ControllerAdjusting:true })return;
+        if(scope==null || scope is UIConfirm or Wa2ControllerAssignment or Wa2HudEditor { ControllerAdjusting:true } ||
+            direction.Y!=0 && ControllerSliderAdjusting(scope))return;
         _heldNavigation=(scope,SettingsPage(scope),device,button,direction);
         _verticalHoldTime=0;
         _nextVerticalStep=Wa2SettingFocus.RepeatDelay;
@@ -989,7 +990,11 @@ public partial class Wa2RemoteNavigation : Control
         }
         if(UseConfigurationNavigation(scope))
         {
-            if(dy!=0)_heldSetting=null;
+            if(dy!=0)
+            {
+                if(ControllerSliderAdjusting(scope))return;
+                _heldSetting=null;
+            }
             MoveThroughSettings(scope,buttons,dx,dy);
             return;
         }
@@ -1066,7 +1071,12 @@ public partial class Wa2RemoteNavigation : Control
 
     private void ControllerBack()
     {
-        if(GodotObject.IsInstanceValid(_controllerDock)){CloseControllerDock();return;}
+        if(GodotObject.IsInstanceValid(_controllerDock))
+        {
+            bool closesDock=_controllerDock.AcceptsInput;
+            CloseControllerDock();
+            if(closesDock)return;
+        }
         EndConfirm(false);
         var scope=ActiveScope();
         if(scope is Wa2SetupPage setup){setup.Close();return;}

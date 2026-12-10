@@ -149,6 +149,12 @@ public partial class Wa2UiMgr : Control
 		LoadSaveMenu.Open(DataMode.Load);
 		PushOverlay(LoadSaveMenu);
 	}
+	internal void OpenImportMenu(Wa2SaveTransfer.Draft draft)
+	{
+		if(UiQueue.Contains(LoadSaveMenu))return;
+		LoadSaveMenu.OpenImport(draft);
+		PushOverlay(LoadSaveMenu);
+	}
 	public void OpenConfirm(string text1, string text2, bool confirm, Action action)
 	{
 		if (!confirm && string.IsNullOrEmpty(text2))

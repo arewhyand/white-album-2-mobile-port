@@ -45,6 +45,7 @@ public partial class Wa2DramaPlayer : Control
     private int _seekGestureRevision;
     private int _seekFeedbackSegment;
     private float _seekPressX;
+    private ulong _seekHoldStarted;
     private float? _pausedPosition;
     public double PlaybackPosition=>_pausedPosition??_audio.GetPlaybackPosition();
     private double _tick;
@@ -203,6 +204,11 @@ public partial class Wa2DramaPlayer : Control
             PatchMarginTop=34,PatchMarginBottom=10,MouseFilter=MouseFilterEnum.Ignore};AddChild(_information);
         _captionScroll=new ScrollContainer {HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,VerticalScrollMode=ScrollContainer.ScrollMode.Auto};
         AddChild(_captionScroll);
+        var captionBar=_captionScroll.GetVScrollBar();
+        var captionFade=new Wa2MobileBacklogTrack {Bar=captionBar,Indicator=captionBar,MouseFilter=MouseFilterEnum.Ignore,Active=CanInteract};
+        AddChild(captionFade);
+        AddChild(new Wa2MobileTouchList {Scroll=_captionScroll,Active=CanInteract,
+            ScrollGestureChanged=captionFade.SetScrollInteraction,ScrollAttempt=captionFade.FlashScrollIndicator});
         _captions=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};_captions.AddThemeConstantOverride("separation",2);_captionScroll.AddChild(_captions);
         _status=Caption();_status.Text="";_captions.AddChild(_status);
         _dialogue=Caption();_dialogue.Name="DramaCaption";_captions.AddChild(_dialogue);_dialogue.Hide();
@@ -597,6 +603,7 @@ public partial class Wa2DramaPlayer : Control
         _seekGestureCanceled=false;
         _seekFeedbackSegment=-1;
         _seekPressX=_seek.GetLocalMousePosition().X;
+        _seekHoldStarted=Time.GetTicksMsec();
         int revision=++_seekGestureRevision;
         if(!_usesMobileLayout)return;
         await ToSignal(GetTree().CreateTimer(Wa2Haptics.HoldDelaySeconds,ignoreTimeScale:true),SceneTreeTimer.SignalName.Timeout);
@@ -616,8 +623,8 @@ public partial class Wa2DramaPlayer : Control
             SeekTo(value);
             return;
         }
-        if(!_usesMobileLayout || !CanInteract() || !_seek.Editable ||
-            Math.Abs(_seek.GetLocalMousePosition().X-_seekPressX)<8 && _seekFeedbackSegment<0)return;
+        if(!_usesMobileLayout || !CanInteract() || !_seek.Editable || !Wa2Haptics.HasHeldSince(_seekHoldStarted) ||
+            Math.Abs(_seek.GetLocalMousePosition().X-_seekPressX)<Wa2Haptics.HoldSlop && _seekFeedbackSegment<0)return;
         // Use positions across the track. A long chapter would otherwise
         // try to vibrate for every quarter-second crossed during a scrub.
         int segment=Math.Min(19,(int)(_seek.Ratio*20));

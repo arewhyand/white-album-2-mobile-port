@@ -38,6 +38,8 @@ public partial class LoadSaveMenu : BasePage
   public int _pageNum = 0;
 
   private DataMode _mode;
+  private Wa2SaveTransfer.Draft _importDraft;
+  private bool Importing => _importDraft != null;
   private DataSlot[] _slots;
   public DataSlot GetSlot(int index)=>_mobileSlots==null?_slots[index]:_mobileSlots[_pageNum*_slots.Length+index];
   private int _newDataIdx;
@@ -146,6 +148,11 @@ public partial class LoadSaveMenu : BasePage
     if(!CanInteractWithSlots() || !slot.Visible)return;
     int selectedSlot=slot.SlotIndex;
     if(_mobileSlots!=null)LoadMobileSavePage(selectedSlot/_slots.Length);
+    if (_importDraft is { } draft)
+    {
+      SelectImportSlot(slot, draft);
+      return;
+    }
     if (_mode == DataMode.Save)
     {
 
@@ -166,7 +173,7 @@ public partial class LoadSaveMenu : BasePage
   }
   private void ConfirmDelete(DataSlot slot)
   {
-    if(!CanInteractWithSlots() || !slot.HasMobileSave)return;
+    if(Importing || !CanInteractWithSlots() || !slot.HasMobileSave)return;
     int selectedSlot=slot.SlotIndex;
     slot.SetMobileSlotSelected(true);
     slot.OnClick();
@@ -236,9 +243,16 @@ public partial class LoadSaveMenu : BasePage
   }
 
   public void Open(DataMode mode)
+    => Open(mode, null);
+
+  internal void OpenImport(Wa2SaveTransfer.Draft draft)
+    => Open(DataMode.Load, draft);
+
+  private void Open(DataMode mode, Wa2SaveTransfer.Draft draft)
   {
     base.Open();
     _mode = mode;
+    _importDraft = draft;
     if (_mode == DataMode.Save)
     {
       PageTop.Texture = ResourceLoader.Load<Texture2D>("res://assets/grp/sys_01000.png");
@@ -250,6 +264,61 @@ public partial class LoadSaveMenu : BasePage
     _newDataIdx = GetNewDataIdx();
     if(MobileFrame!=null) {MobileFrame.Header=PageTop.Texture;MobileFrame.QueueRedraw();}
     UpdatePage();
+  }
+
+  public override void OnCloseAnimationFinished()
+  {
+    _importDraft = null;
+    base.OnCloseAnimationFinished();
+  }
+
+  private void SelectImportSlot(DataSlot slot, Wa2SaveTransfer.Draft draft)
+  {
+    int index = slot.SlotIndex;
+    string destination = _engine.GameSav.GetSlotPath(index);
+    try
+    {
+      string fingerprint = Wa2SaveTransfer.Fingerprint(destination);
+      if (fingerprint.Length == 0)
+      {
+        PlaceImportedSave(draft, index, destination, fingerprint);
+        return;
+      }
+      slot.SetMobileSlotSelected(true);
+      _engine.UiMgr.OpenConfirm(
+        Wa2MenuText.Local($"Replace save in slot {index + 1:00}?", $"スロット {index + 1:00} を上書きしますか？"),
+        "", true, () => PlaceImportedSave(draft, index, destination, fingerprint));
+    }
+    catch (System.Exception ex) when (ex is System.IO.IOException or System.IO.InvalidDataException or System.UnauthorizedAccessException)
+    {
+      ShowImportFailure(ex);
+    }
+  }
+
+  private void PlaceImportedSave(Wa2SaveTransfer.Draft draft, int index, string destination, string fingerprint)
+  {
+    if (!ReferenceEquals(_importDraft, draft)) return;
+    try
+    {
+      Wa2SaveTransfer.Place(destination, draft, fingerprint);
+    }
+    catch (System.Exception ex) when (ex is System.IO.IOException or System.IO.InvalidDataException or System.UnauthorizedAccessException)
+    {
+      ShowImportFailure(ex);
+      return;
+    }
+    _importDraft = null;
+    _newDataIdx = GetNewDataIdx();
+    UpdatePage();
+    _engine.SoundMgr.PlaySysSe(Wa2Resource.GetSeStream(9015));
+    _engine.UiMgr.OpenNotice(Wa2MenuText.Local($"Save imported into slot {index + 1:00}.", $"スロット {index + 1:00} に取り込みました。"));
+  }
+
+  private void ShowImportFailure(System.Exception error)
+  {
+    ClearSlotSelection();
+    _engine.UiMgr.OpenNotice(error is System.IO.InvalidDataException ? error.Message :
+      Wa2MenuText.Local("The save could not be imported. Try another slot.", "セーブデータを取り込めませんでした。別のスロットを選んでください。"));
   }
 
   public void UpdatePage()

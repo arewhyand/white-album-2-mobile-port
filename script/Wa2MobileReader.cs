@@ -35,6 +35,7 @@ public partial class Wa2MobileReader : Control
     private static readonly Color BookSpeakerTint=Color.Color8(156,221,234);
     private int _historyCount,_bookStartSegment;
     private VScrollBar _bar;
+    private readonly Wa2ScrollMomentum _momentum=new();
     private Wa2MobileBacklogTrack _track;
     private (Wa2Label Label, Wa2Label.ScrollAnchor Text)? _layoutAnchor;
     private double _layoutAnchorValue;
@@ -85,6 +86,7 @@ public partial class Wa2MobileReader : Control
     public void Initialize(Wa2EngineMain engine,Action advance,Action openBacklog,Action<Node> startHoldAction)
     {
         _engine=engine;_advance=advance;_openBacklog=openBacklog;_startHoldAction=startHoldAction;TopLevel=true;MouseFilter=MouseFilterEnum.Stop;
+        SetProcess(false);
         engine.AdvMain.FitsReadingPage=ContinuationFitsPage;
         VisibilityChanged+=()=>{if(!IsVisibleInTree())CancelPointers();};
         _holdTimer = new Timer { OneShot = true, WaitTime = .6, IgnoreTimeScale = true };
@@ -115,8 +117,9 @@ public partial class Wa2MobileReader : Control
         _sampleName=new Wa2Label {Visible=false};AddChild(_sampleName);
         _marker=new TextureRect {ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,MouseFilter=MouseFilterEnum.Ignore};_clip.AddChild(_marker);
         _bar=new VScrollBar {Visible=false,Step=1};AddChild(_bar);
+        Wa2ScrollEdges.Attach(_clip,_bar);
         _track=new Wa2MobileBacklogTrack {Bar=_bar,Atlas=Wa2Resource.GetTgaImage("sys_00030.tga"),
-            UserInteraction=StopAutoForReading};AddChild(_track);
+            UserInteraction=()=>{StopMomentum();StopAutoForReading();}};AddChild(_track);
         _track.Active=OwnsReaderInput;
         _bar.ValueChanged+=_=>{ApplyScroll();_track.QueueRedraw();};
         _bar.Changed+=_track.QueueRedraw;
@@ -678,10 +681,23 @@ public partial class Wa2MobileReader : Control
 
     private void CancelPointers()
     {
+        StopMomentum();
         if (_touchGesture != TouchGesture.None) StopHeldAction();
         _touchGesture=TouchGesture.None;
         _mousePressed=false;
         _track?.ReleaseGrip();
+    }
+
+    private void StopMomentum()
+    {
+        _momentum.Stop();
+        SetProcess(false);
+    }
+
+    public override void _Process(double delta)
+    {
+        if(!OwnsReaderInput() || _book || Wa2ControllerSettings.ActiveDevice.HasValue ||
+            !_momentum.Owns(_bar) || !_momentum.Advance(_bar))StopMomentum();
     }
 
     private void StartHeldAction()
@@ -711,6 +727,7 @@ public partial class Wa2MobileReader : Control
         StopHeldAction();
         _touchGesture=TouchGesture.None;
         if(touch.Canceled)return;
+        if(gesture==TouchGesture.Scroll && !_book && _momentum.Release(_bar))SetProcess(true);
         if(gesture==TouchGesture.Pending && offset.Length()<8)
         {
             if(!_outsidePress || TapAnywhere && Time.GetTicksMsec()-_outsidePressTime<OutsideTapLimitMs)Tap();
@@ -728,6 +745,9 @@ public partial class Wa2MobileReader : Control
 
     public override void _Input(InputEvent input)
     {
+        if(_momentum.Gliding && (Wa2ScrollMomentum.Interrupts(input) ||
+            input is InputEventScreenTouch {Pressed:true} finger && !_HasPoint(GetGlobalTransformWithCanvas().AffineInverse()*finger.Position)))
+            StopMomentum();
         if(_touchGesture==TouchGesture.None || input is not (InputEventScreenTouch or InputEventScreenDrag))return;
         if(!OwnsReaderInput() || GetGlobalRect()!=_touchOrigin)
         {
@@ -780,7 +800,9 @@ public partial class Wa2MobileReader : Control
             if(_touchGesture==TouchGesture.Scroll && !_book)
             {
                 StopAutoForReading();
-                _bar.Value-=(toLocal.BasisXform(drag.Relative)).Y;
+                float amount=-toLocal.BasisXform(drag.Relative).Y;
+                _bar.Value+=amount;
+                _momentum.Sample(amount);
             }
         }
     }
@@ -794,12 +816,16 @@ public partial class Wa2MobileReader : Control
             _mousePressed=false;
             if(touch is {Index:0,Pressed:true,Canceled:false})
             {
+                bool interruptedBounce=Wa2ScrollEdges.Interrupt(_bar);
+                bool interrupting=_momentum.Gliding || interruptedBounce;
+                StopMomentum();
+                _momentum.Begin();
                 _down=touch.Position;
                 _outsidePress=!new Rect2(Vector2.Zero,Size).HasPoint(_down);
                 _outsidePressTime=Time.GetTicksMsec();
                 _touchOrigin=GetGlobalRect();
-                _touchGesture=TouchGesture.Pending;
-                if(!_outsidePress && !_engine.Prefs.Placement.Editing)_holdTimer.Start();
+                _touchGesture=interrupting?TouchGesture.Scroll:TouchGesture.Pending;
+                if(!interrupting && !_outsidePress && !_engine.Prefs.Placement.Editing)_holdTimer.Start();
             }
             AcceptEvent();
         }
@@ -809,7 +835,7 @@ public partial class Wa2MobileReader : Control
             {
                 if(mouse.Pressed)
                 {
-                    _down=mouse.Position;_mousePressed=true;_mouseDragged=false;
+                    _down=mouse.Position;_mousePressed=true;_mouseDragged=Wa2ScrollEdges.Interrupt(_bar);
                     _outsidePress=!new Rect2(Vector2.Zero,Size).HasPoint(_down);
                     _outsidePressTime=Time.GetTicksMsec();
                 }

@@ -90,8 +90,11 @@ public partial class Wa2RemoteNavigation
         return buttons.FirstOrDefault(button=>button is not Wa2SettingFocus { IsTabGroup:true })??buttons[0];
     }
 
+    private bool ControllerSliderAdjusting(Control scope)=>scope is OptionsMenu && _heldSetting!=null;
+
     private void MoveThroughSettings(Control scope,List<BaseButton> buttons,int dx,int dy)
     {
+        if(scope is OptionsMenu { SliderAdjusting:true })return;
         int current=buttons.IndexOf(_focused);
         _scope=scope;
         _activeSettingsPage=SettingsPage(scope);
@@ -199,10 +202,7 @@ public partial class Wa2RemoteNavigation
         if(setting.Meter!=null)
         {
             if(dx==0)return false;
-            var previous=EditedChoice(setting);
             _meterDirection=dx;
-            var nextArrow=EditedChoice(setting);
-            if(nextArrow!=previous)nextArrow?.PlayHoverCue();
             setting.Adjust(dx);
             return true;
         }
@@ -251,7 +251,7 @@ public partial class Wa2RemoteNavigation
         }
         _settingHoldTime+=delta;
         if(_settingHoldTime<_nextSettingStep)return;
-        held.Target.Adjust(held.Direction);
+        held.Target.Adjust(held.Direction,_settingHoldTime);
         _nextSettingStep=_settingHoldTime+Wa2SettingFocus.RepeatInterval(_settingHoldTime);
     }
 

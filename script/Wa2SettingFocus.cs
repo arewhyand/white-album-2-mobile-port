@@ -68,7 +68,7 @@ internal partial class Wa2SettingFocus : BaseButton
         return Choices.FirstOrDefault(choice=>IsEnabled(choice) && choice.ButtonPressed)??Choices.FirstOrDefault(IsEnabled);
     }
 
-    internal void Adjust(int direction)
+    internal void Adjust(int direction,double heldSeconds=0)
     {
         if(Meter!=null)
         {
@@ -77,7 +77,8 @@ internal partial class Wa2SettingFocus : BaseButton
             {
                 double previous=Meter.Value;
                 Meter.Value+=direction*MeterStep;
-                if(Meter.Value!=previous)Wa2Haptics.Adjust();
+                if(Meter.Value!=previous && heldSeconds>=Wa2Haptics.HoldDelaySeconds)Wa2Haptics.Adjust();
+                if(heldSeconds==0 || Meter.Value!=previous)Choices[arrow].OnClick();
                 Scrubber?.ShowCurrent();
             }
             return;

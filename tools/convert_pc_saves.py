@@ -130,9 +130,9 @@ def parse_pc(data):
         if any(data[start:start+53648]):
             raise ValueError('Nested PC script stack is not supported')
     script = data[0x203d8:0x203e0].split(b'\0', 1)[0].decode('ascii')
-    if not re.fullmatch(r'[123]\d{3}(?:_\d{3})?', script):
+    if not re.fullmatch(r'[123][0-9]{3}(?:_[0-9]{1,3})?', script):
         raise ValueError('Unsupported or missing main-game script')
-    if u32(data, 0x1c01c) not in (131, 209):
+    if u32(data, 0x1c01c) not in (0x82, 0x83, 0x85, 0xd1):
         raise ValueError('Only stable dialogue and route-choice snapshots are supported')
     # Native local values at nonzero call depth cannot be represented by this port.
     for offset in (0x1d594, 0x1dc14):
@@ -310,9 +310,10 @@ def convert(data, scripts):
     out += ints(0, state['bg_type'], 0, 0, 0, 0)
     bgm_channel = next((i for i in range(4) if s(963+i) and s(959+i) >= 0), None)
     out += ints(s(959+bgm_channel), s(967+bgm_channel), s(971+bgm_channel)) if bgm_channel is not None else ints(-1, 0, 255)
-    out += ints(u32(data, 0x1c050) if u32(data, 0x1c01c) == 131 else 0)
+    function = u32(data, 0x1c01c)
+    out += ints(u32(data, 0x1c050) if function in (0x82, 0x83, 0x85) else 0)
     out += bytes(16)  # Transient transition effect is not part of the stable scene.
-    out += ints(struct.unpack_from('<H', data, STATE+538)[0], 2) + b'\0'
+    out += ints(struct.unpack_from('<H', data, STATE+538)[0], 1 if function == 0x82 else 2) + b'\0'
     loops = [(i, s(991+i), s(1023+i)) for i in range(10) if s(975+i) and s(1007+i)]
     out += ints(len(loops))
     for channel, sound, volume in loops: out += ints(channel, sound, volume) + b'\1'

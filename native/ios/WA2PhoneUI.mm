@@ -1875,7 +1875,7 @@ static NSDictionary *WA2PhonePreferences(void) {
                 WA2Enqueue([NSString stringWithFormat:@"phone_applied:%@:%ld",action,(long)index]);
         }];
     } else if ([action isEqual:@"native_animations"]) {
-        [self options:@"Animations" choices:@[@"Off", @"Subtle", @"Standard"] handler:^(NSInteger index) {
+        [self options:@"Animations" choices:@[@"Off", @"Subtle", @"Normal"] handler:^(NSInteger index) {
             [WA2Phone applyPhonePreference:@"native_animations" index:index];
         }];
     } else if ([action isEqual:@"native_tap_feedback"]) {

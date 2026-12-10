@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 using Godot;
 using System;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using GDict=Godot.Collections.Dictionary;
@@ -19,11 +18,9 @@ public partial class Wa2PhoneUi
     private static readonly Wa2ProgressTransfer ProgressFiles = new(
         Wa2Def.CgSlot.SelectMany(group=>group), Wa2Def.BgmSlot, Wa2Def.SceneSlots.Select(scene=>scene.Item5));
     private TransferRequest _pendingSaveTransfer;
-    private Wa2SaveTransfer.Draft _incomingSave;
     private (Wa2GlobalProgress Profile,byte[] Data)? _incomingProgress;
     private Wa2GlobalProgress _pendingProgressReset;
     private Wa2EngineMain _pendingFactoryReset;
-    private (int slot,string fingerprint)? _replaceSave;
     private bool OnTransferPage => _modal!=null && (SharedExtras?.PageTitle==TransferTitle || _voiceOver);
     private static bool CanTransferProgress(Wa2EngineMain game) =>
         game?.SysSav!=null && Wa2GameData.Current?.IsSpecialContents==false;
@@ -35,13 +32,10 @@ public partial class Wa2PhoneUi
         if(group.Length>0)row["group"]=group;
         return row;
     }
-    private static string TransferDate(DateTime date)=>date.ToString("yyyy/MM/dd  HH:mm",CultureInfo.InvariantCulture);
     private static string SlotLabel(int slot)=>Wa2MenuText.Local($"Slot {slot+1:00}",$"スロット {slot+1:00}");
     private void ShowTransferPage(GArray rows,string body)=>Present(TransferTitle,rows,body,animateRefresh:true);
     private void ShowTransferHome(string status="")
     {
-        _incomingSave=null;
-        _replaceSave=null;
         _incomingProgress=null;
         _pendingProgressReset=null;
         _pendingFactoryReset=null;
@@ -63,17 +57,6 @@ public partial class Wa2PhoneUi
         if(_launcher!=null && (IsNativeMobile || Wa2UiInspection.Enabled))
             rows.Add(TransferRow("Reset all app data","save_transfer:factory-reset","Reset","Erase all saves, progress and settings for every profile.","All profiles"));
         ShowTransferPage(rows,status);
-    }
-    private void ShowTransferReview(Wa2EngineMain game)
-    {
-        if(_incomingSave==null)return;
-        var rows=new GArray();
-        int free=Enumerable.Range(0,100).FirstOrDefault(i=>!ReaderSaveStore.HasCandidate(game.GameSav.GetSlotPath(i)),-1);
-        if(free>=0) rows.Add(TransferRow(Wa2MenuText.Local($"Empty slot {free+1:00}",$"空きスロット {free+1:00}"),$"save_transfer:slot:{free}","Import","Use the first available slot."));
-        rows.Add(TransferRow("Choose a numbered slot","save_transfer:pages","Choose"));
-        rows.Add(TransferRow("Cancel import","save_transfers","Back"));
-        ShowTransferPage(rows,Wa2MenuText.Local("Saved ","セーブ日時 ")+TransferDate(_incomingSave.SavedAt)+
-            "\nChoose a slot to import this save.");
     }
     private void StartSaveTransfer(Wa2EngineMain game,TransferKind kind,int exportSlot=0)
     {
@@ -97,7 +80,7 @@ public partial class Wa2PhoneUi
                 Wa2SaveTransfer.Export(source,file,Wa2GameData.Current.SaveProfile,Wa2Resource.LoadFileBuffer);
             }
             else if(kind==TransferKind.ExportProgress)ProgressFiles.Export(game.SysSav,file);
-            else {_incomingSave=null;_replaceSave=null;_incomingProgress=null;}
+            else _incomingProgress=null;
             PlatformRequest(new GDict {
                 ["platformAction"]=request.Import?"native_import_save":"native_export_save",
                 ["request"]=id,["path"]=file,["limit"]=request.Progress?Wa2ProgressTransfer.WindowsSize:Wa2SaveTransfer.FileLimit
@@ -142,9 +125,9 @@ public partial class Wa2PhoneUi
             else if(request.Import)
             {
                 var data=Wa2GameData.Current;
-                _incomingSave=Wa2SaveTransfer.Review(request.File,data.SaveProfile,Wa2Resource.LoadFileBuffer,
+                var draft=Wa2SaveTransfer.Review(request.File,data.SaveProfile,Wa2Resource.LoadFileBuffer,
                     data.IsSpecialContents?null:name=>Wa2Resource.FileDic.ContainsKey(name.ToLowerInvariant()));
-                ShowTransferReview(game);
+                OpenSharedSaves(false, draft);
             }
             else
             {
@@ -197,48 +180,13 @@ public partial class Wa2PhoneUi
                     ConfirmFactoryReset(game);break;
                 case "factory-reset-confirm" when _voiceOver && _pendingFactoryReset==game:
                     RunFactoryReset(game);break;
-                case "review": _replaceSave=null;ShowTransferReview(game);break;
-                case "pages" when _incomingSave!=null:
-                    var pages=new GArray(Enumerable.Range(0,10).Select(i=>Variant.From(
-                        TransferRow(Wa2MenuText.Local($"Slots {i*10+1:00} to {i*10+10:00}",$"スロット {i*10+1:00} ～ {i*10+10:00}"),
-                            $"save_transfer:page:{i}","View"))));
-                    pages.Add(TransferRow("Import review","save_transfer:review","Back"));
-                    ShowTransferPage(pages,"Choose a group of slots.");
-                    break;
-                case "page" when _incomingSave!=null && index is >=0 and <10:
-                    var slots=new GArray(Enumerable.Range(index*10,10).Select(i=>{
-                        bool occupied=ReaderSaveStore.HasCandidate(game.GameSav.GetSlotPath(i));
-                        return Variant.From(TransferRow(SlotLabel(i),$"save_transfer:slot:{i}",occupied?"Review":"Import",occupied?"In use":"Empty"));
-                    }));
-                    slots.Add(TransferRow("Slot groups","save_transfer:pages","Back"));
-                    ShowTransferPage(slots,"Choose a destination. Replacing an existing save requires confirmation.");
-                    break;
-                case "slot" when _incomingSave!=null && index>=0:
-                    var stamp=Wa2SaveTransfer.Fingerprint(game.GameSav.GetSlotPath(index));
-                    if(stamp.Length==0)PlaceTransfer(game,index,stamp);
-                    else
-                    {
-                        _replaceSave=(index,stamp);
-                        ShowTransferPage(new GArray {
-                            TransferRow(Wa2MenuText.Local($"Replace slot {index+1:00}",$"スロット {index+1:00} を上書き"),$"save_transfer:replace:{index}","Replace"),
-                            TransferRow("Keep this slot","save_transfer:review","Back")
-                        },"Replace this save? The previous valid save will be kept as a recovery copy. Your story will stay where it is.");
-                    }
-                    break;
-                case "replace" when _incomingSave!=null && _replaceSave is { } target && target.slot==index:
-                    _replaceSave=null;
-                    PlaceTransfer(game,index,target.fingerprint);
-                    break;
             }
         }
         catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            _replaceSave=null;
             string details=ex is InvalidDataException?ex.Message:"The save file could not be transferred. Try again or choose another slot.";
             if(action.StartsWith("progress-",StringComparison.Ordinal))
                 ShowTransferHome(ex is InvalidDataException?ex.Message:"Could not update gallery and ending progress.");
-            else if(_incomingSave!=null)
-                ShowTransferPage(new GArray {TransferRow("Choose a slot again","save_transfer:review","Back")},details);
             else ShowTransferHome(details);
         }
         return true;
@@ -319,12 +267,6 @@ public partial class Wa2PhoneUi
         if(game.State==Wa2EngineMain.GameState.TITLE)game.UiMgr.TitleMenu.RefreshProgression();
         game.SoundMgr.PlaySysSe(Wa2Resource.GetSeStream(9015));
         ShowTransferHome(status);
-    }
-    private void PlaceTransfer(Wa2EngineMain game,int slot,string fingerprint)
-    {
-        Wa2SaveTransfer.Place(game.GameSav.GetSlotPath(slot),_incomingSave,fingerprint);
-        game.SoundMgr.PlaySysSe(Wa2Resource.GetSeStream(9015));
-        ShowTransferHome($"Save imported into slot {slot+1:00}. Open Load to read it.");
     }
 #if DEBUG
     internal (string Id,string Path) InspectedFileRequest=>

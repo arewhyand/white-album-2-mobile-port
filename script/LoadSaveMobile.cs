@@ -23,11 +23,12 @@ public partial class LoadSaveMenu
     private Wa2Button _previousPage,_nextPage;
     private TextureRect _pageCaption;
     private Wa2QuickSaveCard _quickCard;
+    private Wa2MenuSmallCaps _importInstructions;
     internal Wa2SettingFocus ControllerNumbered {get;private set;}
     internal Wa2SettingFocus ControllerQuick {get;private set;}
     internal bool HasControllerSaveGroups=>ControllerNumbered!=null;
     internal bool ControllerSaveBusy=>!CanInteractWithSlots();
-    internal string ControllerSavePageKey=>$"saves:{_mode}";
+    internal string ControllerSavePageKey=>Importing ? "saves:import" : $"saves:{_mode}";
     internal bool ControllerDeleteAvailable=>CanDeleteSave(GetViewport().GuiGetFocusOwner());
     private bool _savePadFooter;
     public Rect2 MobileScrollRect=>_saveScroll?.GetGlobalRect() ?? default;
@@ -64,7 +65,7 @@ public partial class LoadSaveMenu
             _saveListInput=new Wa2MobileTouchList {Scroll=_saveScroll,
                 Buttons=()=>_mobileSlots,
                 Active=CanInteractWithSlots,
-                CanLongPress=button=>((DataSlot)button).HasMobileSave,
+                CanLongPress=button=>!Importing && ((DataSlot)button).HasMobileSave,
                 LongPress=button=>ConfirmDelete((DataSlot)button),ScrollGestureChanged=_saveTrack.SetScrollInteraction,
                 ScrollAttempt=_saveTrack.FlashScrollIndicator};
             AddChild(_saveListInput);
@@ -85,10 +86,8 @@ public partial class LoadSaveMenu
                 }
             _saveTabInput=new Wa2MobileTouchList {Scroll=_tabScroll,Horizontal=true,Buttons=()=>Tabs.GetChildren().Cast<Wa2Button>().ToArray(),
                 Active=CanInteractWithSlots,
-                ScrollGestureChanged=dragging=>{
-                    if(dragging)_saveTabReveal?.Kill();
-                    else _tabScroll.ScrollHorizontal=Mathf.RoundToInt(_tabScroll.ScrollHorizontal/44f)*44;
-                }};
+                ScrollGestureChanged=dragging=>{if(dragging)_saveTabReveal?.Kill();},
+                ScrollSettled=()=>_tabScroll.ScrollHorizontal=Mathf.RoundToInt(_tabScroll.ScrollHorizontal/44f)*44};
             AddChild(_saveTabInput);
             var arrows=Wa2Resource.GetTgaImage("sys_01022.tga");
             for(int n=0;n<2;n++)
@@ -108,6 +107,9 @@ public partial class LoadSaveMenu
             _pageCaption=new TextureRect {ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,MouseFilter=MouseFilterEnum.Ignore};AddChild(_pageCaption);
             _quickCard=new Wa2QuickSaveCard { Name="QuickSaveCard",ActionMode=BaseButton.ActionModeEnum.Release };
             AddChild(_quickCard);_quickCard.Pressed+=OpenQuickSave;
+            _importInstructions=new Wa2MenuSmallCaps {Name="ImportSlotCaption",FontSize=15,
+                Centered=true,MouseFilter=MouseFilterEnum.Ignore,Visible=false};
+            AddChild(_importInstructions);
             ControllerNumbered=Wa2SettingFocus.Add(this,new Wa2SettingFocus {Name="ControllerNumberedSaves",Key="numbered",
                 AccessibilityName="Numbered saves",FocusFrame=_saveScroll,HighlightFrame=true,Choices=_mobileSlots,SelectedIndex=FirstVisibleSaveIndex},_saveScroll.GetIndex());
             ControllerQuick=Wa2SettingFocus.Add(this,new Wa2SettingFocus {Name="ControllerQuickSave",Key="quick",
@@ -265,6 +267,8 @@ public partial class LoadSaveMenu
         var quick=CenterPageControls(content,content.GetCenter().X,navY-44,Math.Min(228,_saveScroll.Size.X));
         _quickCard.Position=quick.Position;
         _quickCard.Size=quick.Size;
+        _importInstructions.Position=_pageCaption.Position;
+        _importInstructions.Size=_pageCaption.Size;
         float footerTop=_quickCard.Visible?quick.Position.Y:navY;
         float gap=_quickCard.Disabled?DataSlots.GetThemeConstant("v_separation"):6;
         float bottom=footerTop-gap;
@@ -365,7 +369,15 @@ public partial class LoadSaveMenu
     {
         if(_saveScroll==null)return;
         _quickCard.Refresh(_engine,_mode==DataMode.Save);
-        _quickCard.Visible=_mode==DataMode.Load || !_quickCard.Disabled;
+        _quickCard.Visible=!Importing && (_mode==DataMode.Load || !_quickCard.Disabled);
+        _pageCaption.Visible=!Importing;
+        _importInstructions.Visible=Importing;
+        _importInstructions.Text=Wa2GameData.Current?.Language switch {
+            "ja" => "取り込み先を選択",
+            "zh-Hans" => "选择导入存档位置",
+            "zh-Hant" => "選擇匯入存檔位置",
+            _ => "Choose Import Slot"
+        };
         LayoutMobileSaveFooter();
         MobileFrame.Header=PageTop.Texture;MobileFrame.QueueRedraw();
         GetNode<TextureRect>("MobileTitleBackdrop").Hide();
@@ -381,7 +393,7 @@ public partial class LoadSaveMenu
     }
     private void OpenQuickSave()
     {
-        if(!CanInteractWithSlots() || _quickCard.Disabled)return;
+        if(Importing || !CanInteractWithSlots() || _quickCard.Disabled)return;
         if(_mode==DataMode.Save)
         {
             if(_engine.CanSavePassage)_engine.UiMgr.OpenConfirm("Overwrite quick save?","File Saved",true,()=>SaveData(null));
@@ -391,7 +403,7 @@ public partial class LoadSaveMenu
             ()=>LoadSelected(_engine.GameSav.LoadQuickSave));
     }
 
-    private bool CanDeleteSave(Control target) => CanInteractWithSlots() &&
+    private bool CanDeleteSave(Control target) => !Importing && CanInteractWithSlots() &&
         (target==_quickCard && _quickCard is {Visible:true,Disabled:false} ||
          target is DataSlot {HasMobileSave:true,Disabled:false} slot && _saveScroll?.IsAncestorOf(slot)==true);
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2 Build 65
+
+- Improved scrolling across menus with momentum, tap-to-stop, and clearer cues when more content is available.
+- Improved Windows save compatibility. Imported saves now open the Load screen so you can choose a destination slot by touch or controller.
+- Refined menu layout, slider controls, and touch and controller feedback across the main game and Special Contents.
+
 ## 0.5.1 Build 64
 
 - Install your game files from a ZIP on your phone or transfer them from a computer on the same Wi-Fi network. Game Setup now makes it easier to check files and manage languages and translation patches.

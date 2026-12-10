@@ -8,9 +8,9 @@ The phone APK includes `arm64-v8a` and `armeabi-v7a` libraries. Android chooses 
 
 Build 61 shares reader and display settings between the main game and Special Contents in each language. A valid main-game settings file takes precedence. If the main profile has no settings, the companion's previous settings are used when available. Each edition keeps its own save slots and progression.
 
-The phone preset uses Godot's Mobile renderer and requires a compatible Vulkan graphics driver on either ABI. The emulator preset uses Godot's Compatibility renderer. Use hardware graphics (`-gpu host`) for the AVD on this Windows setup. SwiftShader failed a required canvas shader, and the API 35 emulator reported a Vulkan presentation error with both SwiftShader and host graphics.
+The phone preset uses Godot's Mobile renderer and requires a compatible Vulkan graphics driver on either ABI. The emulator preset uses Godot's OpenGL Compatibility renderer. On Windows, cold-boot the AVD with host graphics when switching from software graphics. SwiftShader can leave the app black when its canvas shaders fail to link. Disabling guest Vulkan for the emulator keeps the test on the OpenGL path.
 
-For the API 24 Google APIs x86_64 system image, use `-gpu host -feature GLESDynamicVersion` to expose the host's supported OpenGL ES version. The API 24 launch and foreground test passed with OpenGL ES 3.1 on this setup.
+Use `GLESDynamicVersion` to expose the host's supported OpenGL ES version. The Google APIs x86_64 images rendered Game Setup on API 24 and Special Contents on API 35 using OpenGL ES 3.1 on Windows.
 
 In Game Setup, choose Main game or Special Contents, then choose **Import game folder**. Select the folder prepared by `tools/prepare_game_data.py` or an equivalent local layout. For the main game, select the directory that contains `IC`. Use **Check files** to verify the selected edition and **Translations** to import a supported English patch.
 
@@ -66,14 +66,17 @@ Create and start a dedicated AVD. Keep the fixture archives and generated eviden
 
 ```powershell
 avdmanager create avd --name WA2-API35 --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
-emulator -avd WA2-API35 -gpu host
+emulator -avd WA2-API35 -port 5554 -gpu host -no-snapshot-load -feature GLESDynamicVersion,-Vulkan
 adb devices
-python tools/android_smoke.py build/WA2-Mobile-Emulator.apk --serial emulator-5554 --output ../android-evidence
+adb -s emulator-5554 shell getprop sys.boot_completed
+python tools/android_smoke.py build/WA2-Mobile-Emulator.apk --serial emulator-5554 --launch-timeout 240 --output ../android-evidence
 ```
+
+Start the smoke test once `sys.boot_completed` returns `1`. Use a free even port from 5554 through 5584, and use the matching serial in both commands. A cold Android 15 boot and first launch with imported data can each take a couple of minutes.
 
 The smoke test installs the debug APK, waits for a rendered WA2 frame, checks same-process foreground resume, captures both states, and records the app log. Exercise reading, saving and foreground recovery with isolated main-game and Special Contents fixtures. Copy iOS save fixtures before transfer testing. Use `tools/check_local.py` for shared regression checks.
 
-Install `system-images;android-24;google_apis;x86_64` and create a separate Pixel 2 AVD for the minimum API check. Start it with host graphics and `-feature GLESDynamicVersion`, then pass its serial to the same smoke command. Use ADB display overrides on a dedicated AVD for compact and tablet screen sizes. Record the actual dimensions and density with the screenshots.
+Install `system-images;android-24;google_apis;x86_64` and create a separate Pixel 2 AVD for the minimum API check. Use the same renderer flags and pass its serial to the smoke command. Use ADB display overrides on a dedicated AVD for compact and tablet screen sizes. Record the actual dimensions and density with the screenshots.
 
 ## Verifying Android updates
 

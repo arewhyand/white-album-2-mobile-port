@@ -135,6 +135,9 @@ public partial class Wa2Launcher
         var track=_phoneScroll.GetVScrollBar();
         var fade=new Wa2MobileBacklogTrack {Name="SetupScrollFade",Bar=track,Indicator=track,MouseFilter=MouseFilterEnum.Ignore};
         _phoneSetup.AddChild(fade);
+        _phoneSetup.AddChild(new Wa2MobileTouchList {Scroll=_phoneScroll,
+            Buttons=()=>_setupCaptions.Keys.ToArray(),Active=()=>_phoneScroll.IsVisibleInTree(),
+            ScrollGestureChanged=fade.SetScrollInteraction,ScrollAttempt=fade.FlashScrollIndicator});
         track.GuiInput+=input=>{if(input is InputEventMouseButton {Pressed:true} || input is InputEventScreenDrag)fade.FlashScrollIndicator();};
         track.AddThemeStyleboxOverride("scroll",new StyleBoxFlat
         {

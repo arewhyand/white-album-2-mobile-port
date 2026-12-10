@@ -25,6 +25,9 @@ public partial class Wa2LocalSaveMenu : PanelContainer
         column.AddChild(scroll);
         _slots = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         scroll.AddChild(_slots);
+        if(Wa2PhoneUi.IsEnabled)
+            AddChild(new Wa2MobileTouchList {Scroll=scroll,Buttons=()=>_slots.GetChildren().OfType<BaseButton>().ToArray(),
+                Active=()=>IsVisibleInTree() && Wa2EngineMain.Engine.UiMgr.UiQueue.TryPeek(out var top) && top==this});
         _status = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         column.AddChild(_status);
         var back = new Button { Text = "Back / 返回", CustomMinimumSize = Wa2UiMetrics.ButtonSize };

@@ -37,7 +37,9 @@ public partial class OptionsMenu
     private ScrollContainer _optionsScroll;
     private Wa2MobileBacklogTrack _optionsTrack;
     private Wa2MobileTouchList _optionsTouch;
+    private Wa2Button _heldMeterArrow;
     internal void ClearPointerMeter()=>_optionsTouch?.ClearPointerMeter();
+    internal bool SliderAdjusting=>_optionsTouch?.MeterAdjusting==true;
     private Vector2 _optionsViewport;
     private Rect2 _optionsSafe;
     private HBoxContainer[] _voiceRows;
@@ -88,14 +90,20 @@ public partial class OptionsMenu
 
         void Bind(Wa2Button button,int step)
         {
+            button.ClickStream??=AutoMaxBtnList.GetChild<Wa2Button>(0).ClickStream;
             int revision=0;
             bool repeated=false;
             button.Pressed+=()=>{if(!repeated)meter.Value+=step;repeated=false;};
-            button.ButtonUp+=()=>revision++;
+            button.ButtonUp+=()=>{
+                revision++;
+                if(_heldMeterArrow==button)_heldMeterArrow=null;
+            };
             button.ButtonDown+=async ()=>
             {
                 repeated=false;
                 if(!UsesSharedMobileLayout)return;
+                _heldMeterArrow=button;
+                _optionsTouch?.StopMomentum();
                 int press=++revision;
                 ulong started=Time.GetTicksMsec();
                 double wait=Wa2SettingFocus.RepeatDelay;
@@ -107,7 +115,7 @@ public partial class OptionsMenu
                     repeated=true;
                     double previous=meter.Value;
                     meter.Value+=step;
-                    if(meter.Value!=previous)Wa2Haptics.Adjust();
+                    if(meter.Value!=previous && Wa2Haptics.HasHeldSince(started))Wa2Haptics.Adjust();
                     ulong held=Time.GetTicksMsec()-started;
                     wait=Wa2SettingFocus.RepeatInterval(held/1000.0);
                 }
@@ -153,8 +161,9 @@ public partial class OptionsMenu
         _optionsTrack.Bar.Changed+=_optionsTrack.QueueRedraw;
         bool Active()=>Visible && !AnimationPlayer.IsPlaying() && !PageTransitionBusy &&
             _engine.UiMgr.UiQueue.Count>0 && _engine.UiMgr.UiQueue.Peek()==this;
-        _optionsTrack.Active=Active;
+        _optionsTrack.Active=()=>Active() && !SliderAdjusting;
         _optionsTouch=new Wa2MobileTouchList {Scroll=_optionsScroll,Buttons=()=>GetAllButtons(this).ToArray(),Active=Active,DimWhileDragging=true,
+            MeterArrowHeld=()=>IsInstanceValid(_heldMeterArrow) && _heldMeterArrow.IsVisibleInTree() && _heldMeterArrow.IsPressed(),
             ScrollGestureChanged=held=>{DimMobileMeters(held);_optionsTrack.SetScrollInteraction(held);},
             MeterAt=point=>_mobileRows[_page].Select(row=>row.Scrubber).FirstOrDefault(meter=>meter!=null &&
                 meter.IsVisibleInTree() && meter.GetGlobalRect().GrowIndividual(0,12,0,12).HasPoint(point))};
@@ -650,7 +659,7 @@ public partial class OptionsMenu
                         row.Qualifier.Size=new Vector2(labelInkWidth,13);
                     }
                 }
-                float controlX=stackedLabels ? 8 : labelW, controlY=stackedLabels ? 28 : 6;
+                float controlX=stackedLabels ? 8 : labelW, controlY=stackedLabels ? 28 : 0;
                 float firstControlX=controlX;
                 float controlWidth=width-controlX-8;
                 float extraHeight=0;
@@ -711,7 +720,7 @@ public partial class OptionsMenu
                 if(p!=2 && !stackedLabels)
                 {
                     var leader=row.Leader??=Wa2MobileSettingsRule.AddLeader(row.Root);
-                    leader.PlaceLeader(leaderColumn,firstControlX,CaptionCenter(row));
+                    AlignLandscapeLeader(row,leader,leaderColumn,firstControlX);
                 }
                 else row.Leader?.Hide();
                 if(p==2)
@@ -726,7 +735,8 @@ public partial class OptionsMenu
                     row.Buttons.Position=new Vector2(controlsX,0);
                     row.Buttons.Size=new Vector2(width-controlsX-8,MobileOptionHeight);
                     var leaders=_voiceLeaders[i];
-                    leaders.PlaceLeader(voiceColumn,controlsX,CaptionCenter(row));
+                    if(portrait)leaders.PlaceLeader(voiceColumn,controlsX,CaptionCenter(row));
+                    else AlignLandscapeLeader(row,leaders,voiceColumn,controlsX);
                     row.Root.Size=new Vector2(width,MobileOptionHeight+4);
                     y+=row.Root.Size.Y;
                 }
@@ -765,6 +775,15 @@ public partial class OptionsMenu
     private static float CaptionCenter(MobileRow row)=>row.Label.Position.Y+(row.Caption is { } caption?
         caption.Position.Y+caption.InkCenterY():Wa2MobileSettingsRule.TextureInkCenter(row.Label));
 
+    private static void AlignLandscapeLeader(MobileRow row,Wa2MobileSettingsRule leader,float column,float controlsX)
+    {
+        // The first line of controls also anchors rows that have a second
+        // line of buttons or a stacked meter beneath the toggle.
+        const float centerY=MobileOptionHeight/2;
+        row.Label.Position+=new Vector2(0,centerY-CaptionCenter(row));
+        leader.PlaceLeader(column,controlsX,centerY);
+    }
+
     private static float LayoutServiceOption(MobileRow row,float width,float? leaderColumn)
     {
         const float inset=8, labelHeight=28, gap=10;
@@ -782,7 +801,7 @@ public partial class OptionsMenu
         if(inline && leaderColumn is float start)
         {
             var leader=row.Leader??=Wa2MobileSettingsRule.AddLeader(row.Root);
-            leader.PlaceLeader(start,row.Buttons.Position.X,CaptionCenter(row));
+            AlignLandscapeLeader(row,leader,start,row.Buttons.Position.X);
         }
         else row.Leader?.Hide();
         float height=controlY+MobileOptionHeight+6;

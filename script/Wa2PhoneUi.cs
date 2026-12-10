@@ -155,7 +155,7 @@ public partial class Wa2PhoneUi : Node
         if (story && game.AdvMain.WaitSprite.SpriteFrames.GetFrameTexture(game.AdvMain.WaitSprite.Animation,
             game.AdvMain.WaitSprite.Frame) is AtlasTexture atlas)
             marker = new GArray { atlas.Region.Position.X, atlas.Region.Position.Y, atlas.Region.Size.X, atlas.Region.Size.Y };
-        var dockTouchRect=SharedDock?.Visible==true?SharedDock.TouchRect:default;
+        var dockTouchRect=SharedDock?.AcceptsInput==true?SharedDock.TouchRect:default;
         bool nativeReader=story && (_voiceOver || SharedReader?.Visible!=true && !_legacyUi);
         bool nativeBook=nativeReader && !game.NovelMode && layout.TryGetValue("fullScreenText",out var book) && book.AsBool();
         var displayedText=nativeBook?SharedReader?.Body??game.AdvMain.TextLabel:game?.AdvMain.TextLabel;
@@ -356,7 +356,8 @@ public partial class Wa2PhoneUi : Node
         // VoiceOver owns the accessible native dock along with the reader.
         // Its buttons must not lose their hit area to the canvas controls.
         bool accessible=metrics.TryGetValue("voiceOver",out var voiceOver) && voiceOver.AsBool();
-        ConfigureSharedDock(game,size,safe,hudArt,_hidden || (_modal!=null && !game.Prefs.Placement.Editing) || accessible);
+        bool sheetCoversDock=_modal!=null && !(_modal==SharedExtras && game.UiMgr.UiQueue.Contains(game.UiMgr.OptionsMenu));
+        ConfigureSharedDock(game,size,safe,hudArt,_hidden || sheetCoversDock && !game.Prefs.Placement.Editing || accessible);
         bool bookMode=metrics.TryGetValue("fullScreenText",out var fullText) && fullText.AsBool();
         float readerFont=metrics.TryGetValue("readerFont",out var font) ? font.AsSingle() : 19;
         ConfigureSharedReader(game,size,safe,hudArt,readerFont,_hidden || accessible,bookMode);
@@ -621,7 +622,6 @@ public partial class Wa2PhoneUi : Node
         game.UiMgr.BackLogMenu.EndReplay(_modal);
         if (game.UiMgr.UiQueue.Count > 0 && game.UiMgr.UiQueue.Peek() == _modal) game.UiMgr.UiQueue.Pop();
         _modal.QueueFree(); _modal = null; SharedExtras=null;
-        _incomingSave=null;_replaceSave=null;
         _incomingProgress=null;_pendingProgressReset=null;_pendingFactoryReset=null;
     }
 
@@ -1132,13 +1132,17 @@ public partial class Wa2PhoneUi : Node
         if(ui.UiQueue.Peek()==ui.UIConfirm && (_legacyUi || _hudEditor!=null || game.State==Wa2EngineMain.GameState.TITLE))
             ui.UIConfirm.ConfigureMobileViewport(size,safe);
     }
-    public void OpenSharedSaves(bool saving)
+    public void OpenSharedSaves(bool saving) => OpenSharedSaves(saving, null);
+
+    private void OpenSharedSaves(bool saving, Wa2SaveTransfer.Draft import)
     {
         var game=Wa2EngineMain.Engine;
         if(game==null || game.ReplayMode>0 || game.UiMgr.LoadSaveMenu.OperationInProgress || saving && !CanSave(game) || game.UiMgr.UiQueue.Count>0 && game.UiMgr.UiQueue.Peek()==game.UiMgr.LoadSaveMenu)return;
         game.StopAutoMode();game.StopSkip();Resume();Dismiss();_legacyUi=true;
         if(_screen.X>0)game.UiMgr.LoadSaveMenu.ConfigureMobileViewport(_screen,_safeArea);
-        if(saving)game.UiMgr.OpenSaveMenu();else game.UiMgr.OpenLoadMenu();
+        if(import!=null)game.UiMgr.OpenImportMenu(import);
+        else if(saving)game.UiMgr.OpenSaveMenu();
+        else game.UiMgr.OpenLoadMenu();
     }
     private void StartReaderHold(Node owner)
     {

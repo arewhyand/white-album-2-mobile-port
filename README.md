@@ -87,7 +87,7 @@ Japanese uses a separate save profile. Special Contents keeps separate saves and
 
 1. Copy an original Windows `.sav` file to your Android or iOS device.
 2. Open the main game with matching game files and translation. Go to **Options → Option 4 → Save transfers → Import a save → Browse** and select the `.sav`.
-3. Choose an empty slot and open it in **Load**.
+3. In the **Load** screen that opens, choose a numbered destination slot. If it already contains a save, the app asks before replacing it.
 
 Starting in 0.4.3, you can also bring over gallery unlocks and completed endings. Copy the Windows main game's `Sys.sav` and choose **Import Sys.sav** from the same **Save transfers** screen. Review the additions before merging them with your existing mobile progress.
 

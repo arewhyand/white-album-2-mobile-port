@@ -6,8 +6,8 @@ Select a compatible original Windows `.sav` in the app. The app converts the sav
 
 1. On Windows, locate and back up the saves from your own main-game installation. Numbered slots may be named `save_00.sav`, `save_01.sav`, and so on. `save_Q.sav` is the Windows quick save.
 2. Copy the save to a folder you can browse on your device. On Android, **Downloads** works. On iOS, use a location available in **Files**. Keep its `.sav` extension.
-3. Open **Main game** with game files and a translation that match the save. In **Options → Mobile → System → Save transfers**, select **Import a save → Browse** and pick the original `.sav`.
-4. Choose an empty numbered slot. Open **Load** and select that slot to check the scene and dialogue. The same steps import a compatible PC quick save into a numbered slot.
+3. Open **Main game** with game files and a translation that match the save. In **Options → Option 4 → Save transfers**, select **Import a save → Browse** and pick the original `.sav`.
+4. The **Load** screen opens for you to choose a numbered destination slot by touch or controller. If the slot already contains a save, confirm to replace it. Then open the imported save in **Load** to check the scene and dialogue. The same steps import a compatible PC quick save into a numbered slot.
 
 ## Supported saves
 
@@ -19,7 +19,7 @@ Select a compatible original Windows `.sav` in the app. The app converts the sav
 
 The separate Windows `Sys.sav` contains gallery and clear records. In the Windows Documents folder, look under `Leaf/WHITE ALBUM2`. Back up this file before copying it to your Android or iOS device.
 
-1. Open the main game in the mobile language profile you want to update. Choose **Options → Mobile → System → Save transfers** and find **Gallery & endings** below **Numbered saves**.
+1. Open the main game in the mobile language profile you want to update. Choose **Options → Option 4 → Save transfers** and find **Gallery & Progress** below **Numbered saves**.
 2. Select **Import Sys.sav → Browse** and pick the Windows file. Review the additions, then choose **Merge**. Import adds missing gallery items and story records. Existing mobile unlocks, numbered saves, settings, and read history are preserved.
 3. Use **Export Sys.sav** to create a Windows-format copy of the profile's gallery unlocks and story records. The file covers CG variations, music, scene replays, chapter clears and endings. Export only writes the file you save through the picker. Back up any existing Windows file before replacing it, since the export carries only these supported records.
 4. Choose **Reset progress** and confirm to clear those same unlocks and records in the active mobile main-game profile. Chapter and replay access can lock again. Numbered saves, Quick Save, read history and settings stay in place.

@@ -176,7 +176,6 @@ internal static class Wa2MenuText
         ["Left"]="左",
         ["Right"]="右",
         ["Menu animations"]="メニューの演出",
-        ["Standard"]="標準",
         ["Subtle"]="控えめ",
         ["Larger"]="大きめ",
         ["Low Power Mode"]="低電力モード",

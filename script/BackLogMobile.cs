@@ -2,6 +2,7 @@
 using Godot;
 using System;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 public partial class BackLogMenu
 {
@@ -76,6 +77,7 @@ public partial class BackLogMenu
                 Buttons=()=>BackLogItems.GetChildren().OfType<BackLogItem>().Where(item=>item.Visible).Select(item=>item.VoiceBtn).ToArray(),
                 Active=Active,ScrollGestureChanged=_scrollTouch.SetScrollInteraction};
             AddChild(_scrollInput);
+            _scrollTouch.UserInteraction=_scrollInput.StopMomentum;
         }
         // Keep the original column proportion of the screen, then fit it
         // inside the safe area. Applying the ratio to the inset width again
@@ -102,6 +104,7 @@ public partial class BackLogMenu
 
     private void ApplyHistoryFilter()
     {
+        _scrollInput.CancelGesture();
         bool hasFilter=_search?.Matches!=null;
         if(hasFilter && !_filtering)_unfilteredScroll=CaptureHistoryScroll();
         bool restore=_filtering && !hasFilter;
@@ -220,10 +223,23 @@ public partial class Wa2MobileBacklogTrack : Control
     private bool _dragging;
     private bool _touchOwnsGrip;
     private int _gripRevision;
-    private float _grabOffset;
+    private float _grabOffset,_lastDragY;
     private ulong _lastTouch;
+    private static readonly ConditionalWeakTable<VScrollBar,Wa2MobileBacklogTrack> NativeTracks=new();
+    private readonly Wa2ScrollMomentum _thumbMomentum=new();
+    private bool _nativeGrip,_nativeMotion;
+    private double _nativeValue;
+
+    internal static void EnsureNativeTracking(VScrollBar bar,Func<bool> active)
+    {
+        if(NativeTracks.TryGetValue(bar,out _))return;
+        bar.AddChild(new Wa2MobileBacklogTrack {Bar=bar,Indicator=bar,Active=active,
+            MouseFilter=MouseFilterEnum.Ignore});
+    }
+
     public override void _Ready()
     {
+        SetProcess(false);
         Resized+=ReleaseGrip;
         if(Bar!=null)Bar.Changed+=ReleaseGrip;
         if(Bar!=null)
@@ -231,9 +247,22 @@ public partial class Wa2MobileBacklogTrack : Control
             Bar.ValueChanged+=_=>FlashScrollIndicator();
             VisibilityChanged+=ShowIdleIndicator;
             if(Indicator!=null)Indicator.VisibilityChanged+=ShowIdleIndicator;
+            if(Indicator==Bar && !NativeTracks.TryGetValue(Bar,out _))
+            {
+                NativeTracks.Add(Bar,this);
+                Bar.Resized+=ReleaseGrip;
+                Bar.GuiInput+=ObserveNativeGrip;
+                Bar.ValueChanged+=SampleNativeDrag;
+            }
             ShowIdleIndicator();
         }
     }
+    public override void _ExitTree()
+    {
+        if(IsInstanceValid(Bar) && NativeTracks.TryGetValue(Bar,out var track) && track==this)
+            NativeTracks.Remove(Bar);
+    }
+
     internal void ShowIdleIndicator()
     {
         _idleFade?.Kill();
@@ -285,6 +314,13 @@ public partial class Wa2MobileBacklogTrack : Control
     }
     internal void ReleaseGrip()
     {
+        StopThumbMomentum();
+        _nativeGrip=_nativeMotion=false;
+        ClearCustomGrip();
+    }
+
+    private void ClearCustomGrip()
+    {
         if (PressedPart < 0) return;
         _dragging = false;
         _touchOwnsGrip = false;
@@ -297,13 +333,15 @@ public partial class Wa2MobileBacklogTrack : Control
     private void PressAt(float y)
     {
         if(Bar==null || Extent<=0)return;
+        Wa2ScrollEdges.Interrupt(Bar);
         UserInteraction?.Invoke();
         SetScrollInteraction(true);
         var geometry=TrackGeometry();float thumbY=geometry.start+geometry.travel*(float)((Bar.Value-Bar.MinValue)/Extent);
         if(y>=thumbY && y<=thumbY+geometry.thumb){
             // Preserve the finger's offset inside the rendered thumb. Mapping
             // the finger directly to the full range causes a jump on touch-down.
-            _dragging=true;_grabOffset=y-thumbY;PressedPart=1;
+            _dragging=true;_grabOffset=y-thumbY;_lastDragY=y;PressedPart=1;
+            _thumbMomentum.Begin();
         }else{
             float arrowTarget = 44 * VerticalFit;
             _dragging=false;PressedPart=y<arrowTarget?0:y>Size.Y-arrowTarget?2:1;
@@ -316,16 +354,71 @@ public partial class Wa2MobileBacklogTrack : Control
     private async void CueHeldTrack(int revision)
     {
         await ToSignal(GetTree().CreateTimer(Wa2Haptics.HoldDelaySeconds,ignoreTimeScale:true),SceneTreeTimer.SignalName.Timeout);
-        if(IsInstanceValid(this) && revision==_gripRevision && PressedPart>=0 &&
+        if(IsInstanceValid(this) && revision==_gripRevision && _touchOwnsGrip && PressedPart>=0 &&
             IsVisibleInTree() && Active?.Invoke()!=false)Wa2Haptics.Hold();
     }
     private void DragTo(float y)
     {
         if(!_dragging || Bar==null || Extent<=0)return;
         var geometry=TrackGeometry();
-        if(geometry.travel>0)Bar.Value=Bar.MinValue+Math.Clamp((y-_grabOffset-geometry.start)/geometry.travel,0,1)*Extent;
+        if(geometry.travel>0)
+        {
+            Bar.Value=Bar.MinValue+Math.Clamp((y-_grabOffset-geometry.start)/geometry.travel,0,1)*Extent;
+            _thumbMomentum.Sample((float)((y-_lastDragY)*Extent/geometry.travel));
+            _lastDragY=y;
+        }
         QueueRedraw();
     }
+
+    private void EndCustomGrip(bool released)
+    {
+        bool coast=released && _dragging;
+        ClearCustomGrip();
+        if(coast)StartThumbMomentum();
+    }
+
+    private void ObserveNativeGrip(InputEvent input)
+    {
+        if(Active?.Invoke()==false ||
+            input is not InputEventMouseButton { ButtonIndex:MouseButton.Left, Pressed:true })return;
+        _nativeGrip=true;
+        Wa2ScrollEdges.Interrupt(Bar);
+        _nativeValue=Bar.Value;
+        _thumbMomentum.Begin();
+    }
+
+    private void SampleNativeDrag(double value)
+    {
+        if(!_nativeGrip)return;
+        // Native page clicks and wheel steps are discrete. Only measure changes
+        // that the scrollbar makes in response to held pointer movement.
+        if(_nativeMotion)_thumbMomentum.Sample((float)(value-_nativeValue));
+        _nativeValue=value;
+    }
+
+    private void StartThumbMomentum()
+    {
+        if(!_thumbMomentum.Release(Bar))return;
+        SetScrollInteraction(true);
+        SetProcess(true);
+    }
+
+    private void StopThumbMomentum()
+    {
+        if(!_thumbMomentum.Gliding)return;
+        _thumbMomentum.Stop();
+        SetProcess(false);
+        SetScrollInteraction(false);
+    }
+
+    public override void _Process(double delta)
+    {
+        if(!ScrollInk.IsVisibleInTree() || Active?.Invoke()==false ||
+            Wa2ControllerSettings.ActiveDevice.HasValue || !_thumbMomentum.Owns(Bar) ||
+            !_thumbMomentum.Advance(Bar))
+            StopThumbMomentum();
+    }
+
     public override void _Notification(int what)
     {
         if(what==NotificationApplicationFocusOut || what==NotificationApplicationPaused ||
@@ -333,6 +426,19 @@ public partial class Wa2MobileBacklogTrack : Control
     }
     public override void _Input(InputEvent input)
     {
+        if(_thumbMomentum.Gliding && (input is InputEventScreenTouch {Pressed:true} || Wa2ScrollMomentum.Interrupts(input)))
+            StopThumbMomentum();
+        if(_nativeGrip)
+        {
+            _nativeMotion=input is InputEventMouseMotion nativeMotion && nativeMotion.ButtonMask.HasFlag(MouseButtonMask.Left);
+            if(!ScrollInk.IsVisibleInTree() || Active?.Invoke()==false)ReleaseGrip();
+            else if(input is InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:false})
+            {
+                _nativeGrip=false;
+                StartThumbMomentum();
+            }
+            return;
+        }
         if (PressedPart < 0) return;
         if (!IsVisibleInTree() || Active?.Invoke() == false)
         {
@@ -344,8 +450,8 @@ public partial class Wa2MobileBacklogTrack : Control
         // land outside this control after a drag, rotation, or popup.
         if (_touchOwnsGrip)
         {
-            if (input is InputEventScreenTouch { Index: 0, Pressed: false })
-                ReleaseGrip();
+            if (input is InputEventScreenTouch { Index: 0, Pressed: false } touch)
+                EndCustomGrip(!touch.Canceled);
             else if (input is InputEventScreenDrag { Index: 0 } drag)
                 DragTo((GetGlobalTransformWithCanvas().AffineInverse() * drag.Position).Y);
             else
@@ -353,7 +459,7 @@ public partial class Wa2MobileBacklogTrack : Control
             _lastTouch = Time.GetTicksMsec();
         }
         else if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false })
-            ReleaseGrip();
+            EndCustomGrip(released:true);
         else if (input is InputEventMouseMotion motion)
         {
             if (!motion.ButtonMask.HasFlag(MouseButtonMask.Left)) ReleaseGrip();

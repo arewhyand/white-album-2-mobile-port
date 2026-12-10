@@ -9,6 +9,7 @@ internal sealed partial class Wa2SetupPage : ColorRect
     private readonly VBoxContainer _column=new();
     private readonly ScrollContainer _scroll=new() { HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled };
     private readonly VBoxContainer _content=new();
+    private Wa2MobileTouchList _scrollInput;
     private Action _close;
     private bool _readOnly;
 
@@ -20,14 +21,19 @@ internal sealed partial class Wa2SetupPage : ColorRect
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _column.AddThemeConstantOverride("separation",10);
         AddChild(_column);
-        AddChild(new Wa2MobileTouchList {
+        var bar=_scroll.GetVScrollBar();
+        var fade=new Wa2MobileBacklogTrack {Bar=bar,Indicator=bar,MouseFilter=MouseFilterEnum.Ignore,Active=IsVisibleInTree};
+        AddChild(fade);
+        _scrollInput=new Wa2MobileTouchList {
             Scroll=_scroll, Buttons=Array.Empty<Wa2Button>, Active=IsVisibleInTree,
-            PressCanceled=CancelRowPresses
-        });
+            PressCanceled=CancelRowPresses,ScrollGestureChanged=fade.SetScrollInteraction,ScrollAttempt=fade.FlashScrollIndicator
+        };
+        AddChild(_scrollInput);
     }
 
     internal void ShowPage(string title,GArray rows,string body,bool japanese,Action<string> activate,Action close,bool refresh)
     {
+        _scrollInput.CancelGesture();
         _close=close;
         _readOnly=rows.Count==0;
         int previous=refresh?_scroll.ScrollVertical:0;

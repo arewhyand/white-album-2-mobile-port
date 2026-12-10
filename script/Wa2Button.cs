@@ -12,6 +12,7 @@ public partial class Wa2Button : TextureButton
 	private bool _phonePressHeld;
 	private bool _phoneGestureCuePlayed;
 	private bool _physicalMousePress;
+	private Vector2 _phonePressPosition;
 	private int _holdSoundRevision;
 	internal event Action<bool> AuthoredHoverChanged;
 	internal Action DescribeHover;
@@ -126,6 +127,12 @@ public partial class Wa2Button : TextureButton
 			if(!_physicalMousePress)ClearPointerHover();
 			return;
 		}
+		if(_phonePressHeld && input is InputEventMouseMotion {Device:-1} &&
+		   GetGlobalMousePosition().DistanceTo(_phonePressPosition)>Wa2Haptics.HoldSlop)
+		{
+			CancelHeldPhonePress();
+			return;
+		}
 		if(input is not InputEventMouseMotion {Device:not -1,ButtonMask:0} ||
 		   _pointerHover==this || Disabled || !BelongsToActiveHoldSurface())return;
 		ClearPointerHover();
@@ -138,13 +145,15 @@ public partial class Wa2Button : TextureButton
 	{
 		if(_physicalMousePress)return;
 		_phonePressHeld=true;
+		_phonePressPosition=GetGlobalMousePosition();
 		_phoneGestureCuePlayed=false;
 		int revision=++_holdSoundRevision;
 		if(Wa2ControllerSettings.ActiveDevice.HasValue || !BelongsToActiveHoldSurface())return;
 		await ToSignal(GetTree().CreateTimer(Wa2Haptics.HoldDelaySeconds,ignoreTimeScale:true),SceneTreeTimer.SignalName.Timeout);
 		if(GodotObject.IsInstanceValid(this) && !Wa2ControllerSettings.ActiveDevice.HasValue &&
 		   revision==_holdSoundRevision && _phonePressHeld && !_phoneGestureCuePlayed &&
-		   !Disabled && IsVisibleInTree() && BelongsToActiveHoldSurface() && _HasPoint(GetLocalMousePosition()))
+		   !Disabled && IsVisibleInTree() && BelongsToActiveHoldSurface() && _HasPoint(GetLocalMousePosition()) &&
+		   GetGlobalMousePosition().DistanceTo(_phonePressPosition)<=Wa2Haptics.HoldSlop)
 		{
 			Wa2Haptics.Hold();
 			_phoneGestureCuePlayed=PlayHoverCue();

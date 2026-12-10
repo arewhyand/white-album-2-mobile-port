@@ -21,7 +21,10 @@ public partial class Wa2MobileDock : Control
     private Texture2D _footer;
     private float _footerOpacity;
     private float _portraitOffset;
-    private Vector2 _placement;
+    private Vector2 _placement,_readingPosition;
+    private bool _coveredByOptions;
+    internal bool AcceptsInput=>IsVisibleInTree() && _engine.UiMgr.UiQueue.TryPeek(out var page) &&
+        page==_engine.AdvMain && !_engine.Prefs.Placement.Editing;
     private Texture2D _drawerOpen,_drawerOpenPressed,_drawerClose,_drawerClosePressed;
     private Wa2DockStyle _style;
     private bool _expanded,_showFullDock,_controllerRevealed,_lastControllerReveal;
@@ -104,10 +107,15 @@ public partial class Wa2MobileDock : Control
     public void Configure(Vector2 viewport, Rect2 safe, Rect2 content, Vector2 sceneSpan, bool hidden)
     {
         var adv=_engine.AdvMain;
-        bool visible=!hidden && adv.IsVisibleInTree() && adv.Modulate.A>.05f && !_engine.DemoMode &&
-            _engine.State==Wa2EngineMain.GameState.GAME && !_engine.IsMovieActive &&
-            !_engine.UiMgr.Transition.Busy && _engine.UiMgr.UiQueue.TryPeek(out var page) && (page==_engine.AdvMain || _engine.Prefs.Placement.Editing);
+        var ui=_engine.UiMgr;
+        ui.UiQueue.TryPeek(out var page);
         var prefs=_engine.Prefs;
+        bool behindOptions=!hidden && !prefs.Placement.Editing &&
+            page is OptionsMenu or Wa2MobileExtrasMenu or UIConfirm &&
+            ui.UiQueue.Contains(adv) && ui.UiQueue.Contains(ui.OptionsMenu);
+        bool visible=!hidden && adv.IsVisibleInTree() && adv.Modulate.A>.05f && !_engine.DemoMode &&
+            _engine.State==Wa2EngineMain.GameState.GAME && !_engine.IsMovieActive && !ui.Transition.Busy &&
+            (page==adv || behindOptions);
         var style=(prefs.Placement.PreviewDockStyle ?? prefs.GetConfig("dock_style")) switch {
             (int)Wa2DockStyle.Compact=>Wa2DockStyle.Compact,(int)Wa2DockStyle.Immersive=>Wa2DockStyle.Immersive,
             _=>Wa2DockStyle.Classic};
@@ -120,7 +128,9 @@ public partial class Wa2MobileDock : Control
         }
         bool editing=prefs.Placement.Editing;
         if(!visible || editing)_controllerRevealed=false;
-        bool full=style==Wa2DockStyle.Classic || _expanded || _controllerRevealed || (editing && !prefs.Placement.Previewing);
+        // Freeze the revealed appearance while Options takes controller focus.
+        bool controllerAppearance=_controllerRevealed || behindOptions && _lastControllerReveal;
+        bool full=style==Wa2DockStyle.Classic || _expanded || controllerAppearance || (editing && !prefs.Placement.Previewing);
         bool leftHanded=prefs.GetConfig("dock_left_handed")==1;
         bool storage=_engine.ReplayMode==0 && !_engine.DemoMode;
         bool quick=storage && prefs.GetConfig("dock_quick_shortcuts")==1;
@@ -130,18 +140,32 @@ public partial class Wa2MobileDock : Control
         bool protect=prefs.Placement.ProtectsDock(viewport);
         bool layoutChanged=Scale!=factor || protect!=_protectSettings || placement!=_placement || _viewport!=viewport || _safe!=safe || _content!=content || _sceneSpan!=sceneSpan ||
             _leftHanded!=leftHanded || _showQuickShortcuts!=quick || _showStorageActions!=storage || _style!=style || _showFullDock!=full ||
-            _portraitOffset!=portraitOffset || _lastControllerReveal!=_controllerRevealed;
-        if(layoutChanged || (Visible && !visible)){
+            _portraitOffset!=portraitOffset || _lastControllerReveal!=controllerAppearance;
+        bool coverageChanged=_coveredByOptions!=behindOptions;
+        _coveredByOptions=behindOptions;
+        if(layoutChanged || coverageChanged || (Visible && !visible)){
             Wa2Button.ClearPointerHover();
             foreach(var button in _buttons)button.CancelHeldPhonePress();
             _drawerButton?.CancelHeldPhonePress();
         }
         Visible=visible;
         if(style!=Wa2DockStyle.Classic && _drawerButton==null)CreateDrawerButton();
-        if(_drawerButton!=null)_drawerButton.Visible=style!=Wa2DockStyle.Classic;
+        if(_drawerButton!=null)
+        {
+            _drawerButton.Visible=style!=Wa2DockStyle.Classic;
+            _drawerButton.MouseFilter=behindOptions?MouseFilterEnum.Ignore:MouseFilterEnum.Stop;
+        }
+        if(coverageChanged)
+            foreach(var button in _buttons)
+            {
+                button.MouseFilter=behindOptions?MouseFilterEnum.Ignore:MouseFilterEnum.Stop;
+                if(behindOptions)button.EndControllerHover();
+            }
+        if(behindOptions && GetIndex()>ui.OptionsMenu.GetIndex())
+            ui.MoveChild(this,ui.OptionsMenu.GetIndex());
 
         float opacity=prefs.GetConfig("win_alpha_command")/256f;
-        var artTint=new Color(1,1,1,editing || _controllerRevealed?Math.Max(.65f,opacity):opacity*adv.Modulate.A);
+        var artTint=new Color(1,1,1,editing || controllerAppearance?Math.Max(.65f,opacity):opacity*adv.Modulate.A);
         float footerOpacity=_engine.DemoMode && !editing?0:artTint.A;
         if(_footerOpacity!=footerOpacity)
         {
@@ -170,22 +194,40 @@ public partial class Wa2MobileDock : Control
         _indicators[2].Visible=editing || (_engine.SkipMode || _engine.Skipping) && adv.Visible;
         if(!layoutChanged)
         {
-            UpdateSettingsRecovery(visible && !editing);
+            PlaceBehindOptions(behindOptions?ui.OptionsMenu:null);
+            UpdateSettingsRecovery(visible && !editing && !behindOptions);
             return;
         }
 
         _viewport=viewport;_safe=safe;_content=content;_sceneSpan=sceneSpan;
         _portraitOffset=portraitOffset;
         _placement=placement;
-        _lastControllerReveal=_controllerRevealed;
+        _lastControllerReveal=controllerAppearance;
         _protectSettings=protect;
         Scale=factor;
         _leftHanded=leftHanded;_showQuickShortcuts=quick;_showStorageActions=storage;_style=style;_showFullDock=full;
         if(style==Wa2DockStyle.Classic)LayoutClassic();
         else LayoutDrawer();
         if(protect && safe.Intersects(GetGlobalRect()))KeepSettingsInside();
-        if(_controllerRevealed && safe.Intersects(GetGlobalRect()))KeepControllerButtonsInside();
-        UpdateSettingsRecovery(visible && !editing);
+        if(controllerAppearance && safe.Intersects(GetGlobalRect()))KeepControllerButtonsInside();
+        _readingPosition=Position;
+        PlaceBehindOptions(behindOptions?ui.OptionsMenu:null);
+        UpdateSettingsRecovery(visible && !editing && !behindOptions);
+        QueueRedraw();
+    }
+
+    private void PlaceBehindOptions(OptionsMenu options)
+    {
+        var position=_readingPosition;
+        if(options?.MobileFooterTop is float footer)
+        {
+            // Keep the dock above the opaque ribbon when it would otherwise
+            // be buried. Move with the Options fade and keep the stored layout.
+            float overlap=Math.Max(0,position.Y+Size.Y*Scale.Y-footer+3);
+            position.Y-=overlap*options.Modulate.A;
+        }
+        if(Position==position)return;
+        Position=position;
         QueueRedraw();
     }
 

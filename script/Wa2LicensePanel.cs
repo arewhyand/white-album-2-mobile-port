@@ -23,7 +23,16 @@ public partial class Wa2LicensePanel : PanelContainer
         _text = new TextEdit { Editable = false, SizeFlagsVertical = SizeFlags.ExpandFill, WrapMode = TextEdit.LineWrappingMode.Boundary,
             ContextMenuEnabled = false };
         _text.AddThemeFontSizeOverride("font_size", Wa2UiMetrics.SmallFontSize);
-        column.AddChild(_text);
+        if(Wa2PhoneUi.IsEnabled)
+        {
+            var clip=new PanelContainer {ClipContents=true,SizeFlagsVertical=SizeFlags.ExpandFill};
+            clip.AddThemeStyleboxOverride("panel",new StyleBoxEmpty());
+            column.AddChild(clip);
+            clip.AddChild(_text);
+            AddChild(new Wa2MobileTouchList {TouchSurface=_text,EdgeSurface=clip,
+                ScrollRange=_text.GetVScrollBar(),Active=IsVisibleInTree});
+        }
+        else column.AddChild(_text);
         var close = new Button { Text = "Close / 关闭", CustomMinimumSize = Wa2UiMetrics.ButtonSize };
         close.Pressed += Close;
         column.AddChild(close);

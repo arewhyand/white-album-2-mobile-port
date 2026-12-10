@@ -10,7 +10,9 @@ using Godot;
 internal static class Wa2Haptics
 {
     internal const string ControlPreference = "control_haptics";
-    internal const double HoldDelaySeconds = .12;
+    internal const int HoldDelayMs = 320;
+    internal const double HoldDelaySeconds = HoldDelayMs / 1000.0;
+    internal const float HoldSlop = 8f;
     private const ulong AdjustmentIntervalMs = 75;
     internal readonly record struct Pulse(float Strength, float Sharpness, float Duration = 0,
         float Time = 0, float Attack = 0, float Release = 0);
@@ -25,6 +27,7 @@ internal static class Wa2Haptics
 
     internal static void Hold() => PlayControl("hold",Held);
     internal static void Adjust() => PlayControl("adjust",Detent);
+    internal static bool HasHeldSince(ulong started) => Time.GetTicksMsec()-started>=HoldDelayMs;
 
     private static void PlayControl(string cue,Pulse[] pulses)
     {

@@ -10,15 +10,18 @@ public partial class Wa2MobileTouchList : Node
     public ScrollContainer Scroll;
     public ScrollBar ScrollRange;
     public Control TouchSurface;
-    public Action<float> Move;
-    public Func<Wa2Button[]> Buttons;
+    public Control EdgeSurface;
+    public Func<BaseButton[]> Buttons;
     public Func<bool> Active;
     public Action<Wa2Button> LongPress;
     public Action PressCanceled;
     public Predicate<Wa2Button> CanLongPress;
     public Func<Vector2,Wa2MobileOptionMeter> MeterAt;
+    public Func<bool> MeterArrowHeld;
+    internal bool MeterAdjusting=>_meter!=null || MeterArrowHeld?.Invoke()==true;
     public Action<bool> ScrollGestureChanged;
     public Action ScrollAttempt;
+    public Action ScrollSettled;
     public bool Horizontal;
     public bool DimWhileDragging;
     internal static readonly Color ScrollControlTint=new(.63f,.63f,.63f,1);
@@ -28,10 +31,12 @@ public partial class Wa2MobileTouchList : Node
     private Wa2Button _pressTarget;
     private Timer _holdTimer;
     private bool _ignoreFingerRelease,_ignoreMouseRelease;
-    private bool _touch,_mouse,_drag;
+    private bool _touch,_mouse,_drag,_flingAllowed;
+    private readonly Wa2ScrollMomentum _momentum=new();
+    private Rect2 _glideBounds;
     private Wa2MobileOptionMeter _meter,_pointerMeter;
     private bool _scrubbing;
-    private Wa2Button[] _held;
+    private BaseButton[] _held;
     private bool[] _disabled;
     private Color[] _tints;
     private int _restoreSerial;
@@ -41,10 +46,15 @@ public partial class Wa2MobileTouchList : Node
     private int _restoredOffset;
     public override void _Ready()
     {
+        SetProcess(false);
         // Keep touch scrolling under this single ownership/cancellation guard,
         // including while a menu is fading. Child buttons and the separate
         // original scrollbar keep their own hit testing; wheel input is below.
         if(Scroll!=null)Scroll.MouseFilter=Control.MouseFilterEnum.Ignore;
+        Wa2ScrollEdges.Attach(EdgeSurface??Surface,CurrentRange,Horizontal);
+        if(CurrentRange is VScrollBar native && (TouchSurface is TextEdit ||
+            Scroll!=null && Scroll.VerticalScrollMode is not (ScrollContainer.ScrollMode.Disabled or ScrollContainer.ScrollMode.ShowNever)))
+            Wa2MobileBacklogTrack.EnsureNativeTracking(native,Active);
         if(LongPress!=null)
         {
             _holdTimer=new Timer {OneShot=true,IgnoreTimeScale=true,WaitTime=LongPressMilliseconds/1000.0};
@@ -57,18 +67,14 @@ public partial class Wa2MobileTouchList : Node
         if(what!=NotificationApplicationFocusOut && what!=NotificationApplicationPaused)return;
         PressCanceled?.Invoke();
         _ignoreFingerRelease=_ignoreMouseRelease=false;
-        _holdTimer?.Stop();
-        _touch=_mouse=_drag=false;
-        ClearPointerMeter();
-        ReleaseMeter();
-        _pressTarget=null;
-        RestoreButtons();
+        CancelGesture();
     }
     internal void CancelGesture()
     {
+        StopMomentum();
         _holdTimer?.Stop();
         if((_touch || _mouse) && Buttons!=null)
-            foreach(var button in Buttons())button.CancelHeldPhonePress();
+            foreach(var button in Buttons())CancelButtonPress(button);
         _touch=_mouse=_drag=false;
         ClearPointerMeter();
         ReleaseMeter();
@@ -84,19 +90,20 @@ public partial class Wa2MobileTouchList : Node
         _restoreSerial++;
         if(_held!=null)return;
         PressCanceled?.Invoke();
-        _held=Buttons();_disabled=_held.Select(b=>b.Disabled).ToArray();
+        _held=Buttons?.Invoke()??Array.Empty<BaseButton>();_disabled=_held.Select(b=>b.Disabled).ToArray();
         if(DimWhileDragging)_tints=_held.Select(b=>b.Modulate).ToArray();
         ScrollGestureChanged?.Invoke(true);
         for(int i=0;i<_held.Length;i++)
         {
             var button=_held[i];
-            button.CancelHeldPhonePress();
+            if(button is Wa2Button authored)authored.CancelHeldPhonePress();
             button.Disabled=true;
             if(_tints!=null)button.Modulate=_tints[i]*ScrollControlTint;
         }
     }
     internal void SetScrollbarGrip(bool held)
     {
+        StopMomentum();
         if(!held){RestoreButtons();return;}
         if(!CanScroll())return;
         ClearPointerMeter();
@@ -105,6 +112,7 @@ public partial class Wa2MobileTouchList : Node
     }
 
     private ScrollBar CurrentRange=>ScrollRange??(Horizontal?Scroll?.GetHScrollBar():Scroll?.GetVScrollBar());
+    private Control Surface=>TouchSurface??Scroll;
 
     private bool CanScroll()
     {
@@ -118,17 +126,47 @@ public partial class Wa2MobileTouchList : Node
     {
         ClearPointerMeter();
         ScrollAttempt?.Invoke();
-        if(Move!=null)Move(amount);
-        else if(Scroll==null)CurrentRange.Value+=amount;
-        else if(Horizontal)Scroll.ScrollHorizontal+=(int)amount;
-        else Scroll.ScrollVertical+=(int)amount;
+        CurrentRange.Value+=amount;
+    }
+
+    internal void StopMomentum()
+    {
+        _momentum.Stop();
+        SetProcess(false);
+    }
+
+    public override void _Process(double delta)
+    {
+        if(!IsInstanceValid(Surface) || !Surface.IsVisibleInTree() || Active?.Invoke()==false ||
+            Wa2ControllerSettings.ActiveDevice.HasValue || Surface.GetGlobalRect()!=_glideBounds ||
+            !CanScroll() || !_momentum.Owns(CurrentRange))
+        {
+            StopMomentum();
+            return;
+        }
+        if(_momentum.Advance(CurrentRange))return;
+        StopMomentum();
+        ScrollSettled?.Invoke();
+    }
+
+    private bool HitsNativeScrollbar(Vector2 position)=>(Scroll!=null || TouchSurface is TextEdit) && CurrentRange is { } bar &&
+        bar.IsVisibleInTree() && bar.GetGlobalRect().HasPoint(position);
+
+    private static void CancelButtonPress(BaseButton button)
+    {
+        if(button is Wa2Button authored)authored.CancelHeldPhonePress();
+        else if(!button.Disabled && button.IsPressed())
+        {
+            button.Disabled=true;
+            button.Disabled=false;
+        }
     }
 
     private void CancelButtonPresses()
     {
         PressCanceled?.Invoke();
         if(Buttons!=null)
-            foreach(var button in Buttons())button.CancelHeldPhonePress();
+            foreach(var button in Buttons())CancelButtonPress(button);
     }
 
     private bool StartDrag()
@@ -172,6 +210,7 @@ public partial class Wa2MobileTouchList : Node
 
     internal void ResetForReplacedContent()
     {
+        StopMomentum();
         CancelLayoutRestore();
         _touch=_mouse=_drag=false;
         ReleaseMeter();
@@ -246,8 +285,27 @@ public partial class Wa2MobileTouchList : Node
             _ignoreMouseRelease=false;
             if(!mouseUp.Pressed){GetViewport().SetInputAsHandled();return;}
         }
-        var surface=TouchSurface??Scroll;
-        if(surface==null || !surface.IsVisibleInTree() || !Active()){_touch=_mouse=_drag=false;_pressTarget=null;ClearPointerMeter();ReleaseMeter();RestoreButtons();return;}
+        var surface=Surface;
+        if(!IsInstanceValid(surface) || !surface.IsVisibleInTree() || Active?.Invoke()==false)
+        {
+            if(_touch || _mouse || _drag || _momentum.Gliding)CancelGesture();
+            else {ClearPointerMeter();ReleaseMeter();RestoreButtons();}
+            return;
+        }
+        if(Wa2ScrollMomentum.Interrupts(input) && _momentum.Gliding)StopMomentum();
+        if(MeterAdjusting && input is InputEventPanGesture or InputEventMouseButton {
+            ButtonIndex:MouseButton.WheelUp or MouseButton.WheelDown or MouseButton.WheelLeft or MouseButton.WheelRight })
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if(input is InputEventPanGesture pan && surface.GetGlobalRect().HasPoint(pan.Position) && CanScroll())
+        {
+            CancelLayoutRestore();
+            ScrollBy((Horizontal?pan.Delta.X:pan.Delta.Y)*(float)CurrentRange.Page/8);
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if(input is InputEventMouseButton {Pressed:true} wheel && surface.GetGlobalRect().HasPoint(wheel.Position))
         {
             int direction=wheel.ButtonIndex is MouseButton.WheelDown or MouseButton.WheelRight?1:
@@ -260,17 +318,30 @@ public partial class Wa2MobileTouchList : Node
         }
         switch(input)
         {
+            case InputEventScreenTouch { Index: not 0 } when MeterAdjusting:
+            case InputEventScreenDrag { Index: not 0 } when MeterAdjusting:
+                GetViewport().SetInputAsHandled();
+                return;
             case InputEventScreenTouch { Index: not 0, Pressed:true } when _touch:
-                ReleaseMeter();StartDrag();
+                _flingAllowed=false;
+                StartDrag();
                 break;
-            case InputEventScreenTouch { Index:0, Pressed:true } finger:
-                _touch=surface.GetGlobalRect().HasPoint(finger.Position);
+            case InputEventScreenTouch { Index:0, Pressed:true, Canceled:false } finger:
+                bool interruptedBounce=Wa2ScrollEdges.Interrupt(CurrentRange);
+                bool interrupting=_momentum.Gliding || interruptedBounce;
+                StopMomentum();
+                _touch=surface.GetGlobalRect().HasPoint(finger.Position) && !HitsNativeScrollbar(finger.Position);
                 _mouse=false;
-                if(_touch)Begin(finger.Position);
+                if(_touch)
+                {
+                    Begin(finger.Position, interrupting);
+                    _momentum.Begin();
+                    _flingAllowed=true;
+                }
                 break;
             case InputEventScreenTouch { Index:0 } finger when _touch:
                 _touch=false;
-                End(finger.Position,finger.Canceled);
+                End(finger.Position,finger.Canceled,fling:_flingAllowed);
                 break;
             case InputEventScreenDrag { Index:0 } drag when _touch:
                 Drag(drag.Position,drag.Relative);
@@ -278,8 +349,8 @@ public partial class Wa2MobileTouchList : Node
             case InputEventMouseButton { ButtonIndex:MouseButton.Left, Device:not -1 } mouse when !_touch:
                 if(mouse.Pressed)
                 {
-                    _mouse=surface.GetGlobalRect().HasPoint(mouse.Position);
-                    if(_mouse)Begin(mouse.Position);
+                    _mouse=surface.GetGlobalRect().HasPoint(mouse.Position) && !HitsNativeScrollbar(mouse.Position);
+                    if(_mouse)Begin(mouse.Position,Wa2ScrollEdges.Interrupt(CurrentRange));
                 }
                 else if(_mouse)
                 {
@@ -299,23 +370,29 @@ public partial class Wa2MobileTouchList : Node
         }
     }
 
-    private void Begin(Vector2 position)
+    private void Begin(Vector2 position,bool interrupting=false)
     {
         _start=position;_drag=false;
         ClearPointerMeter();
         ReleaseMeter();
+        CancelLayoutRestore();
         _meter=MeterAt?.Invoke(position);
+        if(interrupting && _meter==null)
+        {
+            StartDrag();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if(_meter!=null)
         {
             if(_mouse)_meter.Scrub(position,commit:false);
             GetViewport().SetInputAsHandled();
         }
-        _pressTarget=LongPress==null?null:Buttons().FirstOrDefault(button=>button.IsVisibleInTree() &&
+        _pressTarget=LongPress==null?null:Buttons().OfType<Wa2Button>().FirstOrDefault(button=>button.IsVisibleInTree() &&
             !button.Disabled && button.GetGlobalRect().HasPoint(position) && (CanLongPress?.Invoke(button)??true));
         _pressTime=Time.GetTicksMsec();
         if(_pressTarget!=null)_holdTimer.Start();
         if(_meter!=null)CueHeldMeter(_meter,_pressTime);
-        CancelLayoutRestore();
     }
 
     private async void CueHeldMeter(Wa2MobileOptionMeter meter,ulong started)
@@ -344,17 +421,21 @@ public partial class Wa2MobileTouchList : Node
         }
     }
 
-    private void End(Vector2 position,bool canceled)
+    private void End(Vector2 position,bool canceled,bool fling=false)
     {
         _holdTimer?.Stop();
         var target=_pressTarget;_pressTarget=null;
         if(_meter!=null)
         {
-            if(!canceled)_meter.Scrub(position,commit:true);
+            if(!canceled && (_scrubbing || position.DistanceSquaredTo(_start)<=64))
+                _meter.Scrub(position,commit:true);
             ReleaseMeter();
             GetViewport().SetInputAsHandled();
             return;
         }
+        // A meter arrow owns the original button press. Let the GUI receive
+        // the release even if the pointer has since moved outside its hitbox.
+        if(MeterArrowHeld?.Invoke()==true)return;
         if(!_drag && !canceled && position.DistanceSquaredTo(_start)<=64)
         {
             if(!IsInstanceValid(target) || target.Disabled || Time.GetTicksMsec()-_pressTime<LongPressMilliseconds)return;
@@ -364,6 +445,12 @@ public partial class Wa2MobileTouchList : Node
             return;
         }
         if(!_drag)CancelButtonPresses();
+        if(_drag && fling && !canceled && CanScroll() && _momentum.Release(CurrentRange))
+        {
+            _glideBounds=Surface.GetGlobalRect();
+            SetProcess(true);
+        }
+        else if(_drag && CanScroll())ScrollSettled?.Invoke();
         _drag=false;
         GetViewport().SetInputAsHandled();
         RestoreButtons();
@@ -373,19 +460,21 @@ public partial class Wa2MobileTouchList : Node
     {
         if(_meter!=null)
         {
-            var change=(position-_start).Abs();
-            if(_scrubbing || change.LengthSquared()<=64 || change.X>=change.Y)
-            {
-                _scrubbing|=change.LengthSquared()>64;
-                if(_scrubbing || _mouse || _meter.HeldSegment>=0)
-                    _meter.Scrub(position,commit:_scrubbing,feedback:_scrubbing && _touch);
-                GetViewport().SetInputAsHandled();
-                return;
-            }
-            ReleaseMeter();
+            _scrubbing|=Mathf.Abs(position.X-_start.X)>8;
+            if(_scrubbing || _mouse || _meter.HeldSegment>=0)
+                _meter.Scrub(position,commit:_scrubbing,feedback:_scrubbing && _touch && Wa2Haptics.HasHeldSince(_pressTime));
+            GetViewport().SetInputAsHandled();
+            return;
         }
+        if(MeterArrowHeld?.Invoke()==true)return;
         if(!_drag && position.DistanceSquaredTo(_start)<=64)return;
-        if(StartDrag())ScrollBy(-(Horizontal?delta.X:delta.Y));
+        if(StartDrag())
+        {
+            var localDelta=Surface.GetGlobalTransformWithCanvas().AffineInverse().BasisXform(delta);
+            float amount=-(Horizontal?localDelta.X:localDelta.Y);
+            ScrollBy(amount);
+            if(_touch && _flingAllowed)_momentum.Sample(amount);
+        }
         GetViewport().SetInputAsHandled();
     }
 

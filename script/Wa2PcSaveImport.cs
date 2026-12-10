@@ -33,10 +33,15 @@ internal static class Wa2PcSaveImport
         if (Slice(Frame + FrameSize, 4 * FrameSize).ContainsAnyExcept((byte)0))
             throw Invalid("This Windows save has nested script frames. Save at a regular dialogue line on PC and try again.");
 
-        string script = Encoding.ASCII.GetString(Slice(0x203d8, 8)).TrimEnd('\0');
+        var scriptField = Slice(0x203d8, 8);
+        int scriptEnd = scriptField.IndexOf((byte)0);
+        string script = Encoding.ASCII.GetString(scriptEnd < 0 ? scriptField : scriptField[..scriptEnd]);
         int position = Read(0x1c18c), function = Read(0x1c01c);
-        if (!Regex.IsMatch(script, @"\A[123][0-9]{3}(?:_[0-9]{3})?\z") || function is not (131 or 209))
-            throw Invalid("Choose a Windows main-game save made during dialogue or a route choice.");
+        bool dialogue = function is 0x82 or 0x83 or 0x85;
+        if (!Regex.IsMatch(script, @"\A[123][0-9]{3}(?:_[0-9]{1,3})?\z"))
+            throw Invalid("This Windows save is outside the supported main-game chapters.");
+        if (!dialogue && function != 0xd1)
+            throw Invalid("This Windows save was made during an unsupported game action. Advance to a dialogue line or route choice, save again, and import that file.");
         byte[] code = readResource(script + ".bnr");
         if (code == null || position < 8 || position >= code.Length || position % 4 != 0 ||
             !code.AsSpan(0, 4).SequenceEqual("LSCR"u8) ||
@@ -144,9 +149,9 @@ internal static class Wa2PcSaveImport
         int music = Enumerable.Range(0, 4).FirstOrDefault(i => Setting(963 + i) != 0 && Setting(959 + i) >= 0, -1);
         if (music < 0) Fields(-1, 0, 255);
         else Fields(Setting(959 + music), Setting(967 + music), Setting(971 + music));
-        output.Write(function == 131 ? Read(0x1c050) : 0);
+        output.Write(dialogue ? Read(0x1c050) : 0);
         output.Write(new byte[16]);
-        Fields(BinaryPrimitives.ReadUInt16LittleEndian(Slice(State + 538, 2)), 2);
+        Fields(BinaryPrimitives.ReadUInt16LittleEndian(Slice(State + 538, 2)), function == 0x82 ? 1 : 2);
         output.Write(false);
         // The mobile VM has ten sound channels. Omit PC-only audio channels.
         var sounds = Enumerable.Range(0, 10).Where(i => Setting(975 + i) != 0 && Setting(1007 + i) != 0).ToArray();
