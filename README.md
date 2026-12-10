@@ -30,7 +30,7 @@ An unofficial native mobile port of the Windows visual novel WHITE ALBUM 2 for A
 
 ### iOS devices
 
-Download [iOS IPA for 0.5.1 Build 64][wa2-ios]. This public preview is unsigned and requires signing during installation. [SHA-256 checksums][wa2-checksums]
+Download [iOS IPA for 0.5.2 Build 65][wa2-ios]. This public preview is unsigned and requires signing during installation. [SHA-256 checksums][wa2-checksums]
 
 1. Install [Sideloadly](https://sideloadly.io/) on a Mac or Windows PC. On Windows, follow the prerequisites on the download page.
 2. Connect your iOS device by USB, unlock it, and accept the computer trust prompt if shown.
@@ -39,7 +39,7 @@ Download [iOS IPA for 0.5.1 Build 64][wa2-ios]. This public preview is unsigned 
 
 ### Android
 
-**Android 0.5.1 Build 64** is available as a single APK for compatible ARM64 and ARMv7 devices. [Download the Android APK][wa2-android]
+**Android 0.5.2 Build 65** is available as a single APK for compatible ARM64 and ARMv7 devices. [Download the Android APK][wa2-android]
 
 [Android release notes][wa2-release] · [SHA-256 checksums][wa2-checksums]
 
@@ -108,8 +108,8 @@ The iOS app uses FFmpeg 7.1.5 under the GNU LGPL version 2.1 or later. [FFmpeg s
 
 OpenAI Codex was used in the development of this application.
 
-[wa2-ios]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.1-build.64/WA2-Mobile-0.5.1-build64.ipa
-[wa2-android]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.1-build.64/WA2-Mobile-0.5.1-build64.apk
-[wa2-release]: https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.5.1-build.64
-[wa2-checksums]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.1-build.64/SHA256SUMS.txt
-[wa2-ffmpeg]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.1-build.64/ffmpeg-7.1.5.tar.xz
+[wa2-ios]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.2-build.65/WA2-Mobile-0.5.2-build65.ipa
+[wa2-android]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.2-build.65/WA2-Mobile-0.5.2-build65.apk
+[wa2-release]: https://github.com/arewhyand/white-album-2-mobile-port/releases/tag/v0.5.2-build.65
+[wa2-checksums]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.2-build.65/SHA256SUMS.txt
+[wa2-ffmpeg]: https://github.com/arewhyand/white-album-2-mobile-port/releases/download/v0.5.2-build.65/ffmpeg-7.1.5.tar.xz
