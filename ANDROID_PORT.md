@@ -12,7 +12,9 @@ The phone preset uses Godot's Mobile renderer and requires a compatible Vulkan g
 
 Use `GLESDynamicVersion` to expose the host's supported OpenGL ES version. The Google APIs x86_64 images rendered Game Setup on API 24 and Special Contents on API 35 using OpenGL ES 3.1 on Windows.
 
-In Game Setup, choose Main game or Special Contents, then choose **Import game folder**. Select the folder prepared by `tools/prepare_game_data.py` or an equivalent local layout. For the main game, select the directory that contains `IC`. Use **Check files** to verify the selected edition and **Translations** to import a supported English patch.
+For ZIP and Wi-Fi setup, see [Install the game files](README.md#install-the-game-files).
+
+To import an extracted folder from Android Files, select Main Game or Special Contents in **Game Setup**, then choose **Import game folder**. Select the folder containing the game archives. The main-game folder must also contain `IC`. Use **Check files** to verify the installation and **Translations** to import a supported English patch.
 
 Android Files grants access to the selected folder or document. The importer copies the data into app-private storage so the archive reader can seek reliably, including when the source provider supplies a stream. After import, the app can read the files offline. Allow enough free space for the new private copy in addition to the source and any current installation. An interrupted import stays separate from the playable installation. Retrying clears the staged copy.
 

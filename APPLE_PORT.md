@@ -2,6 +2,10 @@
 
 The release target is ARM64 iOS. The project also provides Windows desktop QA and a macOS development target. Game data, translation payloads, signing material and native build outputs belong outside the source distribution.
 
+## Manual game file import
+
+For ZIP and Wi-Fi setup, see [Install the game files](README.md#install-the-game-files). For manual file sharing, copy the prepared `Wa2Res` (Main Game) or `Wa2SC` (Special Contents) folder into **WHITE ALBUM2**, then choose **Check files** in Game Setup. Keep `IC` inside `Wa2Res`. [Finder File Sharing](https://support.apple.com/en-us/119585) · [Apple Devices for Windows](https://support.apple.com/en-us/120402)
+
 ## Compile and run local checks
 
 Install the .NET SDK pinned in [global.json](global.json), Python 3.10 or newer, and Godot 4.5.1-stable .NET. From the project root run the following commands.

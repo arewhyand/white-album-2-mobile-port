@@ -9,7 +9,7 @@ An unofficial native mobile port of the Windows visual novel WHITE ALBUM 2 for A
 ## Features
 
 - **Mobile reading.** Read in portrait or landscape with adjustable dialogue and full-page text, customizable layouts, and touch controls.
-- **Resume on launch.** Pick up from your last reading position when automatic resume is enabled.
+- **Resume at launch.** Pick up from your last automatic reading checkpoint.
 - **Controller support.** Use a gamepad to read, navigate menus, and customize the HUD. Menu shortcuts appear together in the lower-left corner. Configure hotkeys, icons, and vibration under **Options → Option 4 → Controller Configuration**.
 - **Story haptics.** Optional vibration feedback on supported devices.
 - **Game setup and translations.** Check your game files, import supported English patches, and switch between MAO TL and Todokanai while reading.
@@ -30,48 +30,33 @@ An unofficial native mobile port of the Windows visual novel WHITE ALBUM 2 for A
 
 ### iOS devices
 
-Download [iOS IPA for 0.5.4 Build 67][wa2-ios]. This public preview is unsigned and requires signing during installation. [SHA-256 checksums][wa2-checksums]
-
-1. Install [Sideloadly](https://sideloadly.io/) on a Mac or Windows PC. On Windows, follow the prerequisites on the download page.
-2. Connect your iOS device by USB, unlock it, and accept the computer trust prompt if shown.
-3. In Sideloadly, select the device, drag in the IPA, enter the Apple Account used for signing, and click **Start**.
-4. Follow Apple’s [Developer Mode instructions](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) if prompted. See the [Sideloadly FAQ](https://sideloadly.io/faq.html) for developer trust and seven-day renewal with a free account.
+Download the unsigned [iOS IPA for 0.5.4 Build 67][wa2-ios]. Connect your iPhone or iPad to a Mac or Windows PC, then use [Sideloadly](https://sideloadly.io/) to sign and install the IPA. If prompted, follow [Apple’s Developer Mode instructions](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device). [Sideloadly FAQ](https://sideloadly.io/faq.html)
 
 ### Android
 
-**Android 0.5.4 Build 67** is available as a single APK for compatible ARM64 and ARMv7 devices. [Download the Android APK][wa2-android]
+[Download the Android APK][wa2-android] for **Android 0.5.4 Build 67** and open it on your device to install. The same APK supports ARM64 and ARMv7.
 
-[Android release notes][wa2-release] · [SHA-256 checksums][wa2-checksums]
-
-Open the APK on your device and follow the Android installer. Uninstalling removes the app’s private data.
+[Release notes][wa2-release] · [SHA-256 checksums][wa2-checksums]
 
 ### Install the game files
 
-WA2 Mobile uses the files from your own Windows copy of **WHITE ALBUM2**. Open **Game Setup** in the app on Android or iOS. The ZIP and Wi-Fi methods below are available in 0.5.1 and later.
+Open **Game Setup** and use the files from your own Windows installation of **WHITE ALBUM2**. Game Setup organizes the files for you. Keep the `IC` folder with the main game and import Main Game and Special Contents separately.
 
-**If you downloaded the game files on your phone**
+- **ZIP on your phone.** Choose **Import Game ZIP** and select a ZIP containing the extracted game files. Leave room for both the ZIP and the installed copy. You can delete the ZIP once the game is ready to play.
+- **Game folder on your computer.** Connect your phone and computer to the same Wi-Fi network. On your phone, choose **Install from PC**. Open the displayed address in your computer’s browser, select the original game folder, and click **Transfer to phone**. Keep Game Setup open until the transfer finishes.
 
-1. Tap **Import Game ZIP** and choose the downloaded ZIP in the file picker. The ZIP should contain the extracted game files. A Windows installer needs to be unpacked on a computer first.
-2. Wait for WA2 to extract and check the files. When it finishes, select **Play**. You can then delete the downloaded ZIP from your phone.
+Choose **Play** when the file check finishes. After setup, the app opens to the title screen by default. To continue reading automatically, set **Options → Option 4 → Resume at launch** to **Resume**.
 
-**If the game is already installed on your computer**
+To change your installation, open **Options → Option 4 → Game setup**. Reinstalling game files preserves your saves and settings.
 
-1. Connect your computer and phone to the same Wi-Fi network. In **Game Setup**, tap **Install from PC**.
-2. Open the address shown on your phone in your computer's browser. Drop the original Windows installation folder onto the page, or use **Choose folder**. Send Main Game and Special Contents one at a time.
-3. Select **Transfer to phone**. Keep Game Setup open until the transfer completes, then select **Play**. The transfer stays on your local network and does not require an internet connection.
-
-For a fresh Wi-Fi install, your phone needs space for the installed game only. A ZIP import needs space for both the downloaded ZIP and the installed game. When replacing an existing installation, WA2 keeps the current files until the incoming copy passes its checks. Reinstalling game files preserves existing saves and settings.
-
-You can still use **Import game folder** on Android for an already-extracted folder. On iOS, you can copy the prepared `Wa2Res` or `Wa2SC` folder directly into **WHITE ALBUM2** and select **Check files**. Keep the main game's `IC` folder inside `Wa2Res`. [Finder File Sharing](https://support.apple.com/en-us/119585) · [Apple Devices for Windows](https://support.apple.com/en-us/120402)
-
-To return to Game Setup while playing, open **Options → Option 4 → Game setup**.
+[Manual folder import on Android](ANDROID_PORT.md#install-and-import-game-data) · [Manual file sharing on iOS](APPLE_PORT.md#manual-game-file-import)
 
 ## Translations and Special Contents
 
 | Edition | Language and patch behavior |
 | --- | --- |
-| Main game (`Wa2Res`) | Japanese and verified Todokanai or MAO TL 2.1.0 English revisions. The two verified English patches share saves. Japanese uses a separate profile. |
-| Special Contents (`Wa2SC`) | Japanese and verified Todokanai or MAO TL English patches use separate companion saves. Import the companion patch with Special Contents selected. Keep the original Digital Novel folder alongside the companion archives to use document editions. |
+| Main game | Japanese and verified Todokanai or MAO TL 2.1.0 English revisions. The two verified English patches share saves. Japanese uses a separate profile. |
+| Special Contents | Japanese and verified Todokanai or MAO TL English patches use separate companion saves. Import the companion patch with Special Contents selected. Keep the original Digital Novel folder alongside the companion archives to use document editions. |
 
 Open **Translations** in Game Setup or **Options → Option 4**. Import the edition’s `en.pak` or a supported patch ZIP through Files. [Supported patch revisions and save compatibility](docs/TRANSLATION_PROFILES.txt)
 
