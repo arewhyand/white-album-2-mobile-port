@@ -243,7 +243,20 @@ internal sealed class Wa2ChapterProgress
     {
         var code = Wa2Resource.LoadFileBuffer(location.Name + ".bnr");
         if (code == null || location.Position < 40 || location.Position > code.Length) return null;
-        var command = code.AsSpan((int)location.Position - 40, 40);
+        int position=(int)location.Position;
+        var line=ReadDialogueCommand(code.AsSpan(position-40,40));
+        if(line!=null)return line;
+        // A PC route-choice save has no current dialogue ID. Use the closest
+        // verifiable dialogue before that choice as an approximate position.
+        if(BinaryPrimitives.ReadUInt32LittleEndian(code.AsSpan(position-8))!=4 ||
+            BinaryPrimitives.ReadUInt32LittleEndian(code.AsSpan(position-4))!=0xd1)return null;
+        for(int offset=position-44;offset>=Math.Max(0,position-8192);offset-=4)
+            if(ReadDialogueCommand(code.AsSpan(offset,40)) is {} previous)return previous;
+        return null;
+    }
+
+    private static (int Message, int Slot)? ReadDialogueCommand(ReadOnlySpan<byte> command)
+    {
         Span<uint> operands = stackalloc uint[10];
         for (int i = 0; i < operands.Length; i++) operands[i] = BinaryPrimitives.ReadUInt32LittleEndian(command[(4*i)..]);
         if (operands[0] != 3 || operands[1] is 0 or > 100000 || operands[2] != 5 || operands[3] != 3 ||
@@ -261,32 +274,43 @@ internal sealed class Wa2ChapterProgress
         {
             var payload = ReaderSaveStore.Payload(ReaderSaveStore.ReadBounded(path));
             var locations = Wa2SaveFormat.Inspect(payload, out int message, out string translation, out var origin);
+            Wa2ChapterPercentage? completion=null;
             if (mode == Wa2ChapterProgressMode.Completion)
             {
                 var chapterScene = locations.FirstOrDefault(location => progress._chapterByScript.ContainsKey(progress.CanonicalScript(location.Name)));
-                return chapterScene.Name == null ? null : progress.Completion(chapterScene.Name);
+                if(chapterScene.Name!=null)completion=progress.Completion(chapterScene.Name);
+                if(completion is {Percent:>0})return completion;
             }
-            bool unidentified = string.IsNullOrEmpty(translation);
-            if (!unidentified && !IsEnglishRevision(translation)) return null;
-            var current = locations[0];
-            int slot = string.Equals(origin.Script, current.Name, StringComparison.OrdinalIgnoreCase) ? origin.Slot : 0;
-            bool uncertain = translation == null || unidentified && Wa2GameData.Current?.Language != "ja";
-            var estimate = progress.Estimate(current.Name, message, slot, uncertain:uncertain);
-            if (estimate != null) return estimate;
-            // Legacy or helper saves may lack a current message ID. Decode
-            // only a complete dialogue command ending at the recorded cursor
-            // in a matching script, and use its ID in the narrative map.
-            if (!unidentified && translation != Wa2TextOrigin.ActiveHash()) return null;
-            foreach (var location in locations)
-                if (MessageAt(location) is {} line &&
-                    progress.Estimate(location.Name, line.Message, line.Slot, uncertain:true) is {} recovered)
-                    return recovered;
-            return null;
+            var estimate=progress.DescribeSavedPosition(locations,message,translation,origin);
+            if(mode==Wa2ChapterProgressMode.Playthrough)return estimate;
+            // The slot records a resume point. Read history belongs to the
+            // profile, so an imported slot alone cannot establish coverage.
+            return estimate is {} position && (completion==null || position.Percent>0)
+                ? position with {Approximate=true} : completion;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             return null;
         }
+    }
+
+    private Wa2ChapterPercentage? DescribeSavedPosition(List<Wa2SaveFormat.ScriptLocation> locations, int message, string translation,
+        (string Script, int Slot) origin)
+    {
+        bool unidentified=string.IsNullOrEmpty(translation);
+        if(!unidentified && !IsEnglishRevision(translation))return null;
+        var current=locations[0];
+        int slot=string.Equals(origin.Script,current.Name,StringComparison.OrdinalIgnoreCase)?origin.Slot:0;
+        bool uncertain=translation==null || unidentified && Wa2GameData.Current?.Language!="ja";
+        var estimate=Estimate(current.Name,message,slot,uncertain:uncertain);
+        if(estimate!=null && (message>0 || slot>0))return estimate;
+        // Prefer the script cursor when a legacy save has no current message
+        // ID. Only interpret addresses against the matching installed script.
+        if(unidentified || translation==Wa2TextOrigin.ActiveHash())
+            foreach(var location in locations)
+                if(MessageAt(location) is {} line &&
+                    Estimate(location.Name,line.Message,line.Slot,uncertain:true) is {} recovered)return recovered;
+        return estimate;
     }
 
     private void ValidateLedger(byte[] bytes)

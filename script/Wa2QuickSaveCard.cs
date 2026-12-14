@@ -137,15 +137,25 @@ public partial class Wa2QuickSaveCard : Wa2Button
         FitExcerpt(208);
         bool showExcerpt=scale>=.53f && excerptY+_sentence.TextBounds.End.Y<=46;
         float right=312-14;
-        float dateEnd=textX+date.Length*12*dateScale+5;
-        bool placeInExcerpt = _percentage!=null && showExcerpt && right-dateEnd<progressWidth;
-        if(placeInExcerpt)FitExcerpt(Math.Min(208,right-progressWidth-textX-4));
+        if(_percentage!=null)
+        {
+            if(showExcerpt) FitExcerpt(right-progressWidth-textX-4);
+            else
+            {
+                float room=dateWidth-progressWidth-4;
+                if(_timestamp.Length>5 && date.Length==_timestamp.Length && date.Length*12*dateScale>room)
+                    date=date[5..];
+                if(date.Length>0)dateScale=Math.Min(dateScale,room/(date.Length*12));
+                _date.Text=date;
+                _date.Scale=Vector2.One*dateScale;
+            }
+        }
         _date.Position=new Vector2(textX,showExcerpt?7:(48-16*dateScale)/2);
         _date.Size=new Vector2(date.Length*12,16);
-        var progressRow = placeInExcerpt ? new Rect2(right-progressWidth, excerptY, progressWidth, 16) :
-            new Rect2(dateEnd, _date.Position.Y, right-dateEnd, 16*dateScale);
-        progressRow.Position = new Vector2(progressRow.Position.X, Math.Min(progressRow.Position.Y + 5, 47 - progressRow.Size.Y));
-        _progress.Place(_percentage,progressRow,16,false);
+        const int progressFont=16;
+        float progressHeight=Wa2SaveProgressInk.RequiredHeight(progressFont,false);
+        float progressY=Math.Min(46-progressHeight,showExcerpt?excerptY+1:_date.Position.Y+4);
+        _progress.Place(_percentage,new Rect2(right-progressWidth,progressY,progressWidth,progressHeight),progressFont,false);
         _sentence.Visible=!Disabled && showExcerpt;
         _sentence.Position=new Vector2(textX,excerptY);
         _caption.Position=new Vector2((312-112)/2f,-16);_caption.Size=new Vector2(112,16);

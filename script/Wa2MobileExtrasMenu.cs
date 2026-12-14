@@ -307,7 +307,7 @@ public partial class Wa2MobileExtrasMenu : BasePage
     {
         ExitBtn.AccessibilityName=Wa2MenuText.Display(Wa2ControllerSettings.ControllerPresent?"Back":"Exit");
         bool changed=viewport!=_viewport || safe!=_safe || _padFooter!=UsesControllerFooter;_viewport=viewport;_safe=safe;
-        if(!changed && UsesSharedMobileLayout)
+        if(!changed && UsesSharedMobileLayout && FooterMatchesInput)
         {
             var stableContent=MobileFrame.ContentArea;
             ConfigureMobileSettingsTitle(stableContent);

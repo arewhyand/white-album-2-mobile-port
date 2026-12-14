@@ -126,7 +126,7 @@ public partial class NovelBackLogMenu
             _pageInput=new Wa2MobileTouchList {TouchSurface=_pageClip,
                 ScrollRange=_contentBar,
                 Buttons=()=>new[]{_previous,_next,_pageReplay},
-                Active=Active,ScrollGestureChanged=_contentTrack.SetScrollInteraction};
+                Active=Active,ScrollGestureChanged=_contentTrack.SetScrollInteraction,ScrollAttempt=_contentTrack.FlashScrollIndicator};
             AddChild(_pageInput);
             _contentTrack.UserInteraction=_pageInput.StopMomentum;
             ScrollBar.Hide();

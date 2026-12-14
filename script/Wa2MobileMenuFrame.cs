@@ -132,7 +132,12 @@ public partial class Wa2MobileMenuFrame : Control
     internal float LeafWidth => LogoSourceWidth * .75f;
     internal float SafeFooterDepth { get; set; }=FooterControlHeight;
     internal float LeafCenter { get; set; }
-    public float FooterHeight => Math.Max(DefaultFooterHeight,SafeFooterDepth + Size.Y - SafeArea.End.Y)+
+    internal float FooterArtworkLift { get; set; }
+    internal static bool LeftHandedControls => Wa2EngineMain.Engine?.Prefs.GetConfig("dock_left_handed")==1;
+    internal bool LeftHandedFooter { get; set; }
+    internal Vector2 FooterPosition(Vector2 position,float width) => LeftHandedFooter
+        ? new Vector2(2*ContentArea.GetCenter().X-position.X-width,position.Y) : position;
+    public float FooterHeight => Math.Max(DefaultFooterHeight,SafeFooterDepth + Size.Y - SafeArea.End.Y)+FooterArtworkLift+
         (ControllerPromptRow?ControllerPromptHeight:0);
     internal const float ControllerPromptHeight=32;
     internal bool ControllerPromptRow;
@@ -163,10 +168,12 @@ public partial class Wa2MobileMenuFrame : Control
         // Extend the color above the source wave while leaving its vertical
         // scale alone. A short blend carries the actual opening row into it.
         float[] fx={0,640-LogoSourceWidth/2,640+LogoSourceWidth/2,1280};
-        float[] tx={0,LeafCenter-LeafWidth/2,LeafCenter+LeafWidth/2,w};
+        float logoCenter=FooterArtworkLift>0?Size.X/2:FooterPosition(new Vector2(LeafCenter,0),0).X;
+        float[] tx={0,logoCenter-LeafWidth/2,logoCenter+LeafWidth/2,w};
         // Align the original embedded Leaf logo with the safe footer controls.
         // Carry the final dark row through the home-indicator inset.
-        float top=h-FooterHeight,waveY=SafeArea.End.Y-44.5f-(ControllerPromptRow?ControllerPromptHeight:0),waveEnd=waveY+42*s;
+        float top=h-FooterHeight,waveY=SafeArea.End.Y-44.5f-FooterArtworkLift-
+            (ControllerPromptRow?ControllerPromptHeight:0),waveEnd=waveY+42*s;
         var artwork=Footers.GetValue(Footer,PrepareFooter);
         DrawTextureRect(artwork.Lead,new Rect2(0,top,w,waveY-top+.5f),false);
         DrawTextureRectRegion(Footer,new Rect2(0,top-1.5f,w,1.5f),new Rect2(0,12,1280,2));
@@ -261,11 +268,21 @@ internal static class Wa2FooterTexture
 public partial class BasePage
 {
     protected Wa2MobileMenuFrame MobileFrame;
-    internal float? MobileFooterTop=>MobileFrame is { } frame
-        ? (frame.GetGlobalTransform()*new Vector2(0,frame.Size.Y-frame.FooterHeight)).Y : null;
     private const float FooterExitWidth=68;
     private const float FooterEdgeInset=8;
     protected bool UsesControllerFooter=>_leftControllerFooter!=null && Wa2ControllerSettings.ControllerFooter;
+
+    // Measure the existing footer in one coordinate system. Reflect the
+    // touch targets at placement time, keeping their lettering and glyphs upright.
+    private Vector2 TouchFooterPosition(Vector2 position,float width) =>
+        UsesControllerFooter ? position : MobileFrame.FooterPosition(position,width);
+    private Rect2 StandardFooterBounds(Wa2Button button) =>
+        new(TouchFooterPosition(button.Position,button.Size.X),button.Size);
+    private void PlaceTouchFooter(Wa2Button button,Vector2 position,float width)
+    {
+        button.Position=TouchFooterPosition(position,width);
+        button.Size=new Vector2(width,Wa2MobileMenuFrame.FooterControlHeight);
+    }
     private const int ExitCaptionLeft=1, ExitCaptionRight=28;
     private const int ReturnCaptionExtension=12;
     private Wa2Button _returnToTitle;
@@ -433,8 +450,8 @@ public partial class BasePage
             float room=safe.End.X-FooterEdgeInset-leafRight-FooterEdgeInset;
             exitWidth=Math.Clamp(room*exitSourceWidth/(exitSourceWidth+titleSourceWidth-ExitCaptionLeft),44,exitWidth);
         }
-        ExitBtn.Position=new Vector2(safe.End.X-FooterEdgeInset-exitWidth,ExitBtn.Position.Y);
-        ExitBtn.Size=new Vector2(exitWidth,Wa2MobileMenuFrame.FooterControlHeight);
+        var exitPosition=new Vector2(safe.End.X-FooterEdgeInset-exitWidth,ExitBtn.Position.Y);
+        PlaceTouchFooter(ExitBtn,exitPosition,exitWidth);
         var exitPrompt=ExitBtn.GetNode<Wa2ControllerPrompt>("ControllerPrompt");
         var titlePrompt=_returnToTitle.GetNode<Wa2ControllerPrompt>("ControllerPrompt");
         exitPrompt.Shortcut=()=>SettingsShortcut(Wa2ControllerAction.Back);
@@ -444,8 +461,7 @@ public partial class BasePage
         // Let the transparent first column of EXIT count toward the gap.
         // TITLE's visible right edge then has the same clearance as EXIT's.
         float gap=FooterEdgeInset-ExitCaptionLeft*scale;
-        _returnToTitle.Position=new Vector2(ExitBtn.Position.X-gap-width,ExitBtn.Position.Y);
-        _returnToTitle.Size=new Vector2(width,ExitBtn.Size.Y);
+        PlaceTouchFooter(_returnToTitle,exitPosition-new Vector2(gap+width,0),width);
         float leafCenter=UsesControllerFooter?MobileFrame.Size.X/2:PreferredFooterLeafCenter();
         if(!UsesControllerFooter && reserveRestore && this is not Wa2MobileExtrasMenu { IsControllerBindings:true })
         {
@@ -466,29 +482,32 @@ public partial class BasePage
 
     private static Rect2I GetFooterInk(Texture2D texture) => FooterInkBounds.GetValue(Wa2FooterTexture.Source(texture), source =>
     {
-        using var image=source.GetImage();
+        using var image=Wa2FooterTexture.ReadArtwork(source);
         return new FooterInk(image.GetUsedRect());
     }).Bounds;
 
-    private static Rect2 PlacedFooterInk(Wa2Button button)
+    private Rect2 PlacedFooterInk(Wa2Button button) =>
+        FooterInkInBounds(button.TextureNormal,StandardFooterBounds(button));
+
+    private static Rect2 FooterInkInBounds(Texture2D texture,Rect2 bounds)
     {
-        var texture=button.TextureNormal;
         var nativeSize=texture.GetSize();
-        float scale=Math.Min(button.Size.X/nativeSize.X,button.Size.Y/nativeSize.Y);
+        float scale=Math.Min(bounds.Size.X/nativeSize.X,bounds.Size.Y/nativeSize.Y);
         var ink=GetFooterInk(texture);
-        var origin=button.Position+(button.Size-nativeSize*scale)/2;
+        var origin=bounds.GetCenter()-nativeSize*scale/2;
         return new Rect2(origin+(Vector2)ink.Position*scale,(Vector2)ink.Size*scale);
     }
 
     internal bool UsesExtrasController => MobileFrame!=null && this is (CGModeMenu or SceneReplayMenu or BgmModeMenu or VoiceMessageMenu);
     private bool _controllerFooterMode;
-    protected bool FooterMatchesInput=>_controllerFooterMode==UsesControllerFooter;
+    protected bool FooterMatchesInput=>_controllerFooterMode==UsesControllerFooter &&
+        MobileFrame?.LeftHandedFooter==Wa2MobileMenuFrame.LeftHandedControls;
     private JoyButton SettingsShortcut(Wa2ControllerAction action) =>
         (UsesExtrasController || this is (OptionsMenu or LoadSaveMenu or BackLogMenu or NovelBackLogMenu or Wa2MobileExtrasMenu { IsControllerBindings:true }))?
             Wa2ControllerSettings.OptionsButton(action):Wa2ControllerSettings.Button(action);
 
     private float PreferredFooterLeafCenter() => _returnToTitle.Visible
-        ? Math.Min(MobileFrame.Size.X/2,_returnToTitle.Position.X-MobileFrame.LeafWidth/2-RestoreGap)
+        ? Math.Min(MobileFrame.Size.X/2,StandardFooterBounds(_returnToTitle).Position.X-MobileFrame.LeafWidth/2-RestoreGap)
         : MobileFrame.Size.X/2;
 
     protected void PlaceSecondaryBack(bool visible,Action back)
@@ -510,12 +529,15 @@ public partial class BasePage
         TouchBackButton.Visible=visible;
         if(!visible)return;
         float scale=ExitBtn.Size.X/ExitBtn.TextureNormal.GetWidth();
-        TouchBackButton.Size=new Vector2(TouchBackButton.TextureNormal.GetWidth()*scale,ExitBtn.Size.Y);
-        TouchBackButton.Position=new Vector2(ExitBtn.Position.X-FooterEdgeInset-TouchBackButton.Size.X,ExitBtn.Position.Y);
+        var exit=StandardFooterBounds(ExitBtn);
+        float backWidth=TouchBackButton.TextureNormal.GetWidth()*scale;
+        var backPosition=exit.Position-new Vector2(FooterEdgeInset+backWidth,0);
+        PlaceTouchFooter(TouchBackButton,backPosition,backWidth);
         if(_returnToTitle is {Visible:true})
-            _returnToTitle.Position=new Vector2(TouchBackButton.Position.X-FooterEdgeInset-_returnToTitle.Size.X,ExitBtn.Position.Y);
-        float leftmost=_returnToTitle is {Visible:true}?_returnToTitle.Position.X:TouchBackButton.Position.X;
+            PlaceTouchFooter(_returnToTitle,backPosition-new Vector2(FooterEdgeInset+_returnToTitle.Size.X,0),_returnToTitle.Size.X);
+        float leftmost=_returnToTitle is {Visible:true}?StandardFooterBounds(_returnToTitle).Position.X:backPosition.X;
         MobileFrame.LeafCenter=Math.Min(MobileFrame.LeafCenter,leftmost-MobileFrame.LeafWidth/2-RestoreGap);
+        PlaceFooterMusic(MobileFrame.ContentArea,MobileFrame.ControllerPromptRow?Wa2MobileMenuFrame.ControllerPromptHeight:0);
         MobileFrame.QueueRedraw();
     }
 
@@ -523,21 +545,22 @@ public partial class BasePage
     {
         const float height=Wa2MobileMenuFrame.FooterControlHeight;
         if(UsesControllerFooter && !legacy)return (_leftControllerFooter.RestoreBounds,null);
+        var exit=StandardFooterBounds(ExitBtn);
         if(MobileFrame.Size.Y>MobileFrame.Size.X)
         {
             // Restore sits entirely within the ribbon above the action row.
             float width=Math.Min(UsesCompactRestoreFooter?140:206,content.Size.X-24);
-            return (new Rect2(ExitBtn.GetRect().End.X-width-RestoreShortcutSpace,ExitBtn.Position.Y-height+6,width,height),null);
+            return (new Rect2(exit.End.X-width-RestoreShortcutSpace,exit.Position.Y-height+6,width,height),null);
         }
         var preceding=_returnToTitle.Visible?_returnToTitle:TouchBackButton is {Visible:true}?TouchBackButton:ExitBtn;
-        float right=preceding.Position.X-RestoreGap-RestoreShortcutSpace;
+        float right=StandardFooterBounds(preceding).Position.X-RestoreGap-RestoreShortcutSpace;
         float leafCenter=PreferredFooterLeafCenter();
         float left=leafCenter+MobileFrame.LeafWidth/2+RestoreGap;
         if(_returnToTitle.Visible && TouchBackButton is not {Visible:true} && original is AtlasTexture)
         {
             var title=PlacedFooterInk(_returnToTitle);
             float gap=PlacedFooterInk(ExitBtn).Position.X-title.End.X;
-            float groupEnd=Math.Min(_returnToTitle.Position.X,title.Position.X-gap)-RestoreShortcutSpace;
+            float groupEnd=Math.Min(StandardFooterBounds(_returnToTitle).Position.X,title.Position.X-gap)-RestoreShortcutSpace;
             int sourceWidth=original.GetWidth(), inkWidth=GetFooterInk(original).End.X;
             float retained=inkWidth/(float)sourceWidth;
             float minWidth=RestoreMinimumInlineWidth*retained;
@@ -595,8 +618,7 @@ public partial class BasePage
         else if(this is OptionsMenu or Wa2MobileExtrasMenu)
             depth=content.End.Y-ExitBtn.Position.Y+4;
         frame.SafeFooterDepth=depth;
-        BgmPlayer.Position=new Vector2(content.Position.X+12,Math.Min(content.End.Y-34,frame.Size.Y-48)-musicOffset);
-        SizeFooterMusic(content.Size.X-112);
+        PlaceFooterMusic(content,musicOffset);
         frame.QueueRedraw();
     }
 
@@ -604,10 +626,12 @@ public partial class BasePage
     {
         var (target,groupTrim)=RestoreDefaultsLayout(content,original);
         int rightTrim=groupTrim.GetValueOrDefault();
-        button.Position=target.Position;
+        var position=target.Position;
+        if(!Wa2ControllerSettings.ControllerFooter)position.X+=RestoreShortcutSpace;
+        if(MobileFrame.Size.Y>MobileFrame.Size.X)position.Y-=MobileFrame.FooterArtworkLift;
+        button.Position=TouchFooterPosition(position,target.Size.X);
         button.Size=target.Size;
         Texture2D artwork=original;
-        if(!Wa2ControllerSettings.ControllerFooter)button.Position+=new Vector2(RestoreShortcutSpace,0);
         bool inline=target.Position.Y==ExitBtn.Position.Y;
         bool portrait=MobileFrame.Size.Y>MobileFrame.Size.X;
         if(!UsesControllerFooter && (inline || portrait) && original is AtlasTexture atlas)
@@ -636,7 +660,7 @@ public partial class BasePage
             {
                 var region=new Rect2(atlas.Region.Position,atlas.Region.Size-new Vector2(trim,0));
                 int preserveWidth=inline?0:trim;
-                var margin=new Rect2(preserveWidth,Math.Max(0,pad),preserveWidth,Math.Abs(pad));
+                var margin=new Rect2(MobileFrame.LeftHandedFooter?0:preserveWidth,Math.Max(0,pad),preserveWidth,Math.Abs(pad));
                 artwork=Wa2FooterTexture.Source(button.TextureNormal) is AtlasTexture current && current.Atlas==atlas.Atlas && current.Region==region && current.Margin==margin
                     ? current
                     : new AtlasTexture {Atlas=atlas.Atlas,Region=region,Margin=margin,FilterClip=atlas.FilterClip};
@@ -647,6 +671,12 @@ public partial class BasePage
         if(button.TextureNormal!=enhanced)button.TextureNormal=enhanced;
         if(button.HoverArtwork!=enhanced)button.HoverArtwork=enhanced;
         if(button.TextureDisabled!=enhanced)button.TextureDisabled=enhanced;
+        if(MobileFrame.LeftHandedFooter && !UsesControllerFooter && !inline)
+        {
+            float exitLeft=FooterInkInBounds(ExitBtn.TextureNormal,ExitBtn.GetRect()).Position.X;
+            float defaultLeft=FooterInkInBounds(enhanced,button.GetRect()).Position.X;
+            button.Position=new Vector2(Math.Max(content.Position.X,button.Position.X+exitLeft-defaultLeft),button.Position.Y);
+        }
         button.TextureFocused=null;
         Wa2ControllerPrompt.AttachRestore(button,ExitBtn);
         if(original is AtlasTexture source && artwork is AtlasTexture fitted && source.Atlas.GetHeight()>=72 &&
@@ -703,11 +733,12 @@ public partial class BasePage
             AddChild(_leftControllerFooter);
         }
         MobileFrame.Size=viewport; MobileFrame.SafeArea=safeArea;MobileFrame.LeafCenter=viewport.X/2;
+        MobileFrame.LeftHandedFooter=Wa2MobileMenuFrame.LeftHandedControls;
         MobileFrame.QueueRedraw();
         var content=MobileFrame.ContentArea;
         ExitBtn.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
-        ExitBtn.Position=new Vector2(content.End.X-FooterExitWidth-FooterEdgeInset,safeArea.End.Y-50);
-        ExitBtn.Size=new Vector2(FooterExitWidth,44); ExitBtn.IgnoreTextureSize=true;
+        PlaceTouchFooter(ExitBtn,new Vector2(content.End.X-FooterExitWidth-FooterEdgeInset,safeArea.End.Y-50),FooterExitWidth);
+        ExitBtn.IgnoreTextureSize=true;
         ExitBtn.StretchMode=TextureButton.StretchModeEnum.KeepAspectCentered; ExitBtn.ZIndex=6;
         BgmPlayer.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
         BgmPlayer.ZIndex=6;
@@ -716,9 +747,27 @@ public partial class BasePage
         ApplyMobilePageMotion();
     }
 
-    protected void SizeFooterMusic(float width)
+    private void PlaceFooterMusic(Rect2 content,float verticalOffset)
     {
-        if(MobileFrame!=null)width=Math.Min(width,MobileFrame.LeafCenter-MobileFrame.LeafWidth/2-BgmPlayer.Position.X-6);
-        BgmPlayer.Scale=Vector2.One*Math.Min(.75f,Math.Max(1,width)/264);
+        var frame=MobileFrame;
+        float left=content.Position.X+12;
+        float width=Math.Min(content.Size.X-112,frame.LeafCenter-frame.LeafWidth/2-left-6);
+        frame.FooterArtworkLift=0;
+        if(frame.LeftHandedFooter && !frame.ControllerPromptRow && frame.Size.Y>frame.Size.X && width<90 &&
+            (_returnToTitle is {Visible:true} || TouchBackButton is {Visible:true}))
+        {
+            // In narrow portrait, lift the artwork rather than squeezing the
+            // music ticker between the logo and the three navigation buttons.
+            frame.FooterArtworkLift=30;
+            var innermost=_returnToTitle is {Visible:true}?_returnToTitle:
+                TouchBackButton is {Visible:true}?TouchBackButton:ExitBtn;
+            width=Math.Min(StandardFooterBounds(innermost).Position.X,content.GetCenter().X)-left-8;
+        }
+        float scale=Math.Min(.75f,Math.Max(1,width)/BgmPlayer.FooterWidth);
+        BgmPlayer.Size=new Vector2(BgmPlayer.FooterWidth,28);
+        BgmPlayer.Scale=Vector2.One*scale;
+        var position=new Vector2(left,Math.Min(content.End.Y-34,frame.Size.Y-48)-verticalOffset);
+        BgmPlayer.Position=frame.FooterPosition(position,BgmPlayer.FooterWidth*scale);
+        BgmPlayer.SetFooterAlignment(frame.LeftHandedFooter);
     }
 }

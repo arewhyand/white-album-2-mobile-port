@@ -560,7 +560,8 @@ public partial class OptionsMenu
         if(GetNodeOrNull<TextureRect>("MobileTitleBackdrop") is TextureRect title)title.Hide();
         bool reading=_engine.State==Wa2EngineMain.GameState.GAME;
         bool portrait=viewport.Y>viewport.X;
-        if(_optionsScroll!=null && _optionsViewport==viewport && _optionsSafe==safeArea && _optionsReadingFooter==reading && _optionsPadFooter==UsesControllerFooter)
+        if(_optionsScroll!=null && _optionsViewport==viewport && _optionsSafe==safeArea && _optionsReadingFooter==reading &&
+            _optionsPadFooter==UsesControllerFooter && FooterMatchesInput)
         {
             var stableContent=MobileFrame.ContentArea;
             bool compactFooter=UsesCompactRestoreFooter;

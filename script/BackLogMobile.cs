@@ -75,7 +75,7 @@ public partial class BackLogMenu
             }
             _scrollInput=new Wa2MobileTouchList {TouchSurface=_mobileClip,ScrollRange=ScrollBar,
                 Buttons=()=>BackLogItems.GetChildren().OfType<BackLogItem>().Where(item=>item.Visible).Select(item=>item.VoiceBtn).ToArray(),
-                Active=Active,ScrollGestureChanged=_scrollTouch.SetScrollInteraction};
+                Active=Active,ScrollGestureChanged=_scrollTouch.SetScrollInteraction,ScrollAttempt=_scrollTouch.FlashScrollIndicator};
             AddChild(_scrollInput);
             _scrollTouch.UserInteraction=_scrollInput.StopMomentum;
         }
@@ -208,7 +208,7 @@ public partial class BackLogMenu
 // remains the range/value model; this 44-point control supplies touch input.
 public partial class Wa2MobileBacklogTrack : Control
 {
-    public VScrollBar Bar;
+    public ScrollBar Bar;
     public Texture2D Atlas;
     public int PressedPart=-1;
     public float ArtworkOffsetX;
@@ -217,20 +217,22 @@ public partial class Wa2MobileBacklogTrack : Control
     public Action<bool> GripChanged;
     public Control Indicator;
     private Control ScrollInk=>Indicator??this;
-    private const float IdleOpacity=.68f;
+    private const float SettlingOpacity=.68f;
+    private const float FaintOpacity=.32f;
     private Tween _idleFade;
     private bool _scrollInteraction;
+    private bool _hasOverflow;
     private bool _dragging;
     private bool _touchOwnsGrip;
     private int _gripRevision;
     private float _grabOffset,_lastDragY;
     private ulong _lastTouch;
-    private static readonly ConditionalWeakTable<VScrollBar,Wa2MobileBacklogTrack> NativeTracks=new();
+    private static readonly ConditionalWeakTable<ScrollBar,Wa2MobileBacklogTrack> NativeTracks=new();
     private readonly Wa2ScrollMomentum _thumbMomentum=new();
     private bool _nativeGrip,_nativeMotion;
     private double _nativeValue;
 
-    internal static void EnsureNativeTracking(VScrollBar bar,Func<bool> active)
+    internal static void EnsureNativeTracking(ScrollBar bar,Func<bool> active)
     {
         if(NativeTracks.TryGetValue(bar,out _))return;
         bar.AddChild(new Wa2MobileBacklogTrack {Bar=bar,Indicator=bar,Active=active,
@@ -241,9 +243,9 @@ public partial class Wa2MobileBacklogTrack : Control
     {
         SetProcess(false);
         Resized+=ReleaseGrip;
-        if(Bar!=null)Bar.Changed+=ReleaseGrip;
         if(Bar!=null)
         {
+            Bar.Changed+=OnRangeChanged;
             Bar.ValueChanged+=_=>FlashScrollIndicator();
             VisibilityChanged+=ShowIdleIndicator;
             if(Indicator!=null)Indicator.VisibilityChanged+=ShowIdleIndicator;
@@ -267,14 +269,21 @@ public partial class Wa2MobileBacklogTrack : Control
     {
         _idleFade?.Kill();
         _scrollInteraction=false;
-        ScrollInk.SelfModulate=new Color(ScrollInk.SelfModulate,IdleOpacity);
-        if(ScrollInk.IsVisibleInTree())StartIndicatorFade(afterUse:false);
+        _hasOverflow=Bar!=null && Extent>0;
+        ScrollInk.SelfModulate=new Color(ScrollInk.SelfModulate,_hasOverflow?FaintOpacity:0);
+        if(_hasOverflow && ScrollInk.IsVisibleInTree())StartIndicatorFade(afterUse:false);
+    }
+    private void OnRangeChanged()
+    {
+        ReleaseGrip();
+        if(_hasOverflow!=(Extent>0))ShowIdleIndicator();
+        QueueRedraw();
     }
     internal void SetScrollInteraction(bool active)
     {
         if(_scrollInteraction==active)return;
         _scrollInteraction=active;
-        if(!IsVisibleInTree())return;
+        if(!ScrollInk.IsVisibleInTree() || Bar==null || Extent<=0)return;
         if(active)ShowActiveIndicator();
         else StartIndicatorFade(afterUse:true);
     }
@@ -297,9 +306,11 @@ public partial class Wa2MobileBacklogTrack : Control
         if(afterUse)
         {
             _idleFade.TweenInterval(.18);
-            _idleFade.TweenProperty(ScrollInk,"self_modulate:a",IdleOpacity,motion?.18:0);
+            _idleFade.TweenProperty(ScrollInk,"self_modulate:a",SettlingOpacity,motion?.18:0);
+            _idleFade.TweenInterval(.55);
+            _idleFade.TweenProperty(ScrollInk,"self_modulate:a",FaintOpacity,motion?.15:0);
         }
-        _idleFade.TweenInterval(1.35);
+        _idleFade.TweenInterval(afterUse?.65:1.35);
         _idleFade.TweenProperty(ScrollInk,"self_modulate:a",0f,motion?.38:0);
     }
     private double Extent=>Math.Max(0,Bar.MaxValue-Bar.Page-Bar.MinValue);

@@ -21,7 +21,7 @@ public partial class Wa2MobileDock : Control
     private Texture2D _footer;
     private float _footerOpacity;
     private float _portraitOffset;
-    private Vector2 _placement,_readingPosition;
+    private Vector2 _placement;
     private bool _coveredByOptions;
     internal bool AcceptsInput=>IsVisibleInTree() && _engine.UiMgr.UiQueue.TryPeek(out var page) &&
         page==_engine.AdvMain && !_engine.Prefs.Placement.Editing;
@@ -194,7 +194,6 @@ public partial class Wa2MobileDock : Control
         _indicators[2].Visible=editing || (_engine.SkipMode || _engine.Skipping) && adv.Visible;
         if(!layoutChanged)
         {
-            PlaceBehindOptions(behindOptions?ui.OptionsMenu:null);
             UpdateSettingsRecovery(visible && !editing && !behindOptions);
             return;
         }
@@ -210,24 +209,7 @@ public partial class Wa2MobileDock : Control
         else LayoutDrawer();
         if(protect && safe.Intersects(GetGlobalRect()))KeepSettingsInside();
         if(controllerAppearance && safe.Intersects(GetGlobalRect()))KeepControllerButtonsInside();
-        _readingPosition=Position;
-        PlaceBehindOptions(behindOptions?ui.OptionsMenu:null);
         UpdateSettingsRecovery(visible && !editing && !behindOptions);
-        QueueRedraw();
-    }
-
-    private void PlaceBehindOptions(OptionsMenu options)
-    {
-        var position=_readingPosition;
-        if(options?.MobileFooterTop is float footer)
-        {
-            // Keep the dock above the opaque ribbon when it would otherwise
-            // be buried. Move with the Options fade and keep the stored layout.
-            float overlap=Math.Max(0,position.Y+Size.Y*Scale.Y-footer+3);
-            position.Y-=overlap*options.Modulate.A;
-        }
-        if(Position==position)return;
-        Position=position;
         QueueRedraw();
     }
 

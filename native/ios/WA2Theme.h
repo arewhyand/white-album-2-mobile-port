@@ -1,6 +1,109 @@
 // SPDX-License-Identifier: Apache-2.0
 // Runtime theme assets belong to the user's installation, not the application.
 #import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
+#include <math.h>
+
+static BOOL WA2MotionEnabled(void);
+
+static void WA2FadeScrollInk(CALayer *layer, BOOL used) {
+    if (!layer) return;
+    BOOL motion = WA2MotionEnabled();
+    CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+    NSArray<NSNumber *> *times;
+    if (used && motion) {
+        fade.values = @[@1, @1, @0.68, @0.68, @0.32, @0.32, @0];
+        times = @[@0, @0.18, @0.36, @0.91, @1.06, @1.71, @2.09];
+    } else if (used) {
+        fade.values = @[@1, @0.68, @0.32, @0];
+        times = @[@0, @0.18, @0.73, @1.38];
+    } else if (motion) {
+        fade.values = @[@0.32, @0.32, @0];
+        times = @[@0, @1.35, @1.73];
+    } else {
+        fade.values = @[@0.32, @0];
+        times = @[@0, @1.35];
+    }
+    fade.duration = times.lastObject.doubleValue;
+    NSMutableArray<NSNumber *> *fractions = [NSMutableArray arrayWithCapacity:times.count];
+    for (NSNumber *time in times) [fractions addObject:@(time.doubleValue / fade.duration)];
+    fade.keyTimes = fractions;
+    fade.calculationMode = motion ? kCAAnimationLinear : kCAAnimationDiscrete;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    layer.opacity = 0;
+    [layer addAnimation:fade forKey:@"WA2ScrollVisibility"];
+    [CATransaction commit];
+}
+
+@interface WA2NativeScrollInk : CALayer
+@property(nonatomic) BOOL enabled;
+@property(nonatomic) BOOL showingRange;
+@property(nonatomic) CGFloat lastOffset;
+@end
+@implementation WA2NativeScrollInk
+@end
+
+static char WA2NativeScrollInkKey;
+static void WA2LayoutNativeScrollInk(UIScrollView *scroll) {
+    WA2NativeScrollInk *ink = objc_getAssociatedObject(scroll, &WA2NativeScrollInkKey);
+    if (!ink) return;
+    UIEdgeInsets content = scroll.adjustedContentInset;
+    CGFloat extent = scroll.contentSize.height + content.top + content.bottom - scroll.bounds.size.height;
+    BOOL visible = ink.enabled && scroll.window != nil && scroll.scrollEnabled && extent > 0.5;
+    for (UIView *view = scroll; visible && view; view = view.superview) visible = !view.hidden;
+    ink.hidden = !visible;
+    if (!visible) { ink.showingRange = NO; return; }
+    UIEdgeInsets inset = scroll.verticalScrollIndicatorInsets;
+    CGFloat track = MAX(1, scroll.bounds.size.height - inset.top - inset.bottom - 4);
+    CGFloat height = MIN(track, MAX(18, track * scroll.bounds.size.height / (extent + scroll.bounds.size.height)));
+    CGFloat offset = scroll.contentOffset.y;
+    CGFloat fraction = MIN(1, MAX(0, (offset + content.top) / extent));
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    ink.frame = CGRectMake(CGRectGetMaxX(scroll.bounds) - inset.right - 5,
+        CGRectGetMinY(scroll.bounds) + inset.top + 2 + (track - height) * fraction, 3, height);
+    [CATransaction commit];
+    if (!ink.showingRange) WA2FadeScrollInk(ink, NO);
+    else if (fabs(ink.lastOffset - offset) > 0.01) WA2FadeScrollInk(ink, YES);
+    ink.lastOffset = offset;
+    ink.showingRange = YES;
+}
+
+static void WA2UseNativeScrollInk(UIScrollView *scroll, BOOL enabled) {
+    WA2NativeScrollInk *ink = objc_getAssociatedObject(scroll, &WA2NativeScrollInkKey);
+    if (!ink && enabled) {
+        ink = [WA2NativeScrollInk layer];
+        ink.backgroundColor = UIColor.whiteColor.CGColor;
+        ink.cornerRadius = 1.5;
+        ink.zPosition = 10;
+        [scroll.layer addSublayer:ink];
+        objc_setAssociatedObject(scroll, &WA2NativeScrollInkKey, ink, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        scroll.showsVerticalScrollIndicator = NO;
+    }
+    ink.enabled = enabled;
+    WA2LayoutNativeScrollInk(scroll);
+}
+
+static void WA2ShowNativeScrollHint(UIScrollView *scroll) {
+    WA2NativeScrollInk *ink = objc_getAssociatedObject(scroll, &WA2NativeScrollInkKey);
+    ink.showingRange = NO;
+    WA2LayoutNativeScrollInk(scroll);
+}
+
+@interface WA2ScrollTextView : UITextView
+@end
+@implementation WA2ScrollTextView
+- (void)layoutSubviews { [super layoutSubviews]; WA2LayoutNativeScrollInk(self); }
+@end
+
+@interface WA2ScrollView : UIScrollView
+@end
+@implementation WA2ScrollView
+- (void)layoutSubviews { [super layoutSubviews]; WA2LayoutNativeScrollInk(self); }
+@end
+
 static NSDictionary *WA2ThemePaths;
 static NSDictionary *WA2GlyphMap;
 static NSMutableDictionary<NSString *, UIImage *> *WA2ThemeImages;
@@ -96,7 +199,7 @@ static UITextView *WA2TextView(void) {
     NSTextContainer *container = [[NSTextContainer alloc] initWithSize:CGSizeMake(0, CGFLOAT_MAX)];
     container.widthTracksTextView = YES;
     [layout addTextContainer:container];
-    return [[UITextView alloc] initWithFrame:CGRectZero textContainer:container];
+    return [[WA2ScrollTextView alloc] initWithFrame:CGRectZero textContainer:container];
 }
 static void WA2StyleText(UITextView *view) {
     if (!view.text.length || !view.font) return;

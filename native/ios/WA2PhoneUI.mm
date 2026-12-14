@@ -346,7 +346,7 @@ static BOOL WA2ShowTap(UIView *host, CGPoint point) {
     self.heading = WA2Caption(model[@"title"] ?: @"Notice", 21, NSTextAlignmentLeft); [self.card addSubview:self.heading];
     self.body = WA2Caption(model[@"message"] ?: @"", 17, NSTextAlignmentLeft);
     self.body.scrollEnabled = YES; self.body.userInteractionEnabled = YES;
-    self.body.indicatorStyle = UIScrollViewIndicatorStyleWhite; [self.card addSubview:self.body];
+    WA2UseNativeScrollInk(self.body, YES); [self.card addSubview:self.body];
     __weak WA2NoticeView *weakSelf = self;
     self.accept = WA2Button(@"Return", nil, nil);
     [self.accept addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
@@ -468,7 +468,7 @@ static NSDictionary *WA2PhonePreferences(void) {
     self.dialogue.selectable = NO;
     self.dialogue.alwaysBounceVertical = NO;
     self.dialogue.showsHorizontalScrollIndicator = NO;
-    self.dialogue.indicatorStyle = UIScrollViewIndicatorStyleWhite;
+    WA2UseNativeScrollInk(self.dialogue, YES);
     self.dialogue.automaticallyAdjustsScrollIndicatorInsets = NO;
     self.dialogue.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     self.dialogue.textContainerInset = UIEdgeInsetsMake(0, 0, 12, 0);
@@ -548,7 +548,8 @@ static NSDictionary *WA2PhonePreferences(void) {
     self.imageButton.configuration = imageConfig;
     self.imageButton.maximumContentSizeCategory = UIContentSizeCategoryLarge;
     [self addSubview:self.imageButton];
-    self.choiceScroll = [[UIScrollView alloc] init];
+    self.choiceScroll = [[WA2ScrollView alloc] init];
+    WA2UseNativeScrollInk(self.choiceScroll, YES);
     self.choiceScroll.backgroundColor = [UIColor.blackColor colorWithAlphaComponent:0.56];
     self.choiceScroll.layer.cornerRadius = 0;
     [self addSubview:self.choiceScroll];
@@ -762,7 +763,6 @@ static NSDictionary *WA2PhonePreferences(void) {
     // Keep TextKit's unbounded scroll layout even when all ink fits. Indicators
     // and bounce are disabled in that case; there is no extra empty scroll step.
     self.dialogue.scrollEnabled = YES;
-    self.dialogue.showsVerticalScrollIndicator = overflow > 0;
     if (!overflow) self.dialogue.contentOffset = CGPointZero;
     else if (self.dialogue.contentOffset.y > overflow) self.dialogue.contentOffset = CGPointMake(0, overflow);
     CGFloat ornamentHeight = self.reader.bounds.size.width / 6.0;
@@ -957,6 +957,7 @@ static NSDictionary *WA2PhonePreferences(void) {
         WA2StyleText(self.dialogue);
         WA2ApplyReadingSpacing(self.dialogue,state);
         [self.dialogue setContentOffset:appended ? offset : CGPointZero animated:NO];
+        if (textChanged && !appended) WA2ShowNativeScrollHint(self.dialogue);
     }
     NSArray *alphas=state[@"glyphAlpha"];
     if (![alphas isEqual:old[@"glyphAlpha"]] || ![text isEqual:old[@"text"]]) {
@@ -1417,7 +1418,8 @@ static NSDictionary *WA2PhonePreferences(void) {
     if ([self.title isEqual:@"Backlog"]) openingOffset=MAX(openingOffset,self.tableView.contentSize.height-self.tableView.bounds.size.height+self.tableView.adjustedContentInset.bottom);
     [self.tableView setContentOffset:CGPointMake(0,openingOffset) animated:NO];
     [self scrollToLatestHistory];
-    [self.backlogScroll updatePosition];
+    [self.backlogScroll showIdleIndicator];
+    WA2ShowNativeScrollHint(self.tableView);
     [self updatePlayback];
 }
 - (void)viewDidLayoutSubviews {
@@ -1442,7 +1444,6 @@ static NSDictionary *WA2PhonePreferences(void) {
     self.settingsHeader.frame=CGRectMake(safe.left,top,w-safe.left-safe.right,tabsHeight);
     CGRect readingFrame=CGRectMake(safe.left,top+tabsHeight,w-safe.left-safe.right,MAX(1,h-footerHeight-top-tabsHeight));
     self.backlogBacking.hidden=!backlog; self.backlogScroll.hidden=!backlog;
-    self.tableView.showsVerticalScrollIndicator=!backlog;
     if (backlog) {
         CGFloat available=w-safe.left-safe.right;
         CGFloat column=available>700 ? available*879/1280 : available;
@@ -1452,6 +1453,7 @@ static NSDictionary *WA2PhonePreferences(void) {
         self.backlogScroll.frame=CGRectMake(left+column-44,top,44,MAX(1,h-footerHeight-top));
     }
     if (!CGRectEqualToRect(self.tableView.frame,readingFrame)) self.tableView.frame=readingFrame;
+    WA2UseNativeScrollInk(self.tableView, !backlog);
     self.footer.hidden=self.artwork!=nil; self.footer.artScale=0.75;
     self.footer.frame=CGRectMake(0,h-footerHeight,w,footerHeight); [self.footer setNeedsLayout];
     self.defaults.hidden=![self.title isEqual:@"Settings"];
@@ -1490,7 +1492,10 @@ static NSDictionary *WA2PhonePreferences(void) {
         if (!CGRectEqualToRect(self.artwork.frame,frame)) { self.artwork.frame=frame; self.tableView.tableHeaderView=self.artwork; }
     }
 }
-- (void)scrollViewDidScroll:(UIScrollView *)scrollView { [self.backlogScroll updatePosition]; }
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    [self.backlogScroll updatePosition];
+    WA2LayoutNativeScrollInk(scrollView);
+}
 - (void)done {
     if (self.parentModel) { NSDictionary *parent = self.parentModel; self.parentModel = nil; self.optionHandler = nil; [self replaceModel:parent]; WA2Enqueue(@"ui_click"); }
     else WA2Enqueue(self.model[@"back"] ?: @"dismiss");

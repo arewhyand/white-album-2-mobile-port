@@ -181,7 +181,7 @@ public partial class Wa2PhoneUi
         if(action=="setting:"+Wa2ChapterProgress.Preference)row["detail"]="Choose what occupied save slots show about reading progress.";
         if(action=="restore_notices")row["title"]="Dismissed notices";
         if(action=="setting:auto_resume")row["title"]="Resume at launch";
-        if(action=="setting:dock_left_handed")row["detail"]="Move the reading shortcuts closer to your left thumb.";
+        if(action=="setting:dock_left_handed")row["detail"]="Move reading shortcuts and menu exit buttons closer to your left thumb.";
         if(action=="setting:dock_quick_shortcuts")row["detail"]="Show or hide Quick Save and Quick Load. Regular Save and Load stay available.";
         if(action=="setting:hide_character_portraits")row["detail"]="Show or hide character sprites during reading.";
         if(action=="setting:reader_tap_anywhere")row["detail"]="Tap empty space outside the text to continue reading.";

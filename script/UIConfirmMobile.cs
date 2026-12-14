@@ -49,7 +49,8 @@ public partial class UIConfirm
                 _engine.UiMgr.UiQueue.Count>0 && _engine.UiMgr.UiQueue.Peek()==this;
             _messageTrack.Active=Active;
             _messageInput=new Wa2MobileTouchList {Scroll=_messageScroll,Buttons=()=>new[]{ConfirmBtn,CancelBtn},
-                ScrollAttempt=ClearMessageAnchor,Active=Active};
+                ScrollGestureChanged=_messageTrack.SetScrollInteraction,
+                ScrollAttempt=()=>{ClearMessageAnchor();_messageTrack.FlashScrollIndicator();},Active=Active};
             _messageTrack.UserInteraction=()=>{_messageInput.StopMomentum();ClearMessageAnchor();};
             original.AddChild(_messageInput);
         }

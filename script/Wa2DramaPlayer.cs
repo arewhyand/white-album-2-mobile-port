@@ -358,7 +358,8 @@ public partial class Wa2DramaPlayer : Control
 
     private void LayoutViewport(Vector2 viewport,Rect2 safe)
     {
-        if(_viewport==viewport && _safe==safe)return;
+        if(_viewport==viewport && _safe==safe &&
+            _frame.LeftHandedFooter==(_usesMobileLayout && Wa2MobileMenuFrame.LeftHandedControls))return;
         CancelSeekGesture();
         _touchList.PreserveVerticalPosition(_chapterButtons);_track.ReleaseGrip();
         foreach(var button in FindChildren("*","TextureButton",true,false).OfType<Wa2Button>())button.CancelHeldPhonePress();
@@ -380,6 +381,7 @@ public partial class Wa2DramaPlayer : Control
         bool portrait=_viewport.Y>_viewport.X, playing=_current>=0;
         float margin=Math.Clamp(safe.Size.X*.03f,10,30), left=safe.Position.X+margin, width=safe.Size.X-2*margin;
         _frame.ControllerPromptRow=_usesMobileLayout && Wa2ControllerSettings.ControllerFooter;
+        _frame.LeftHandedFooter=_usesMobileLayout && Wa2MobileMenuFrame.LeftHandedControls;
         _frame.QueueRedraw();
         float top=_frame.BodyTop+4, bottom=_viewport.Y-_frame.FooterHeight;
         float usable=Math.Max(160,bottom-top);
@@ -391,7 +393,11 @@ public partial class Wa2DramaPlayer : Control
             float backWidth=Wa2ControllerPrompt.BackPromptSize(_exit.TextureNormal).X*68/_exit.TextureNormal.GetWidth();
             Place(_exit,_safe.Position.X+8,_frame.ControllerPromptTop,backWidth,Wa2MobileMenuFrame.ControllerPromptHeight);
         }
-        else Place(_exit,safe.End.X-74,_safe.End.Y-44,68,44);
+        else
+        {
+            var exit=_frame.FooterPosition(new Vector2(safe.End.X-74,_safe.End.Y-44),68);
+            Place(_exit,exit.X,exit.Y,68,44);
+        }
         _controls.Visible=_timeline.Visible=_captionScroll.Visible=playing;
         float infoWidth=width*(portrait?.98f:.90f),infoX=left+(width-infoWidth)/2;
         float infoHeight=playing?Math.Clamp(usable*(portrait?.25f:.26f),52,162):Math.Clamp(usable*.085f,32,55);
@@ -683,7 +689,8 @@ public partial class Wa2DramaPlayer : Control
 
     public override void _Process(double delta)
     {
-        if(_frame.ControllerPromptRow!=(_usesMobileLayout && Wa2ControllerSettings.ControllerFooter))UpdateCaptionSpace();
+        if(_frame.ControllerPromptRow!=(_usesMobileLayout && Wa2ControllerSettings.ControllerFooter) ||
+            _frame.LeftHandedFooter!=(_usesMobileLayout && Wa2MobileMenuFrame.LeftHandedControls))UpdateCaptionSpace();
         bool snow=IsActivePage() && _game.UiMgr.MobileMotionEnabled;
         if(_snow.Visible!=snow)_snow.Visible=snow;
         if(_snow.Emitting!=snow)_snow.Emitting=snow;

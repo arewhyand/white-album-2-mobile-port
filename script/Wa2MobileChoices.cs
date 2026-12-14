@@ -59,7 +59,8 @@ public partial class Wa2MobileChoices : Control
         _track=new Wa2MobileBacklogTrack {Bar=_scroll.GetVScrollBar(),Atlas=Wa2Resource.GetTgaImage("sys_00030.tga")};AddChild(_track);
         _scroll.GetVScrollBar().Changed+=_track.QueueRedraw;_scroll.GetVScrollBar().ValueChanged+=_=>_track.QueueRedraw();
         _track.Active=CanInteract;
-        _touchList=new Wa2MobileTouchList {Scroll=_scroll,Buttons=()=>Buttons.Cast<Wa2Button>().ToArray(),Active=CanInteract};
+        _touchList=new Wa2MobileTouchList {Scroll=_scroll,Buttons=()=>Buttons.Cast<Wa2Button>().ToArray(),Active=CanInteract,
+            ScrollGestureChanged=_track.SetScrollInteraction,ScrollAttempt=_track.FlashScrollIndicator};
         AddChild(_touchList);
         _track.UserInteraction=_touchList.CancelLayoutRestore;
     }

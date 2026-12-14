@@ -350,7 +350,7 @@ internal static class Wa2MenuText
         ["Feel a short pulse when holding a control or adjusting a slider."]="ボタンの長押しやスライダーの調整時に軽く振動します。",
         ["Share read history across translations or track it separately for each one."]="既読履歴を翻訳間で共有するか、翻訳ごとに記録します。",
         ["Choose what occupied save slots show about reading progress."]="データのあるセーブ欄に表示する進行度を選びます。",
-        ["Move the reading shortcuts closer to your left thumb."]="コマンドアイコンを左手で操作しやすく配置します。",
+        ["Move reading shortcuts and menu exit buttons closer to your left thumb."]="コマンドアイコンとメニューを閉じるボタンを左手で操作しやすく配置します。",
         ["Show or hide Quick Save and Quick Load. Regular Save and Load stay available."]="クイックセーブとクイックロードの表示を切り替えます。通常のセーブとロードは引き続き使用できます。",
         ["Show or hide character sprites during reading."]="ゲーム中のキャラクター立ち絵の表示を切り替えます。",
         ["Tap empty space outside the text to continue reading."]="テキストの外側をタップして読み進めます。",

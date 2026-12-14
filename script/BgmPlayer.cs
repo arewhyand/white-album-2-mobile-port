@@ -3,6 +3,7 @@ using Godot;
 
 public partial class BgmPlayer : Control
 {
+  internal const float FooterWidth = 264;
   [Export]
   public TextureRect BgmName;
   [Export]
@@ -14,7 +15,19 @@ public partial class BgmPlayer : Control
   private static int _visibleVoiceMeters;
   private bool _metering;
   private int _displayedBgm=int.MinValue;
+  private bool _rightAlignedFooter;
   private int Bus => ListenType + 1;
+
+  internal void SetFooterAlignment(bool alignRight)
+  {
+    if (_rightAlignedFooter == alignRight) return;
+    _rightAlignedFooter = alignRight;
+    ClipContents = alignRight;
+    BgmVolume.FillMode = (int)(alignRight ? TextureProgressBar.FillModeEnum.RightToLeft : TextureProgressBar.FillModeEnum.LeftToRight);
+    BgmVolume.Position = new Vector2(alignRight ? FooterWidth - BgmVolume.Size.X : 0, BgmVolume.Position.Y);
+    if (!alignRight) BgmName.Position = new Vector2(0, BgmName.Position.Y);
+    _displayedBgm = int.MinValue;
+  }
 
   private void SetMetering(bool want)
   {
@@ -65,7 +78,13 @@ public partial class BgmPlayer : Control
     if (pos >= 0)
     {
       BgmName.Show();
-      (BgmName.Texture as AtlasTexture).Region = new Rect2(0, 16 * pos, 264, 16);
+      var name = (AtlasTexture)BgmName.Texture;
+      name.Region = new Rect2(0, 16 * pos, FooterWidth, 16);
+      if (_rightAlignedFooter)
+      {
+        using var texture = name.GetImage();
+        BgmName.Position = new Vector2(FooterWidth - texture.GetUsedRect().End.X, BgmName.Position.Y);
+      }
     }
     else
     {

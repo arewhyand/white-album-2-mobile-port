@@ -38,7 +38,7 @@ public partial class LoadSaveMenu
 
     public override async void ConfigureMobileViewport(Vector2 viewport,Rect2 safe)
     {
-        if(_saveScroll!=null && _saveViewport==viewport && _saveSafe==safe && _savePadFooter==UsesControllerFooter)
+        if(_saveScroll!=null && _saveViewport==viewport && _saveSafe==safe && _savePadFooter==UsesControllerFooter && FooterMatchesInput)
             return;
         bool first=_saveScroll==null;
         var focused=GetViewport().GuiGetFocusOwner() as DataSlot;
@@ -539,11 +539,11 @@ public partial class DataSlot
         }
         if(ExistData.Visible)
         {
-            SetMobilePreview();
-            PositionMobileProgress(textX, top, width, s);
+            PositionMobileProgress(textX, top, width);
+            SetMobilePreview(_mobileProgressInk is {Visible:true} progress ? progress.Position.X - 6 : width - 12);
         }
     }
-    private void PositionMobileProgress(float textX, float top, float width, float scale)
+    private void PositionMobileProgress(float textX, float top, float width)
     {
         if (_mobilePercentage == null)
         {
@@ -556,42 +556,28 @@ public partial class DataSlot
             AddChild(_mobileProgressInk);
         }
         float right = width - 12;
-        float rowHeight = MobileDateRect.Size.Y;
-        int fontSize=Math.Clamp((int)Math.Round(rowHeight*1.02),11,15);
-        Rect2 DateRow()
+        float bottom = width < 560 ? Category.Position.Y : _mobileNew.Position.Y;
+        int fontSize = Math.Clamp((int)Math.Round(MobileDateRect.Size.Y),11,15);
+        float height = Wa2SaveProgressInk.RequiredHeight(fontSize,true);
+        float y = Math.Max(top + 2, bottom - 2 - height);
+        float column = Math.Min(right - textX, 56);
+        // The progress group sits below the date where possible. If a
+        // shallow card brings them onto the same row, keep the time readable.
+        if (y < MobileDateRect.End.Y + 1 && MobileDateRect.End.X + 5 > right - column &&
+            _mobileDate.Text.Length > 5 && _mobileDate.Text[4] == ' ')
         {
-            float start=MobileDateRect.End.X+7;
-            return new Rect2(start,_mobileDate.Position.Y+4,right-start,rowHeight);
+            _mobileDate.Text = _mobileDate.Text[5..];
         }
-        if (!_mobileProgressInk.Place(_mobilePercentage,DateRow(),fontSize,true))
-        {
-            // Keep the original day and time at the same size. On the
-            // narrowest cards the full year remains in the accessible label.
-            if (_mobileDate.Text.Length<=5 || _mobileDate.Text[4]!=' ') return;
-            string fullDate=_mobileDate.Text;
-            _mobileDate.Text=fullDate[5..];
-            if (!_mobileProgressInk.Place(_mobilePercentage,DateRow(),fontSize,false))
-            {
-                _mobileDate.Text=fullDate;
-                return;
-            }
-        }
-        if (width < 560 || !Category.Visible) return;
-        // Use the existing bottom metadata line on roomier cards when the
-        // date row now contains progress. Keep NEW DATA in its own gutter.
-        Vector2 offset = new(textX-Category.Position.X,top+66*scale-Category.Position.Y);
-        Category.Position += offset;
-        Month.Position += offset;
-        _mobileStoryDay.Position += offset;
-        _mobileNew.Position = new Vector2(right-_mobileNew.Size.X, top+71*scale);
+        if (y < MobileDateRect.End.Y + 1)column = Math.Min(column, right - MobileDateRect.End.X - 5);
+        _mobileProgressInk.Place(_mobilePercentage, new Rect2(right-column,y,column,bottom-y), fontSize, true);
     }
-    private void SetMobilePreview()
+    private void SetMobilePreview(float right)
     {
         if(_mobileCardWidth<=0)return;
         string text=Wa2PhoneUi.Clean(_previewText);
         // Measure the actual installed font. Long text never grows the card,
         // thumbnail or decoration and never spills into the neighbouring slot.
-        float width=_mobileCardWidth-FirstSentenceLabel.Position.X-12;
+        float width=Math.Max(0,right-FirstSentenceLabel.Position.X);
         FirstSentenceLabel.SetText(text);
         while(text.Length>0 && FirstSentenceLabel.TextBounds.Size.X>width)
         {text=text[..^1];FirstSentenceLabel.SetText(text+"…");}

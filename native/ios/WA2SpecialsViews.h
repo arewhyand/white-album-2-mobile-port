@@ -30,7 +30,11 @@
 @property(nonatomic, strong) UIImageView *thumb;
 @property(nonatomic, strong) UIButton *up;
 @property(nonatomic, strong) UIButton *down;
+@property(nonatomic) BOOL showingRange;
+@property(nonatomic) CGFloat lastOffset;
 - (void)updatePosition;
+- (void)showIdleIndicator;
+- (void)fadeInkAfterUse:(BOOL)used;
 @end
 @implementation WA2BacklogScroll
 - (instancetype)init {
@@ -71,21 +75,41 @@
     UIScrollView *scroll=self.scrollView; if (!scroll) return;
     CGFloat top=-scroll.adjustedContentInset.top;
     CGFloat extent=MAX(0,scroll.contentSize.height-scroll.bounds.size.height+scroll.adjustedContentInset.top+scroll.adjustedContentInset.bottom);
+    BOOL visible = !self.hidden && self.window != nil && extent > 0.5;
+    self.track.hidden = self.thumb.hidden = self.up.hidden = self.down.hidden = !visible;
+    if (!visible) { self.showingRange = NO; return; }
     CGFloat ratio=extent ? MAX(0,MIN(1,(scroll.contentOffset.y-top)/extent)) : 1;
     CGFloat inset=4.0/1.5,travel=MAX(0,self.track.bounds.size.height-2*inset);
     CGFloat height=MIN(88.0/1.5,travel);
     self.thumb.frame=CGRectMake((self.bounds.size.width-16.0/1.5)/2,CGRectGetMinY(self.track.frame)+inset+(travel-height)*ratio,16.0/1.5,height);
     self.up.enabled=extent>0 && ratio>0; self.down.enabled=extent>0 && ratio<1;
     self.up.alpha=self.up.enabled ? 1 : 0.55; self.down.alpha=self.down.enabled ? 1 : 0.55;
+    CGFloat offset = scroll.contentOffset.y;
+    if (!self.showingRange) [self fadeInkAfterUse:NO];
+    else if (fabs(self.lastOffset - offset) > 0.01) [self fadeInkAfterUse:YES];
+    self.lastOffset = offset;
+    self.showingRange = YES;
+}
+- (void)fadeInkAfterUse:(BOOL)used {
+    WA2FadeScrollInk(self.track.layer, used);
+    WA2FadeScrollInk(self.thumb.layer, used);
+    WA2FadeScrollInk(self.up.imageView.layer, used);
+    WA2FadeScrollInk(self.down.imageView.layer, used);
+}
+- (void)showIdleIndicator {
+    self.showingRange = NO;
+    [self updatePosition];
 }
 - (void)seek:(UITouch *)touch {
     CGFloat y=[touch locationInView:self].y;
     CGFloat ratio=MAX(0,MIN(1,(y-CGRectGetMinY(self.track.frame))/MAX(1,self.track.bounds.size.height)));
     UIScrollView *scroll=self.scrollView; CGFloat top=-scroll.adjustedContentInset.top;
     CGFloat extent=MAX(0,scroll.contentSize.height-scroll.bounds.size.height+scroll.adjustedContentInset.top+scroll.adjustedContentInset.bottom);
+    if (extent <= 0.5) return;
+    [self fadeInkAfterUse:YES];
     [scroll setContentOffset:CGPointMake(0,top+ratio*extent) animated:NO];
 }
-- (BOOL)beginTracking:(UITouch *)touch withEvent:(UIEvent *)event { [self seek:touch]; return YES; }
+- (BOOL)beginTracking:(UITouch *)touch withEvent:(UIEvent *)event { if (!self.showingRange) return NO; [self seek:touch]; return YES; }
 - (BOOL)continueTracking:(UITouch *)touch withEvent:(UIEvent *)event { [self seek:touch]; return YES; }
 @end
 

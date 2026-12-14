@@ -8,10 +8,14 @@ internal partial class Wa2SaveProgressInk : Control
     private int _fontSize;
     private float _trackWidth;
     private float _labelWidth;
-    private const float Gap = 5;
+    private const float TrackHeight = 4;
+    private const float TrackGap = 1;
     private static readonly Color Ink = Color.Color8(191, 235, 244);
 
     public Wa2SaveProgressInk() => MouseFilter = MouseFilterEnum.Ignore;
+
+    internal static float RequiredHeight(int fontSize, bool showBar) =>
+        Mathf.Ceil(Wa2MenuTypography.Tab.GetHeight(fontSize)) + (showBar ? TrackGap + TrackHeight : 0);
 
     public bool Place(Wa2ChapterPercentage? progress, Rect2 row, int fontSize, bool allowBar)
     {
@@ -23,16 +27,16 @@ internal partial class Wa2SaveProgressInk : Control
         _percentage = value;
         _fontSize = fontSize;
         _labelWidth = Mathf.Ceil(Wa2MenuTypography.Tab.GetStringSize(value.Label, fontSize:fontSize).X) + 2;
-        if (_labelWidth > row.Size.X)
+        float height = RequiredHeight(fontSize, allowBar);
+        if (_labelWidth > row.Size.X || height > row.Size.Y)
         {
             Hide();
             return false;
         }
-        float maxBar = row.Size.X - _labelWidth - Gap;
-        _trackWidth = allowBar && maxBar >= 26 ? Math.Min(maxBar, 96) : 0;
-        float width = _labelWidth + (_trackWidth > 0 ? _trackWidth + Gap : 0);
-        Position = new Vector2(row.End.X - width, row.Position.Y);
-        Size = new Vector2(width, row.Size.Y);
+        _trackWidth = allowBar ? Math.Min(row.Size.X, Math.Max(38, _labelWidth + 8)) : 0;
+        float width = Math.Max(_labelWidth, _trackWidth);
+        Position = new Vector2(row.End.X - width, row.Position.Y + (row.Size.Y - height) / 2);
+        Size = new Vector2(width, height);
         Show();
         QueueRedraw();
         return true;
@@ -40,20 +44,16 @@ internal partial class Wa2SaveProgressInk : Control
 
     public override void _Draw()
     {
-        float labelX = _trackWidth > 0 ? _trackWidth + Gap : 0;
         if (_trackWidth > 0)
         {
-            const float height = 4;
-            float y = Mathf.Floor((Size.Y - height)/2);
-            var track = new Rect2(0, y, _trackWidth, height);
+            var track = new Rect2((Size.X - _trackWidth) / 2, Size.Y - TrackHeight, _trackWidth, TrackHeight);
             DrawRect(track, Color.Color8(11, 46, 59, 218));
             float filled = (_trackWidth - 2) * _percentage.Percent / 100f;
-            if (filled > 0) DrawRect(new Rect2(1,y+1,filled,height-2), Color.Color8(127, 225, 241));
+            if (filled > 0) DrawRect(new Rect2(track.Position + Vector2.One, new Vector2(filled, TrackHeight - 2)), Color.Color8(127, 225, 241));
             DrawRect(track, Color.Color8(95, 168, 180, 162), false);
         }
         var font = Wa2MenuTypography.Tab;
-        float baseline = Mathf.Floor((Size.Y - font.GetHeight(_fontSize))/2 + font.GetAscent(_fontSize));
-        var origin = new Vector2(labelX,baseline);
+        var origin = new Vector2((Size.X - _labelWidth + 2) / 2, Mathf.Floor(font.GetAscent(_fontSize)));
         DrawStringOutline(font,origin,_percentage.Label,fontSize:_fontSize,size:1,modulate:Color.Color8(10, 55, 66));
         DrawString(font,origin,_percentage.Label,fontSize:_fontSize,modulate:Ink);
     }

@@ -53,8 +53,9 @@ public partial class Wa2MobileTouchList : Node
         // original scrollbar keep their own hit testing; wheel input is below.
         if(Scroll!=null)Scroll.MouseFilter=Control.MouseFilterEnum.Ignore;
         Wa2ScrollEdges.Attach(EdgeSurface??Surface,CurrentRange,Horizontal);
-        if(CurrentRange is VScrollBar native && (TouchSurface is TextEdit ||
-            Scroll!=null && Scroll.VerticalScrollMode is not (ScrollContainer.ScrollMode.Disabled or ScrollContainer.ScrollMode.ShowNever)))
+        var scrollMode=Horizontal?Scroll?.HorizontalScrollMode:Scroll?.VerticalScrollMode;
+        if(CurrentRange is { } native && (TouchSurface is TextEdit ||
+            scrollMode.HasValue && scrollMode.Value is not (ScrollContainer.ScrollMode.Disabled or ScrollContainer.ScrollMode.ShowNever)))
             Wa2MobileBacklogTrack.EnsureNativeTracking(native,Active);
         if(LongPress!=null)
         {
