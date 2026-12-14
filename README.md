@@ -4,7 +4,7 @@ An unofficial native mobile port of the Windows visual novel WHITE ALBUM 2 for A
 
 [View image previews](https://imgur.com/a/2c0snzY)
 
-[Compatibility](#compatibility) · [iOS devices](#ios-devices) · [Android](#android) · [Translations and Special Contents](#translations-and-special-contents) · [Import Windows saves](#import-windows-saves) · [Troubleshooting](#troubleshooting-and-updates)
+[Compatibility](#compatibility) · [iOS devices](#ios-devices) · [Android](#android) · [Translations and Special Contents](#translations-and-special-contents) · [Save transfers](#save-transfers) · [Troubleshooting](#troubleshooting-and-updates)
 
 ## Features
 
@@ -14,7 +14,7 @@ An unofficial native mobile port of the Windows visual novel WHITE ALBUM 2 for A
 - **Story haptics.** Optional vibration feedback on supported devices.
 - **Game setup and translations.** Check your game files, import supported English patches, and switch between MAO TL and Todokanai while reading.
 - **Special Contents.** Launch the companion edition from Game Setup.
-- **Save transfers.** Import supported Windows saves or move numbered saves between Android and iOS. [Windows save import](PC_SAVE_IMPORT.md)
+- **Save transfers.** Import compatible Windows `.sav` files directly and move numbered saves between Android and iOS.
 
 ## Compatibility
 
@@ -83,21 +83,21 @@ In the main game, open **Options → Option 4 → Translations**, select your in
 
 Japanese uses a separate save profile. Special Contents keeps separate saves and reading positions for each language or translation.
 
-## Import Windows saves
+## Save transfers
 
-1. Copy an original Windows `.sav` file to your Android or iOS device.
-2. Open the main game with matching game files and translation. Go to **Options → Option 4 → Save transfers → Import a save → Browse** and select the `.sav`.
-3. In the **Load** screen that opens, choose a numbered destination slot. If it already contains a save, the app asks before replacing it.
+Open **Options → Option 4 → Save transfers** on Android or iOS.
 
-Starting in 0.4.3, you can also bring over gallery unlocks and completed endings. Copy the Windows main game's `Sys.sav` and choose **Import Sys.sav** from the same **Save transfers** screen. Review the additions before merging them with your existing mobile progress.
+- **Import a save.** Select **Import a save → Browse**, choose a compatible Windows save or a mobile `.sav` export, then pick a numbered slot in **Load**. Open the edition and translation that match the save first.
+- **Export a save.** Select **Export a save → Choose**, pick a numbered slot, and save the `.sav` file. Use **Import a save** to restore it on either mobile platform.
+- **Gallery & Progress.** In the main game, use **Import Sys.sav** or **Export Sys.sav** to transfer gallery unlocks and completed endings separately.
 
-[Full tutorial and supported Windows save formats](PC_SAVE_IMPORT.md).
+[Save transfer guide](PC_SAVE_IMPORT.md)
 
 ## Troubleshooting and updates
 
 - **Missing or invalid files.** Select **Check files** to see which archives are missing. For Main Game, make sure the ZIP or folder includes `IC`. Transfer one edition at a time.
 - **English patch fails to import.** Check the supported revision and edition. If the ZIP is rejected, select its `en.pak` directly.
-- **Save backup and transfer.** On either platform, use **Options → Option 4 → Save transfers** to export and import numbered slots as `.sav` files. Back up the iOS `saves` folder before changing signing accounts or reinstalling. Portable saves require a matching edition and compatible script revision.
+- **Back up your saves.** Export numbered slots before uninstalling. On iOS, also back up the `saves` folder before reinstalling or changing signing accounts. [Save transfers](#save-transfers)
 - **Reporting an issue.** In the repository’s Issues tab, include the app build, device, OS, orientation, game edition, language or patch, and steps to reproduce.
 
 ## Credits and licenses

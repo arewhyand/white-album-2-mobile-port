@@ -38,12 +38,10 @@ The Android download is one APK for compatible ARM64 and ARMv7 devices with Vulk
 ## 0.4.2 build 62
 
 - Save transfers now export `.sav` files that can be imported on Android and iOS. Older backups remain compatible.
-- The optional PC converter also names its portable exports `.sav`.
 
 ## 0.4.1 build 62
 
 - Import compatible original Windows `.sav` files straight from **Save transfers** on Android and iOS.
-- The optional Windows converter can write portable `.wa2save` files for either platform.
 
 ## 0.4.0 build 62
 
